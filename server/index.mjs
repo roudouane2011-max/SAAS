@@ -191,6 +191,9 @@ import {
   setPromoActive,
   setTenantAddons,
   summarizeFinance,
+  getProductComparison,
+  listProducts,
+  recommendPlan,
 } from './pricing.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -3125,6 +3128,43 @@ app.post('/api/ai-provider/test', async (req, res) => {
     sample: called.ok ? String(called.answer).slice(0, 120) : undefined,
     error: called.ok ? undefined : called.error,
   });
+});
+
+// Phase 8K — Public customer pricing (read-only catalog + pure-math quote &
+// advisor). No PII, no mutations: safe without a session for prospects.
+app.get('/api/pricing/products', (req, res) => {
+  res.json({ ok: true, products: listProducts() });
+});
+
+app.get('/api/pricing/products/:key', (req, res) => {
+  const comparison = getProductComparison(req.params.key);
+  if (!comparison) return res.status(404).json({ error: 'المنتج غير موجود (404)' });
+  res.json({ ok: true, comparison });
+});
+
+app.post('/api/pricing/quote', (req, res) => {
+  const comparison = getProductComparison(String(req.body?.productKey || ''));
+  if (!comparison) return res.status(404).json({ error: 'المنتج غير موجود (404)' });
+  const tier = comparison.tiers.find((t) => t.key === String(req.body?.tierKey || 'basic')) || comparison.tiers[0];
+  const addonKeys = Array.isArray(req.body?.addonKeys) ? req.body.addonKeys : [];
+  const { unknown } = normalizeAddonKeys(addonKeys);
+  if (unknown.length) return res.status(400).json({ error: `إضافات غير معروفة: ${unknown.join(', ')} (400)` });
+  let promoPercent = 0;
+  if (req.body?.promoCode) {
+    const store = readStore();
+    const promo = findPromo(store, req.body.promoCode);
+    if (!promo) return res.status(404).json({ error: 'كود الخصم غير موجود (404)' });
+    if (!promoUsable(promo).ok) return res.status(400).json({ error: 'كود الخصم غير متاح حالياً (400)' });
+    promoPercent = promo.percent;
+  }
+  const quote = quoteForPlan(tier.planCode, addonKeys, promoPercent);
+  res.json({ ok: true, quote: { ...quote, tierKey: tier.key, productKey: comparison.product.key } });
+});
+
+app.post('/api/pricing/recommend', (req, res) => {
+  const recommendation = recommendPlan(String(req.body?.productKey || ''), req.body?.needs || {});
+  if (!recommendation) return res.status(404).json({ error: 'المنتج غير موجود (404)' });
+  res.json({ ok: true, recommendation });
 });
 
 // Phase 8J — Pricing catalog, quotes, paid add-ons, platform promos & finance

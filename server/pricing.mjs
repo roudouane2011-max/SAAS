@@ -371,3 +371,284 @@ export function findPromoOpportunities(store, nowMs = Date.now()) {
   trialConversions.sort((a, b) => a.daysLeft - b.daysLeft);
   return { trialConversions, winbacks, upsells, expiredPromosToRenew };
 }
+
+/* ---------------- Phase 8K: customer product catalog (Basic vs Premium) ----------------
+ * Marketing layer: each product (suite) offers Basic + Premium tiers mapped to
+ * existing PLAN_LIMITS planCodes (prices/limits stay single-sourced there).
+ * Features are exhaustive per tier: basic:true ⊂ premium:true (superset rule);
+ * features with addonKey are paid add-ons on BOTH tiers (8J catalog);
+ * premium-only features carry no addonKey. */
+
+export const PRODUCT_CATALOG = [
+  {
+    key: 'retail',
+    nameAr: 'المحلات التجارية والمكتبات والسوبرماركت',
+    nameEn: 'Retail, Bookstores & Supermarkets',
+    taglineAr: 'نقطة بيع ومخزون وفوترة ضريبية رسمية في تطبيق واحد',
+    taglineEn: 'POS, inventory and official tax billing in one app',
+    tiers: [
+      { key: 'basic', nameAr: 'الأساسية', nameEn: 'Basic', planCode: 'STARTER' },
+      { key: 'premium', nameAr: 'المميزة', nameEn: 'Premium', planCode: 'VIP_RETAIL', badgeAr: 'الأكثر اختياراً', badgeEn: 'Most Popular' },
+    ],
+    features: [
+      { key: 'inventory', nameAr: 'إدارة المخزون والمنتجات والباركود', nameEn: 'Inventory, products & barcode', basic: true, premium: true },
+      { key: 'pos_invoices', nameAr: 'نقطة بيع وفواتير حرارية 80mm وفواتير A4 ضريبية (TVA/NIF/RC)', nameEn: 'POS with 80mm thermal & A4 tax invoices', basic: true, premium: true },
+      { key: 'clients_suppliers', nameAr: 'العملاء والموردون وتنبيهات نفاد المخزون وحساب الأرباح', nameEn: 'Clients, suppliers, low-stock alerts & profit', basic: true, premium: true },
+      { key: 'online_payment', nameAr: 'الدفع الإلكتروني (Chargily CIB/الذهبية وStripe)', nameEn: 'Online payment (Chargily & Stripe)', basic: true, premium: true },
+      { key: 'offline_sync', nameAr: 'العمل دون اتصال والمزامنة (ويب / سطح مكتب / جوال)', nameEn: 'Offline mode & sync (web / desktop / mobile)', basic: true, premium: true },
+      { key: 'notifications', nameAr: 'إشعارات WhatsApp وSMS للزبائن', nameEn: 'WhatsApp & SMS customer notifications', basic: true, premium: true },
+      { key: 'installment_sales', nameAr: 'البيع بالتقسيط وجداول الأقساط', nameEn: 'Installment sales & payment schedules', basic: false, premium: false, addonKey: 'installment_sales' },
+      { key: 'zakat', nameAr: 'حساب الزكاة الشرعية على المخزون والأموال', nameEn: 'Zakat calculation on stock & funds', basic: false, premium: false, addonKey: 'zakat' },
+      { key: 'multi_warehouse', nameAr: 'مخازن متعددة داخل المؤسسة مع تحويلات بينها', nameEn: 'Multiple warehouses with transfers', basic: false, premium: false, addonKey: 'multi_warehouse' },
+      { key: 'loyalty', nameAr: 'برنامج الولاء ونقاط الزبائن', nameEn: 'Loyalty & points program', basic: false, premium: false, addonKey: 'loyalty' },
+      { key: 'advanced_reports', nameAr: 'تقارير وتحليلات متقدمة (أرباح، مبيعات، تنبؤ بالمخزون)', nameEn: 'Advanced reports & analytics', basic: false, premium: false, addonKey: 'advanced_reports' },
+      { key: 'open_api', nameAr: 'واجهات برمجة مفتوحة API للربط الخارجي', nameEn: 'Open API for external integrations', basic: false, premium: false, addonKey: 'open_api' },
+      { key: 'priority_support', nameAr: 'دعم فني ذو أولوية 24/7 مع مدير حساب مخصص', nameEn: 'Priority 24/7 support with account manager', basic: false, premium: true },
+      { key: 'custom_domain', nameAr: 'نطاق مخصص باسم مؤسستك مع شهادة SSL', nameEn: 'Custom domain with SSL certificate', basic: false, premium: true },
+      { key: 'offsite_backup', nameAr: 'نسخ احتياطي خارجي تلقائي ومحوّل إلى Google Drive', nameEn: 'Automatic offsite backup to Google Drive', basic: false, premium: true },
+    ],
+  },
+  {
+    key: 'schools',
+    nameAr: 'المدارس الخاصة',
+    nameEn: 'Private Schools',
+    taglineAr: 'تلاميذ ورسوم وكشوف نقاط وبوابة أولياء في منظومة واحدة',
+    taglineEn: 'Students, tuition, report cards & parent portal in one system',
+    tiers: [
+      { key: 'basic', nameAr: 'الأساسية', nameEn: 'Basic', planCode: 'BUSINESS' },
+      { key: 'premium', nameAr: 'المميزة', nameEn: 'Premium', planCode: 'VIP_SCHOOLS', badgeAr: 'VIP', badgeEn: 'VIP' },
+    ],
+    features: [
+      { key: 'students_classes', nameAr: 'إدارة التلاميذ والأقسام وكشوف النقاط A4', nameEn: 'Students, classes & A4 report cards', basic: true, premium: true },
+      { key: 'tuition_fees', nameAr: 'الرسوم والأقساط وجداول الدفع والوصلات', nameEn: 'Tuition fees, installments & receipts', basic: true, premium: true },
+      { key: 'attendance', nameAr: 'سجل الحضور والغياب اليومي والشهادات الرسمية', nameEn: 'Daily attendance & official certificates', basic: true, premium: true },
+      { key: 'parent_portal', nameAr: 'بوابة أولياء الأمور لمتابعة النتائج والمدفوعات', nameEn: 'Parent portal for grades & payments', basic: true, premium: true },
+      { key: 'online_payment', nameAr: 'الدفع الإلكتروني للرسوم (Chargily / Stripe)', nameEn: 'Online tuition payment (Chargily / Stripe)', basic: true, premium: true },
+      { key: 'parent_alerts', nameAr: 'إشعارات الغياب والدفع للأولياء عبر SMS وWhatsApp', nameEn: 'Absence & payment alerts to parents (SMS/WhatsApp)', basic: true, premium: true },
+      { key: 'hr_payroll', nameAr: 'الموارد البشرية وكشوف رواتب الأساتذة والموظفين', nameEn: 'HR & teacher payroll', basic: false, premium: false, addonKey: 'hr_payroll' },
+      { key: 'advanced_reports', nameAr: 'تقارير وتحليلات متقدمة (نجاح، تحصيل، تنبؤ بالتسجيل)', nameEn: 'Advanced reports & analytics', basic: false, premium: false, addonKey: 'advanced_reports' },
+      { key: 'open_api', nameAr: 'واجهات برمجة مفتوحة API للربط الخارجي', nameEn: 'Open API for external integrations', basic: false, premium: false, addonKey: 'open_api' },
+      { key: 'priority_support', nameAr: 'دعم فني ذو أولوية 24/7 مع مدير حساب مخصص', nameEn: 'Priority 24/7 support with account manager', basic: false, premium: true },
+      { key: 'custom_domain', nameAr: 'نطاق مخصص باسم مدرستك مع شهادة SSL', nameEn: 'Custom domain with SSL certificate', basic: false, premium: true },
+      { key: 'offsite_backup', nameAr: 'نسخ احتياطي خارجي تلقائي ومحوّل إلى Google Drive', nameEn: 'Automatic offsite backup to Google Drive', basic: false, premium: true },
+    ],
+  },
+  {
+    key: 'accounting',
+    nameAr: 'مكاتب المحاسبة والجباية',
+    nameEn: 'Accounting & Tax Offices',
+    taglineAr: 'دفتر قيود وتصريحات جبائية وملفات زبائن معزولة لكل مكتب',
+    taglineEn: 'Ledger, tax filings & isolated client files per office',
+    tiers: [
+      { key: 'basic', nameAr: 'الأساسية', nameEn: 'Basic', planCode: 'BUSINESS' },
+      { key: 'premium', nameAr: 'المميزة', nameEn: 'Premium', planCode: 'VIP_ACCOUNTING', badgeAr: 'VIP', badgeEn: 'VIP' },
+    ],
+    features: [
+      { key: 'journal', nameAr: 'دفتر قيود يومية وقائمة دخل وحساب الأرباح الحقيقي', nameEn: 'Daily journal, P&L & true profit', basic: true, premium: true },
+      { key: 'tax_calculator', nameAr: 'حاسبة TVA وتفصيل الأعباء والتصريحات الجبائية الرسمية', nameEn: 'TVA calculator & official tax declarations', basic: true, premium: true },
+      { key: 'client_files', nameAr: 'ملفات زبائن جبائية معزولة لكل مكتب ومتابعة آجال', nameEn: 'Isolated client tax files with deadline tracking', basic: true, premium: true },
+      { key: 'depreciation', nameAr: 'جدول اهتلاك الأصول الثابتة (خطي ومتناقص) والترحيل للقيود', nameEn: 'Fixed-assets depreciation (straight-line & declining)', basic: true, premium: true },
+      { key: 'budget_variance', nameAr: 'الميزانية التقديرية مقابل الفعلي مع الانحرافات', nameEn: 'Budget vs actual variance analysis', basic: true, premium: true },
+      { key: 'zakat', nameAr: 'حساب الزكاة الشرعية لزبائن المكتب', nameEn: 'Zakat calculation for office clients', basic: false, premium: false, addonKey: 'zakat' },
+      { key: 'advanced_reports', nameAr: 'تقارير وتحليلات متقدمة متعددة الزبائن', nameEn: 'Advanced multi-client reports & analytics', basic: false, premium: false, addonKey: 'advanced_reports' },
+      { key: 'open_api', nameAr: 'واجهات برمجة مفتوحة API للربط الخارجي', nameEn: 'Open API for external integrations', basic: false, premium: false, addonKey: 'open_api' },
+      { key: 'priority_support', nameAr: 'دعم فني ذو أولوية 24/7 مع مدير حساب مخصص', nameEn: 'Priority 24/7 support with account manager', basic: false, premium: true },
+      { key: 'custom_domain', nameAr: 'نطاق مخصص باسم مكتبك مع شهادة SSL', nameEn: 'Custom domain with SSL certificate', basic: false, premium: true },
+      { key: 'offsite_backup', nameAr: 'نسخ احتياطي خارجي تلقائي ومحوّل إلى Google Drive', nameEn: 'Automatic offsite backup to Google Drive', basic: false, premium: true },
+    ],
+  },
+  {
+    key: 'clinics',
+    nameAr: 'العيادات والمراكز الطبية',
+    nameEn: 'Clinics & Medical Centers',
+    taglineAr: 'ملفات مرضى ومواعيد ووصفات وفوترة في مساحة VIP معزولة',
+    taglineEn: 'Patient files, appointments, prescriptions & billing in an isolated VIP workspace',
+    tiers: [
+      { key: 'basic', nameAr: 'الأساسية', nameEn: 'Basic', planCode: 'PRO' },
+      { key: 'premium', nameAr: 'المميزة', nameEn: 'Premium', planCode: 'VIP_DIAMOND_ALL', badgeAr: 'VIP Diamond', badgeEn: 'VIP Diamond' },
+    ],
+    features: [
+      { key: 'patients', nameAr: 'ملفات المرضى والزيارات والسجل الطبي', nameEn: 'Patient files, visits & medical history', basic: true, premium: true },
+      { key: 'appointments', nameAr: 'المواعيد وجدول الأطباء وتنبيهات التأكيد', nameEn: 'Appointments, doctor schedules & reminders', basic: true, premium: true },
+      { key: 'prescriptions', nameAr: 'الوصفات والأدوية والتحاليل المرفقة', nameEn: 'Prescriptions, medication & lab attachments', basic: true, premium: true },
+      { key: 'billing', nameAr: 'فوترة الكشوف والخدمات والدفع الإلكتروني', nameEn: 'Consultation billing & online payment', basic: true, premium: true },
+      { key: 'offline_sync', nameAr: 'العمل دون اتصال والمزامنة (ويب / سطح مكتب / جوال)', nameEn: 'Offline mode & sync (web / desktop / mobile)', basic: true, premium: true },
+      { key: 'multi_branch', nameAr: 'فروع وعيادات متعددة بصلاحيات منفصلة', nameEn: 'Multiple branches/clinics with separate permissions', basic: false, premium: false, addonKey: 'multi_branch' },
+      { key: 'advanced_reports', nameAr: 'تقارير وتحليلات متقدمة (نشاط، إيرادات، أداء الأطباء)', nameEn: 'Advanced reports & analytics', basic: false, premium: false, addonKey: 'advanced_reports' },
+      { key: 'open_api', nameAr: 'واجهات برمجة مفتوحة API للربط الخارجي', nameEn: 'Open API for external integrations', basic: false, premium: false, addonKey: 'open_api' },
+      { key: 'priority_support', nameAr: 'دعم فني ذو أولوية 24/7 مع مدير حساب مخصص', nameEn: 'Priority 24/7 support with account manager', basic: false, premium: true },
+      { key: 'custom_domain', nameAr: 'نطاق مخصص باسم عيادتك مع شهادة SSL', nameEn: 'Custom domain with SSL certificate', basic: false, premium: true },
+      { key: 'offsite_backup', nameAr: 'نسخ احتياطي خارجي تلقائي ومحوّل إلى Google Drive', nameEn: 'Automatic offsite backup to Google Drive', basic: false, premium: true },
+    ],
+  },
+  {
+    key: 'allinone',
+    nameAr: 'الماسي الشامل — كل القطاعات',
+    nameEn: 'All-in-One VIP Diamond',
+    taglineAr: 'كل المنظومات في اشتراك واحد: تجارة، مدارس، محاسبة، عيادات',
+    taglineEn: 'Every suite in one subscription: retail, schools, accounting, clinics',
+    tiers: [
+      { key: 'basic', nameAr: 'الأساسية', nameEn: 'Basic', planCode: 'PRO' },
+      { key: 'premium', nameAr: 'المميزة', nameEn: 'Premium', planCode: 'VIP_DIAMOND_ALL', badgeAr: 'الأقوى', badgeEn: 'Strongest' },
+    ],
+    features: [
+      { key: 'all_modules', nameAr: 'كل المنظومات مفعّلة معاً (تجارة + POS + مدارس + محاسبة + عيادات)', nameEn: 'All suites activated together (retail, POS, schools, accounting, clinics)', basic: true, premium: true },
+      { key: 'unlimited_workspace', nameAr: 'مساحة VIP معزولة بالكامل مع RBAC متعدد الأدوار', nameEn: 'Fully isolated VIP workspace with multi-role RBAC', basic: true, premium: true },
+      { key: 'offline_sync', nameAr: 'العمل دون اتصال والمزامنة (ويب / سطح مكتب / جوال)', nameEn: 'Offline mode & sync (web / desktop / mobile)', basic: true, premium: true },
+      { key: 'ai_assistant', nameAr: 'مساعد الدعم الذكي وشركة الوكلاء الذكية للمراقبة', nameEn: 'AI support assistant & smart agent company monitoring', basic: true, premium: true },
+      { key: 'multi_branch', nameAr: 'فروع متعددة بصلاحيات منفصلة', nameEn: 'Multiple branches with separate permissions', basic: false, premium: false, addonKey: 'multi_branch' },
+      { key: 'hr_payroll', nameAr: 'الموارد البشرية وكشوف الرواتب', nameEn: 'HR & payroll', basic: false, premium: false, addonKey: 'hr_payroll' },
+      { key: 'advanced_reports', nameAr: 'تقارير وتحليلات متقدمة لكل القطاعات', nameEn: 'Advanced reports & analytics across suites', basic: false, premium: false, addonKey: 'advanced_reports' },
+      { key: 'open_api', nameAr: 'واجهات برمجة مفتوحة API للربط الخارجي', nameEn: 'Open API for external integrations', basic: false, premium: false, addonKey: 'open_api' },
+      { key: 'priority_support', nameAr: 'دعم فني ذو أولوية 24/7 مع مدير حساب مخصص', nameEn: 'Priority 24/7 support with account manager', basic: false, premium: true },
+      { key: 'custom_domain', nameAr: 'نطاق مخصص باسم مؤسستك مع شهادة SSL', nameEn: 'Custom domain with SSL certificate', basic: false, premium: true },
+      { key: 'offsite_backup', nameAr: 'نسخ احتياطي خارجي تلقائي ومحوّل إلى Google Drive', nameEn: 'Automatic offsite backup to Google Drive', basic: false, premium: true },
+    ],
+  },
+];
+
+export function getProduct(key) {
+  return PRODUCT_CATALOG.find((p) => p.key === String(key || '')) || null;
+}
+
+function tierInfo(tier) {
+  const lim = getPlanLimits(tier.planCode);
+  return {
+    key: tier.key,
+    nameAr: tier.nameAr,
+    nameEn: tier.nameEn,
+    badgeAr: tier.badgeAr || null,
+    badgeEn: tier.badgeEn || null,
+    planCode: tier.planCode,
+    monthlyDzd: lim.priceDzd,
+    yearlyDzd: lim.priceDzd * 12,
+    priceUsd: lim.priceUsd,
+    limits: {
+      maxUsers: lim.maxUsers,
+      maxBranches: lim.maxBranches,
+      maxInvoicesMonthly: lim.maxInvoicesMonthly,
+    },
+  };
+}
+
+export function listProducts() {
+  return PRODUCT_CATALOG.map((p) => ({
+    key: p.key,
+    nameAr: p.nameAr,
+    nameEn: p.nameEn,
+    taglineAr: p.taglineAr,
+    taglineEn: p.taglineEn,
+    tiers: p.tiers.map((t) => {
+      const info = tierInfo(t);
+      return { key: info.key, nameAr: info.nameAr, nameEn: info.nameEn, monthlyDzd: info.monthlyDzd, yearlyDzd: info.yearlyDzd };
+    }),
+  }));
+}
+
+export function getProductComparison(productKey) {
+  const product = getProduct(productKey);
+  if (!product) return null;
+  const tiers = product.tiers.map(tierInfo);
+  const limitRows = [
+    { key: 'limit_users', dim: 'maxUsers', nameAr: 'عدد المستخدمين', nameEn: 'Users' },
+    { key: 'limit_branches', dim: 'maxBranches', nameAr: 'عدد الفروع', nameEn: 'Branches' },
+    { key: 'limit_invoices', dim: 'maxInvoicesMonthly', nameAr: 'الفواتير شهرياً', nameEn: 'Invoices / month' },
+  ].map((r) => ({
+    key: r.key,
+    kind: 'limit',
+    nameAr: r.nameAr,
+    nameEn: r.nameEn,
+    addonKey: null,
+    addonPercent: null,
+    values: Object.fromEntries(tiers.map((t) => [t.key, t.limits[r.dim]])),
+  }));
+  const featureRows = product.features.map((f) => ({
+    key: f.key,
+    kind: 'feature',
+    nameAr: f.nameAr,
+    nameEn: f.nameEn,
+    addonKey: f.addonKey || null,
+    addonPercent: f.addonKey ? addonByKey(f.addonKey)?.percent ?? null : null,
+    values: Object.fromEntries(product.tiers.map((t) => [t.key, Boolean(f[t.key])])),
+  }));
+  return {
+    product: { key: product.key, nameAr: product.nameAr, nameEn: product.nameEn, taglineAr: product.taglineAr, taglineEn: product.taglineEn },
+    tiers,
+    rows: [...limitRows, ...featureRows],
+    addons: ADDON_CATALOG,
+  };
+}
+
+/**
+ * Deterministic advisor: cheapest tier whose limits fit the declared needs
+ * (+ desired add-ons), with bilingual reasons. Pure — unit-testable.
+ */
+export function recommendPlan(productKey, needs = {}) {
+  const cmp = getProductComparison(productKey);
+  if (!cmp) return null;
+  const users = Math.max(1, Math.round(Number(needs.users) || 1));
+  const branches = Math.max(1, Math.round(Number(needs.branches) || 1));
+  const invoices = Math.max(0, Math.round(Number(needs.invoicesMonthly) || 0));
+  const dims = [
+    { key: 'maxUsers', need: users, labelAr: 'مستخدم', labelEn: 'users' },
+    { key: 'maxBranches', need: branches, labelAr: 'فروع', labelEn: 'branches' },
+    { key: 'maxInvoicesMonthly', need: invoices, labelAr: 'فاتورة/شهر', labelEn: 'invoices/month' },
+  ];
+  const fmt = (n) => Number(n).toLocaleString('en-US');
+  let idx = cmp.tiers.findIndex((t) => dims.every((d) => t.limits[d.key] >= d.need));
+  if (idx === -1) idx = cmp.tiers.length - 1;
+  const tier = cmp.tiers[idx];
+  const fits = dims.every((d) => tier.limits[d.key] >= d.need);
+  const reasons = [];
+  if (idx === 0) {
+    reasons.push({
+      ar: `احتياجاتك (${users} مستخدم · ${branches} فروع · ${invoices} فاتورة/شهر) تناسب خطة ${tier.nameAr} كاملة دون زيادة`,
+      en: `Your needs (${users} users · ${branches} branches · ${invoices} invoices/month) fully fit the ${tier.nameEn} plan`,
+    });
+  } else {
+    const prev = cmp.tiers[idx - 1];
+    for (const d of dims) {
+      if (d.need > prev.limits[d.key]) {
+        reasons.push({
+          ar: `تحتاج ${d.need} ${d.labelAr} — خطة ${tier.nameAr} تدعم حتى ${fmt(tier.limits[d.key])}`,
+          en: `You need ${d.need} ${d.labelEn} — the ${tier.nameEn} plan supports up to ${fmt(tier.limits[d.key])}`,
+        });
+      }
+    }
+    if (reasons.length === 0) {
+      reasons.push({
+        ar: `احتياجاتك تفوق حدود الخطة الأساسية — نوصي بخطة ${tier.nameAr}`,
+        en: `Your needs exceed the basic plan limits — we recommend ${tier.nameEn}`,
+      });
+    }
+  }
+  if (!fits) {
+    const tightAr = dims.filter((d) => tier.limits[d.key] < d.need).map((d) => `${d.labelAr} (حتى ${fmt(tier.limits[d.key])})`).join('، ');
+    const tightEn = dims.filter((d) => tier.limits[d.key] < d.need).map((d) => `${d.labelEn} (up to ${fmt(tier.limits[d.key])})`).join(', ');
+    reasons.push({
+      ar: `تنبيه: حتى أفضل خطة لدينا تناسبك جزئياً في: ${tightAr} — تواصل معنا لخطة مخصصة أكبر`,
+      en: `Note: even our top plan only partially fits: ${tightEn} — contact us for a larger custom plan`,
+    });
+  }
+  const { valid } = normalizeAddonKeys(Array.isArray(needs.desiredAddonKeys) ? needs.desiredAddonKeys : []);
+  const quote = quoteForPlan(tier.planCode, valid, 0);
+  if (valid.length) {
+    reasons.push({
+      ar: `أضفنا إضافاتك المختارة (+${quote.addonsPercent}% من سعر الخطة) — يمكنك إزالتها من الحاسبة`,
+      en: `Added your selected add-ons (+${quote.addonsPercent}% of plan price) — removable in the calculator`,
+    });
+  }
+  return {
+    productKey: cmp.product.key,
+    tierKey: tier.key,
+    tierNameAr: tier.nameAr,
+    tierNameEn: tier.nameEn,
+    planCode: tier.planCode,
+    addonKeys: valid,
+    addonsPercent: quote.addonsPercent,
+    monthlyDzd: quote.monthlyDzd,
+    yearlyDzd: quote.yearlyDzd,
+    limitsFit: fits,
+    reasons,
+  };
+}

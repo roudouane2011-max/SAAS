@@ -57,6 +57,9 @@ import type {
   PricingQuote,
   PlatformPromo,
   FinanceSummary,
+  ProductSummary,
+  ProductComparison,
+  PlanRecommendation,
   WorkflowActionType,
   WorkflowExecutionRecord,
   WorkflowTriggerEvent,
@@ -1458,4 +1461,19 @@ export const api = {
 
   setTenantAddons: (tenantId: string, addonKeys: string[]) =>
     reqJson<{ ok: boolean; pricing: unknown }>(`/api/platform/tenants/${encodeURIComponent(tenantId)}/addons`, { addonKeys }, 'PUT'),
+
+  // Phase 8K: public customer pricing (catalog, comparison, quote, advisor). No auth needed.
+  getPublicProducts: () =>
+    fetch('/api/pricing/products').then((r) => handleJson<{ ok: boolean; products: ProductSummary[] }>(r)),
+
+  getPublicProduct: (key: string) =>
+    fetch(`/api/pricing/products/${encodeURIComponent(key)}`).then((r) =>
+      handleJson<{ ok: boolean; comparison: ProductComparison }>(r)
+    ),
+
+  quotePublicPricing: (payload: { productKey: string; tierKey?: string; addonKeys?: string[]; promoCode?: string }) =>
+    reqJson<{ ok: boolean; quote: PricingQuote & { tierKey?: string; productKey?: string } }>('/api/pricing/quote', payload),
+
+  recommendPlan: (payload: { productKey: string; needs: { users?: number; branches?: number; invoicesMonthly?: number; desiredAddonKeys?: string[] } }) =>
+    reqJson<{ ok: boolean; recommendation: PlanRecommendation }>('/api/pricing/recommend', payload),
 };

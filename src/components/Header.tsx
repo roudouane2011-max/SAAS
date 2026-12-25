@@ -50,6 +50,7 @@ const TAB_TITLES: Record<NavTab, { ar: string; fr: string; en: string }> = {
   clients: { ar: 'العملاء والكونسيرج VIP', fr: 'Clients CRM & Concierge VIP', en: 'VIP Clients & Concierge CRM' },
   cloud: { ar: 'المؤسسات والدفع السحابي (Chargily & Stripe)', fr: 'Multi-Tenant, Chargily & Stripe Cloud', en: 'Multi-Tenants, Chargily & Stripe Cloud' },
   billing: { ar: 'الباقات والفوترة والأرباح', fr: 'Forfaits, Facturation & Revenus', en: 'VIP Plans, Billing & Profit' },
+  pricing: { ar: 'الأسعار والمزايا', fr: 'Tarifs & Fonctionnalités', en: 'Pricing & Features' },
   operations: { ar: 'مركز العمليات والإطلاق', fr: 'Centre des Opérations & Lancement', en: 'Launch Operations Board' },
   launch_center: { ar: 'مركز الإطلاق الميداني Phase 7 — جاهزية Go-Live وبرنامج 15 مؤسسة تجريبية', fr: 'Centre de Lancement Terrain Phase 7 — Prêt Go-Live & 15 Pilotes', en: 'Field Launch Center Phase 7 — Go-Live Readiness & 15-Pilot Program' },
   roadmap: { ar: 'خارطة طريق بناء SaaS VIP', fr: 'Feuille de Route SaaS VIP', en: 'SaaS VIP Execution Playbook' },
