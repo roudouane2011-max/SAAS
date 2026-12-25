@@ -15,6 +15,7 @@ import {
   deviceSource,
   type DeviceQueuedOperation,
 } from './deviceOpsStore';
+import { assertOfflineQueueAllowed } from './offlineLicense';
 
 export type QueuedOperation = DeviceQueuedOperation;
 
@@ -22,6 +23,9 @@ export async function enqueueOfflineOperation(
   kind: SyncOperationInput['kind'],
   payload: Record<string, unknown>
 ): Promise<QueuedOperation> {
+  // Phase 8D: an expired 7-day offline license blocks NEW offline work
+  // (already-queued operations stay put and sync after renewal).
+  assertOfflineQueueAllowed();
   const op: QueuedOperation = {
     clientOpId: `op-${Date.now()}-${Math.floor(100000 + Math.random() * 899999)}`,
     kind,
