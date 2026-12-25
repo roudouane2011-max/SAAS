@@ -1,5 +1,23 @@
 import crypto from 'node:crypto';
 
+const IS_PROD = process.env.NODE_ENV === 'production';
+
+/**
+ * Wave 8W (revenue-hole fix): in production, a missing gateway key must NEVER
+ * fall through to the interactive sandbox that reports `status: 'paid'`.
+ * Checkout creation throws this (HTTP 503) instead — no transaction is
+ * recorded as paid and no subscription activates for free. Development keeps
+ * the sandbox for local testing.
+ */
+export class GatewayNotConfiguredError extends Error {
+  constructor(gateway) {
+    super(`${gateway} gateway is not configured on the server (503)`);
+    this.name = 'GatewayNotConfiguredError';
+    this.status = 503;
+    this.gateway = gateway;
+  }
+}
+
 export function getGatewayConfig(baseUrl = 'http://localhost:3000') {
   const chargilyKey = process.env.CHARGILY_SECRET_KEY || '';
   const chargilyWebhookSecret = process.env.CHARGILY_WEBHOOK_SECRET || '';
@@ -81,6 +99,7 @@ export async function createChargilyCheckout({ invoiceNo, amountDzd, planName, c
   }
 
   // Sandbox interactive mode (ready-to-wire with real keys via .env)
+  if (IS_PROD) throw new GatewayNotConfiguredError('chargily');
   return {
     mode: 'sandbox',
     status: 'paid',
@@ -133,6 +152,7 @@ export async function createStripeCheckout({ invoiceNo, amountUsd, planName, bil
     };
   }
 
+  if (IS_PROD) throw new GatewayNotConfiguredError('stripe');
   return {
     mode: 'sandbox',
     status: 'paid',
