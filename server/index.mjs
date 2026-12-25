@@ -101,6 +101,7 @@ import {
   verifyHmacSignature,
   createChargilyCheckout,
   createStripeCheckout,
+  GatewayNotConfiguredError,
 } from './billing.mjs';
 import {
   VALID_REPORT_DATASETS,
@@ -270,6 +271,25 @@ app.use('/api', (req, res, next) => {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
   next();
+});
+// Wave 8W: serialize mutating API requests. The operational store is one JSON
+// file read-modify-written per request; without serialization, two handlers
+// that await mid-flight (e.g. gateway checkout) can interleave and the last
+// writer silently drops the other's update. A safety timeout releases the
+// slot if a handler ever wedges, preserving liveness over perfection.
+let mutationQueue = Promise.resolve();
+app.use('/api', (req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+  const run = mutationQueue.then(() => new Promise((resolve) => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; resolve(); } };
+    res.once('finish', finish);
+    res.once('close', finish);
+    setTimeout(finish, 120000).unref();
+    next();
+  }));
+  mutationQueue = run.then(() => undefined, () => undefined);
+  return run;
 });
 
 function getBaseUrl(req) {
@@ -6869,6 +6889,8 @@ app.post('/api/billing/checkout', async (req, res) => {
         amountUsd,
         planCode: plan.code,
         planName: plan.nameEn,
+        billingCycle,
+        invoiceNo,
         customerEmail: email,
         tenantId: authCtx.tenant.id,
         baseUrl,
@@ -6930,7 +6952,8 @@ app.post('/api/billing/checkout', async (req, res) => {
       metrics: computeSummaryMetrics(store, authCtx.tenant.id),
     });
   } catch (err) {
-    res.status(500).json({ error: err instanceof Error ? err.message : 'Checkout failed' });
+    // Wave 8W: unconfigured gateway in production -> explicit 503 (never a free 'paid').
+    res.status(err instanceof GatewayNotConfiguredError ? 503 : 500).json({ error: err instanceof Error ? err.message : 'Checkout failed' });
   }
 });
 
@@ -9148,6 +9171,10 @@ async function startServer() {
     console.log(`✨ EL GOLEA CLOUD Platform (Multi-App Marketplace + BizFlow VIP + RBAC + Drizzle/PG16 [${pgState.mode}]) running at http://${HOST}:${PORT}`);
     if (IS_PROD) console.log('[security] production mode — demo fallback OFF (unless ALLOW_DEMO_MODE=true), /api/reset locked, unsigned webhooks rejected, SESSION_SECRET enforced');
     else console.log('[security] development mode — demo fallback ON, unsigned webhooks accepted with warnings. Never expose this mode publicly.');
+    // Wave 8W: development conveniences are dangerous off-loopback — make it unmissable.
+    if (!IS_PROD && !['127.0.0.1', 'localhost', '::1'].includes(HOST)) {
+      console.warn(`[security] WARNING: DEVELOPMENT mode bound to non-loopback HOST=${HOST} — demo-founder fallback, unauthenticated reset and unverified webhooks are OPEN on this address. Set NODE_ENV=production for any exposed deployment.`);
+    }
   });
 }
 

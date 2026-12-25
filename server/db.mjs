@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { INITIAL_SEED } from './seed.mjs';
-import { hashPassword } from './auth.mjs';
+import { hashPassword, verifyPassword } from './auth.mjs';
 import { normalizeRole } from './rbac.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -29,8 +29,41 @@ function secureSeed(seed) {
     u.passwordHash = hashPassword(pw);
     lines.push(`  ${u.email}  ->  ${pw}`);
   }
-  console.warn('[security] Production seed initialized with RANDOM passwords (published demo password disabled). Save these credentials NOW — they will not be shown again:\n' + lines.join('\n'));
+  console.warn('[security] Production seed initialized with RANDOM passwords (published demo password disabled). Save these credentials NOW — they will not be shown again. Treat server logs as credentials and restrict access to them:\n' + lines.join('\n'));
   return seed;
+}
+
+/**
+ * Wave 8W: a store created under DEVELOPMENT (seed users carry the published
+ * demo password) and later operated in PRODUCTION must not keep working
+ * credentials. Seed accounts (matched by user id or email) whose password
+ * still verifies against the published demo password are rotated to a random
+ * password in-memory; readStore persists + logs the new passwords once.
+ * Runs ONCE per process (scrypt verification is too costly per request);
+ * the rotation is persisted immediately, so later processes find nothing.
+ * NOTE: seed hashes are salted per process, so textual hash comparison
+ * across processes would never match — verification is required.
+ */
+let prodSeedRotationPending = [];
+let prodSeedScrubDone = false;
+function scrubPublishedDemoPasswords(merged) {
+  if (!IS_PROD || prodSeedScrubDone) return [];
+  prodSeedScrubDone = true;
+  const seedKeys = new Set();
+  for (const su of INITIAL_SEED.users || []) {
+    seedKeys.add(String(su.id));
+    seedKeys.add(String(su.email || '').toLowerCase());
+  }
+  const rotated = [];
+  for (const u of merged.users || []) {
+    const isSeedAccount = seedKeys.has(String(u.id)) || seedKeys.has(String(u.email || '').toLowerCase());
+    if (isSeedAccount && verifyPassword('vip2026', u.passwordHash)) {
+      const pw = crypto.randomBytes(9).toString('base64url');
+      u.passwordHash = hashPassword(pw);
+      rotated.push({ email: u.email, password: pw });
+    }
+  }
+  return rotated;
 }
 
 /**
@@ -339,6 +372,7 @@ function migrateAndHydrate(raw) {
     ...st,
   }));
 
+  prodSeedRotationPending = scrubPublishedDemoPasswords(merged);
   return merged;
 }
 
@@ -370,7 +404,12 @@ export function readStore() {
     return seed;
   }
   const migrated = migrateAndHydrate(parsed);
-  if (Number(parsed?.schemaVersion || 0) < migrated.schemaVersion) {
+  if (prodSeedRotationPending.length) {
+    const rotated = prodSeedRotationPending;
+    prodSeedRotationPending = [];
+    writeStore(migrated);
+    console.warn('[security] Production: accounts still using the PUBLISHED demo seed password were rotated to RANDOM passwords. Save these credentials NOW — they will not be shown again. Treat server logs as credentials:\n' + rotated.map((r) => `  ${r.email}  ->  ${r.password}`).join('\n'));
+  } else if (Number(parsed?.schemaVersion || 0) < migrated.schemaVersion) {
     writeStore(migrated);
   }
   return migrated;
