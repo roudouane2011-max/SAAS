@@ -1,0 +1,372 @@
+// Wave 11 — storefront routes, extracted verbatim from server/index.mjs (ADR-043).
+// Behavior-preserving split: registration order and handler bodies are unchanged.
+import { default as path } from 'node:path';
+import { readStore, writeStore } from '../db.mjs';
+import { recordAudit } from '../audit.mjs';
+import { createChargilyCheckout, GatewayNotConfiguredError } from '../billing.mjs';
+import { ensureStorefrontStore, listStorefrontPrograms, getStorefrontProgram, startProgramTrial, listTenantLicenses, linkLicenseDevice, transferLicenseDevice, activateProgramLicense, installerManifestFor, programPurchasePrice, listTenantProgramInvoices, updateStorefrontSettings, getPublicStorefrontSettings, addStoreTestimonial, removeStoreTestimonial, LICENSE_TRANSFER_LIMIT, StorefrontError, STORE_CATEGORIES, TRIAL_DAYS } from '../storefront.mjs';
+
+export function registerStorefrontRoutes(app, ctx) {
+  const { getBaseUrl, getClientIp, authorizeRequest, requireAiCompanyHq, activatePaidTransaction } = ctx;
+
+// Wave 9A — EL GOLEA DEV storefront: public catalog (browsing needs no
+// account, like /api/pricing/products) + trial starts (signed-in users).
+// A trial is a real programLicenses record for 9B/9C to read; buying stays
+// honest — real checkout arrives with 9E behind the 8W production guard.
+app.get('/api/storefront/programs', (req, res) => {
+  const store = readStore();
+  if (ensureStorefrontStore(store)) writeStore(store);
+  res.json({ ok: true, programs: listStorefrontPrograms(store), categories: STORE_CATEGORIES, trialDays: TRIAL_DAYS });
+});
+
+app.get('/api/storefront/programs/:id', (req, res) => {
+  const store = readStore();
+  if (ensureStorefrontStore(store)) writeStore(store);
+  const program = getStorefrontProgram(store, req.params.id);
+  if (!program) return res.status(404).json({ error: 'البرنامج غير موجود (404)' });
+  res.json({ ok: true, program });
+});
+
+app.get('/api/storefront/programs/:id/installer', (req, res) => {
+  const store = readStore();
+  if (ensureStorefrontStore(store)) writeStore(store);
+  try {
+    res.json({ ok: true, manifest: installerManifestFor(store, req.params.id) });
+  } catch (err) {
+    if (err instanceof StorefrontError && err.code === 'program_not_found') return res.status(404).json({ error: 'البرنامج غير موجود (404)' });
+    throw err;
+  }
+});
+
+app.post('/api/storefront/programs/:id/trial', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'بدء التجريب يتطلب تسجيل الدخول (401)' });
+  let license;
+  try {
+    license = startProgramTrial(store, {
+      programId: req.params.id,
+      tenantId: authCtx.tenant.id,
+      userEmail: authCtx.user?.email || '',
+      phone: req.body?.phone || authCtx.user?.phone || null,
+      deviceFingerprint: req.body?.deviceFingerprint || null,
+    });
+  } catch (err) {
+    if (err instanceof StorefrontError && err.code === 'program_not_found') return res.status(404).json({ error: 'البرنامج غير موجود (404)' });
+    if (err instanceof StorefrontError && err.code === 'trial_exists') return res.status(409).json({ error: 'لديك تجريب نشط لهذا البرنامج (409)', license: err.license });
+    if (err instanceof StorefrontError && err.code === 'trial_already_used') return res.status(409).json({ error: 'لقد استُهلكت تجربتك المجانية لهذا البرنامج سابقًا (حساب/هاتف/جهاز) — اشترِ الآن من المتجر أو تواصل معنا (409)', code: 'trial_already_used', programId: req.params.id, alreadyUsed: true });
+    throw err;
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'storefront.trial_started',
+    entity: 'program_license',
+    entityId: license.id,
+    summaryAr: `بدء تجريب ${license.programId} — ${TRIAL_DAYS} يومًا`,
+    summaryFr: `Essai démarré ${license.programId} — ${TRIAL_DAYS} jours`,
+    summaryEn: `Trial started for ${license.programId} — ${TRIAL_DAYS} days`,
+    details: { programId: license.programId, licenseId: license.id },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, license });
+});
+
+// Wave 9B — customer account: my licenses (tenant-scoped), device link and
+// capped device transfer. Guests get 401; another tenant's license reads as
+// not-found (no existence leak). Invoices/downloads sections read the same
+// license set; real purchases flip records to 'active' in 9E.
+app.get('/api/storefront/my-licenses', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'حساب الزبون يتطلب تسجيل الدخول (401)' });
+  if (ensureStorefrontStore(store)) writeStore(store);
+  res.json({ ok: true, licenses: listTenantLicenses(store, authCtx.tenant.id), transferLimit: LICENSE_TRANSFER_LIMIT });
+});
+
+function handleStorefrontDeviceAction(req, res, mode) {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'حساب الزبون يتطلب تسجيل الدخول (401)' });
+  const deviceLabel = String(req.body?.deviceLabel || '').trim();
+  let license;
+  try {
+    license = mode === 'link'
+      ? linkLicenseDevice(store, { licenseId: req.params.id, tenantId: authCtx.tenant.id, deviceLabel })
+      : transferLicenseDevice(store, { licenseId: req.params.id, tenantId: authCtx.tenant.id, deviceLabel });
+  } catch (err) {
+    if (err instanceof StorefrontError && err.code === 'device_label_required') return res.status(400).json({ error: 'اسم الجهاز مطلوب (400)' });
+    if (err instanceof StorefrontError && err.code === 'license_not_found') return res.status(404).json({ error: 'الترخيص غير موجود (404)' });
+    if (err instanceof StorefrontError && (err.code === 'device_already_bound' || err.code === 'device_not_bound')) return res.status(409).json({ error: 'حالة الجهاز الحالية لا تسمح بهذا الإجراء (409)', license: err.license || null });
+    if (err instanceof StorefrontError && err.code === 'transfer_limit_reached') return res.status(409).json({ error: 'بلغت حد نقل الترخيص (409)', license: err.license, transferLimit: LICENSE_TRANSFER_LIMIT });
+    throw err;
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: mode === 'link' ? 'storefront.device_linked' : 'storefront.device_transferred',
+    entity: 'program_license',
+    entityId: license.id,
+    summaryAr: mode === 'link' ? `ربط الترخيص ${license.programId} بالجهاز «${license.deviceLabel}»` : `نقل ترخيص ${license.programId} إلى الجهاز «${license.deviceLabel}» (${license.transferCount}/${LICENSE_TRANSFER_LIMIT})`,
+    summaryFr: mode === 'link' ? `Licence ${license.programId} liée à « ${license.deviceLabel} »` : `Licence ${license.programId} transférée vers « ${license.deviceLabel} » (${license.transferCount}/${LICENSE_TRANSFER_LIMIT})`,
+    summaryEn: mode === 'link' ? `Licensed ${license.programId} bound to "${license.deviceLabel}"` : `License ${license.programId} transferred to "${license.deviceLabel}" (${license.transferCount}/${LICENSE_TRANSFER_LIMIT})`,
+    details: { programId: license.programId, licenseId: license.id, deviceLabel: license.deviceLabel, transferCount: license.transferCount },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, license, transferLimit: LICENSE_TRANSFER_LIMIT });
+}
+
+app.post('/api/storefront/licenses/:id/device', (req, res) => handleStorefrontDeviceAction(req, res, 'link'));
+app.post('/api/storefront/licenses/:id/transfer', (req, res) => handleStorefrontDeviceAction(req, res, 'transfer'));
+
+// Wave 9D — desktop activation: binds the tenant's program license to a
+// device fingerprint (SHA-256 hex sent by the client) and mints the 8D
+// offline token (7-day grace) enriched with program/license/fingerprint.
+// Same-device refresh never counts a transfer; a new device draws from the
+// 9B LICENSE_TRANSFER_LIMIT budget. Audited as storefront.license_activated.
+app.post('/api/storefront/licenses/activate', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'تفعيل سطح المكتب يتطلب تسجيل الدخول (401)' });
+  const programId = String(req.body?.programId || '');
+  if (!programId) return res.status(400).json({ error: 'programId مطلوب (400)' });
+  let result;
+  try {
+    result = activateProgramLicense(store, {
+      programId,
+      tenantId: authCtx.tenant.id,
+      userEmail: authCtx.user?.email || '',
+      role: authCtx.user?.role || '',
+      deviceFingerprint: req.body?.deviceFingerprint,
+      deviceLabel: req.body?.deviceLabel || null,
+    });
+  } catch (err) {
+    if (err instanceof StorefrontError && err.code === 'invalid_fingerprint') return res.status(400).json({ error: 'بصمة الجهاز غير صالحة (400)' });
+    if (err instanceof StorefrontError && err.code === 'program_not_found') return res.status(404).json({ error: 'البرنامج غير موجود (404)' });
+    if (err instanceof StorefrontError && err.code === 'license_not_found') return res.status(404).json({ error: 'لا يوجد ترخيص لهذا البرنامج في حسابك (404)' });
+    if (err instanceof StorefrontError && err.code === 'license_expired') return res.status(409).json({ error: 'انتهى ترخيص هذا البرنامج (409)', license: err.license || null });
+    if (err instanceof StorefrontError && err.code === 'transfer_limit_reached') return res.status(409).json({ error: 'بلغت حد نقل الترخيص (409)', license: err.license, transferLimit: LICENSE_TRANSFER_LIMIT });
+    throw err;
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'storefront.license_activated',
+    entity: 'program_license',
+    entityId: result.license.id,
+    summaryAr: `تفعيل سطح مكتب (${result.mode}): ترخيص ${result.license.programId} على جهاز «${result.license.deviceLabel || 'بدون اسم'}» — سماح دون اتصال حتى ${result.expiresAt.slice(0, 10)}`,
+    summaryFr: `Activation desktop (${result.mode}) : licence ${result.license.programId} sur « ${result.license.deviceLabel || 'sans nom'} » — grâce hors ligne jusqu’au ${result.expiresAt.slice(0, 10)}`,
+    summaryEn: `Desktop activation (${result.mode}): ${result.license.programId} license on "${result.license.deviceLabel || 'unnamed'}" — offline grace until ${result.expiresAt.slice(0, 10)}`,
+    details: { programId: result.license.programId, licenseId: result.license.id, mode: result.mode, effectiveStatus: result.effectiveStatus, graceDays: result.graceDays, expiresAt: result.expiresAt, activationCount: result.license.activationCount },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({
+    ok: true,
+    activation: {
+      token: result.token,
+      mode: result.mode,
+      effectiveStatus: result.effectiveStatus,
+      issuedAt: result.issuedAt,
+      expiresAt: result.expiresAt,
+      graceDays: result.graceDays,
+      license: result.license,
+      transferLimit: LICENSE_TRANSFER_LIMIT,
+    },
+  });
+});
+
+// Wave 9E — EL GOLEA DEV program purchase via Chargily (CIB/Edahabia).
+// Creates a program_purchase transaction through the same gateway path as
+// platform checkout (8W: keyless production fails closed with 503, never a
+// free "paid"). Sandbox/instant-paid in dev activates immediately via
+// activatePaidTransaction's program branch; live checkouts stay pending
+// until the signed Chargily webhook confirms (8O/8V route above).
+app.post('/api/storefront/programs/:id/purchase', async (req, res) => {
+  try {
+    const store = readStore();
+    const authCtx = authorizeRequest(req, res, store);
+    if (!authCtx) return;
+    if (!authCtx.token) return res.status(401).json({ error: 'الشراء يتطلب تسجيل الدخول (401)' });
+    if (ensureStorefrontStore(store)) writeStore(store);
+    const program = (store.storePrograms || []).find((p) => p.id === req.params.id && p.status !== 'archived');
+    if (!program) return res.status(404).json({ error: 'البرنامج غير موجود (404)' });
+    const months = req.body?.months === 24 || req.body?.months === '24' ? 24 : req.body?.months === undefined || req.body?.months === 12 || req.body?.months === '12' ? 12 : 0;
+    if (!months) return res.status(400).json({ error: 'مدة الشراء يجب أن تكون 12 أو 24 شهرًا (400)' });
+    const amountDzd = programPurchasePrice(program, months);
+    const invoiceNo = `INV-PRG-${Math.floor(100000 + Math.random() * 899999)}`;
+    const email = String(req.body?.customerEmail || authCtx.user?.email || '').trim();
+    const baseUrl = getBaseUrl(req);
+    const result = await createChargilyCheckout({
+      amountDzd,
+      planName: `${program.name} — ${months} months`,
+      customerEmail: email,
+      tenantId: authCtx.tenant.id,
+      baseUrl,
+      invoiceNo,
+    });
+    const now = new Date();
+    const tx = {
+      id: `pay-${Date.now()}`,
+      tenantId: authCtx.tenant.id,
+      orgNameAr: authCtx.tenant.orgNameAr,
+      orgNameEn: authCtx.tenant.orgNameEn,
+      invoiceNo,
+      kind: 'program_purchase',
+      programId: program.id,
+      purchaseMonths: months,
+      planCode: null,
+      gateway: 'chargily',
+      billingCycle: months === 24 ? 'yearly' : 'monthly',
+      amountUsd: 0,
+      amountDzd,
+      currency: 'DZD',
+      status: result.status,
+      mode: result.mode,
+      gatewayRef: result.gatewayRef,
+      intentId: null,
+      checkoutUrl: result.checkoutUrl,
+      customerEmail: email,
+      createdAt: `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 5)}`,
+    };
+    store.paymentTransactions = store.paymentTransactions || [];
+    store.paymentTransactions.unshift(tx);
+    recordAudit(store, {
+      organizationId: authCtx.tenant.id,
+      user: authCtx.user,
+      action: 'storefront.purchase_started',
+      entity: 'program_license',
+      entityId: tx.id,
+      summaryAr: `بدء شراء ${program.name} (${months} شهرًا — ${amountDzd} دج، فاتورة ${invoiceNo}، ${result.mode})`,
+      summaryFr: `Achat ${program.name} commencé (${months} mois — ${amountDzd} DA, facture ${invoiceNo}, ${result.mode})`,
+      summaryEn: `Purchase started: ${program.name} (${months} months — ${amountDzd} DZD, invoice ${invoiceNo}, ${result.mode})`,
+      details: { programId: program.id, tenantId: authCtx.tenant.id, months, amountDzd, invoiceNo, mode: result.mode, status: result.status },
+      ip: getClientIp(req),
+    });
+    if (result.status === 'paid') {
+      activatePaidTransaction(store, tx, { actorUser: authCtx.user, ip: getClientIp(req) });
+    }
+    writeStore(store);
+    res.json({ ok: true, transaction: tx, checkoutUrl: result.checkoutUrl, status: result.status, mode: result.mode, amountDzd, months, invoiceNo });
+  } catch (err) {
+    // Wave 8W doctrine: unconfigured gateway in production -> explicit 503.
+    res.status(err instanceof GatewayNotConfiguredError ? 503 : 500).json({ error: err instanceof Error ? err.message : 'Purchase failed' });
+  }
+});
+
+app.get('/api/storefront/my-invoices', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'الفواتير تتطلب تسجيل الدخول (401)' });
+  if (ensureStorefrontStore(store)) writeStore(store);
+  res.json({ ok: true, invoices: listTenantProgramInvoices(store, authCtx.tenant.id) });
+});
+
+// Wave 9F — market touches: public sales-channel settings (+ testimonials)
+// and HQ-only management. The public payload only ever carries display
+// values (international WhatsApp digits, phone label, notes, testimonials);
+// empty channel = the storefront hides the section, never fake contacts.
+app.get('/api/storefront/settings', (req, res) => {
+  const store = readStore();
+  if (ensureStorefrontStore(store)) writeStore(store);
+  res.json({ ok: true, settings: getPublicStorefrontSettings(store) });
+});
+
+app.patch('/api/storefront/owner/settings', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  let settings;
+  try {
+    settings = updateStorefrontSettings(store, {
+      whatsappNumber: req.body?.whatsappNumber,
+      salesPhone: req.body?.salesPhone,
+      noteAr: req.body?.noteAr,
+      noteEn: req.body?.noteEn,
+      noteFr: req.body?.noteFr,
+    });
+  } catch (err) {
+    if (err instanceof StorefrontError && err.code === 'invalid_whatsapp') return res.status(400).json({ error: 'رقم واتساب غير صالح — يجب أن يكون رقم هاتف جزائري (400)' });
+    throw err;
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'storefront.settings_updated',
+    entity: 'storefront_settings',
+    entityId: 'storefront',
+    summaryAr: `تحديث قناة البيع: واتساب ${settings.whatsappNumber || '—'}، هاتف ${settings.salesPhone || '—'}`,
+    summaryFr: `Canal de vente mis à jour : WhatsApp ${settings.whatsappNumber || '—'}, téléphone ${settings.salesPhone || '—'}`,
+    summaryEn: `Sales channel updated: WhatsApp ${settings.whatsappNumber || '—'}, phone ${settings.salesPhone || '—'}`,
+    details: { whatsappNumber: settings.whatsappNumber, salesPhone: settings.salesPhone },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, settings: getPublicStorefrontSettings(store) });
+});
+
+app.post('/api/storefront/owner/testimonials', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  let testimonial;
+  try {
+    testimonial = addStoreTestimonial(store, {
+      name: req.body?.name,
+      shop: req.body?.shop,
+      wilaya: req.body?.wilaya,
+      textAr: req.body?.textAr,
+      textEn: req.body?.textEn,
+      textFr: req.body?.textFr,
+    });
+  } catch (err) {
+    if (err instanceof StorefrontError && err.code === 'invalid_testimonial') return res.status(400).json({ error: 'الشهادة تحتاج اسمًا ونصًا عربيًا (400)' });
+    throw err;
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'storefront.testimonial_added',
+    entity: 'store_testimonial',
+    entityId: testimonial.id,
+    summaryAr: `إضافة شهادة زبون: ${testimonial.name}${testimonial.shop ? ` (${testimonial.shop})` : ''}`,
+    summaryFr: `Témoignage ajouté : ${testimonial.name}`,
+    summaryEn: `Testimonial added: ${testimonial.name}`,
+    details: { testimonialId: testimonial.id, name: testimonial.name, shop: testimonial.shop, wilaya: testimonial.wilaya },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, testimonial });
+});
+
+app.delete('/api/storefront/owner/testimonials/:id', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  if (!removeStoreTestimonial(store, req.params.id)) {
+    return res.status(404).json({ error: 'الشهادة غير موجودة (404)' });
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'storefront.testimonial_removed',
+    entity: 'store_testimonial',
+    entityId: req.params.id,
+    summaryAr: `حذف شهادة زبون ${req.params.id}`,
+    summaryFr: `Témoignage supprimé ${req.params.id}`,
+    summaryEn: `Testimonial removed ${req.params.id}`,
+    details: { testimonialId: req.params.id },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true });
+});
+
+}

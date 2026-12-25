@@ -52,7 +52,7 @@ function forgeToken(secret) {
 console.log('\n1. Static — secrets & gates in code');
 const authSrc = read('server/auth.mjs');
 const dbSrc = read('server/db.mjs');
-const idxSrc = read('server/index.mjs');
+const idxSrc = (['server/index.mjs','server/routes/auth-orgs.mjs','server/routes/marketplace.mjs','server/routes/notify-gateway.mjs','server/routes/sync-mobile.mjs','server/routes/ai-platform.mjs','server/routes/storefront.mjs','server/routes/entitlement-admin.mjs','server/routes/owner-console.mjs','server/routes/ai-provider.mjs','server/routes/notify-provider.mjs','server/routes/dev-center.mjs','server/routes/auto-parts.mjs','server/routes/pricing.mjs','server/routes/heritage-commerce.mjs','server/routes/heritage-clinic.mjs','server/routes/heritage-delivery.mjs','server/routes/heritage-bookstore.mjs','server/routes/heritage-school.mjs','server/routes/billing.mjs','server/routes/verticals.mjs','server/routes/bizflow-erp.mjs','server/routes/accountants.mjs','server/routes/clinics-extra.mjs','server/routes/ops.mjs'].map(p=>read(p)).join('\n'));
 assert(!authSrc.includes(OLD_SECRET), 'Hardcoded fallback SESSION_SECRET removed from auth.mjs');
 assert(authSrc.includes("throw new Error('[security] SESSION_SECRET (min 16 chars) is required in production"), 'Production refuses to boot without SESSION_SECRET');
 assert(authSrc.includes('crypto.randomBytes(32)'), 'Dev uses ephemeral per-process secret');

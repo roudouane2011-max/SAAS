@@ -32,7 +32,7 @@ assert(existsSync(path.join(ROOT, 'server/entitlement.mjs')), 'entitlement.mjs e
 const ent = read('server/entitlement.mjs');
 assert(ent.includes('deriveEntitlement') && ent.includes('classifyTenantEntitlement'), 'Derivation + classification exported');
 assert(ent.includes('grant_reason_required'), 'Owner grant requires written reason');
-const indexSrc = read('server/index.mjs');
+const indexSrc = (['server/index.mjs','server/routes/auth-orgs.mjs','server/routes/marketplace.mjs','server/routes/notify-gateway.mjs','server/routes/sync-mobile.mjs','server/routes/ai-platform.mjs','server/routes/storefront.mjs','server/routes/entitlement-admin.mjs','server/routes/owner-console.mjs','server/routes/ai-provider.mjs','server/routes/notify-provider.mjs','server/routes/dev-center.mjs','server/routes/auto-parts.mjs','server/routes/pricing.mjs','server/routes/heritage-commerce.mjs','server/routes/heritage-clinic.mjs','server/routes/heritage-delivery.mjs','server/routes/heritage-bookstore.mjs','server/routes/heritage-school.mjs','server/routes/billing.mjs','server/routes/verticals.mjs','server/routes/bizflow-erp.mjs','server/routes/accountants.mjs','server/routes/clinics-extra.mjs','server/routes/ops.mjs'].map(p=>read(p)).join('\n'));
 assert(indexSrc.includes('entitlement.write_blocked'), 'Read-only write block audited');
 assert(indexSrc.includes('entitlement.self_service_blocked'), 'Self-service attempts audited');
 assert(indexSrc.includes("code: 'subscription_readonly'"), 'Readonly refusal carries machine code');

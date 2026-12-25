@@ -148,7 +148,7 @@ assert(app.includes("document.documentElement.setAttribute('data-mode', mode);")
 assert(css.includes('--bg-canvas: #f8f7f4;'), 'Generic [data-mode=light] fallback palette present (unknown themes still respond)');
 const generic = blockVars("[data-mode='light']");
 assert(generic && generic['text-primary'] && generic['success'] && generic['border-subtle'], 'Generic light fallback defines core variables');
-const serverSrc = read('server/index.mjs');
+const serverSrc = (['server/index.mjs','server/routes/auth-orgs.mjs','server/routes/marketplace.mjs','server/routes/notify-gateway.mjs','server/routes/sync-mobile.mjs','server/routes/ai-platform.mjs','server/routes/storefront.mjs','server/routes/entitlement-admin.mjs','server/routes/owner-console.mjs','server/routes/ai-provider.mjs','server/routes/notify-provider.mjs','server/routes/dev-center.mjs','server/routes/auto-parts.mjs','server/routes/pricing.mjs','server/routes/heritage-commerce.mjs','server/routes/heritage-clinic.mjs','server/routes/heritage-delivery.mjs','server/routes/heritage-bookstore.mjs','server/routes/heritage-school.mjs','server/routes/billing.mjs','server/routes/verticals.mjs','server/routes/bizflow-erp.mjs','server/routes/accountants.mjs','server/routes/clinics-extra.mjs','server/routes/ops.mjs'].map(p=>read(p)).join('\n'));
 assert((serverSrc.match(/'no-store'/g) || []).length >= 3, 'Server sends Cache-Control: no-store for shell/modules (dev + prod)');
 assert(serverSrc.includes("req.path.startsWith('/src/')"), 'No-store middleware scoped to /src/ modules');
 

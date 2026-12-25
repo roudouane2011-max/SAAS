@@ -25,7 +25,7 @@ function assert(cond, label) {
 
 /* ---------------- 1. Static wiring ---------------- */
 console.log('\n1. Static — settings/testimonial routes, storefront touches, honesty');
-const indexSrc = read('server/index.mjs');
+const indexSrc = (['server/index.mjs','server/routes/auth-orgs.mjs','server/routes/marketplace.mjs','server/routes/notify-gateway.mjs','server/routes/sync-mobile.mjs','server/routes/ai-platform.mjs','server/routes/storefront.mjs','server/routes/entitlement-admin.mjs','server/routes/owner-console.mjs','server/routes/ai-provider.mjs','server/routes/notify-provider.mjs','server/routes/dev-center.mjs','server/routes/auto-parts.mjs','server/routes/pricing.mjs','server/routes/heritage-commerce.mjs','server/routes/heritage-clinic.mjs','server/routes/heritage-delivery.mjs','server/routes/heritage-bookstore.mjs','server/routes/heritage-school.mjs','server/routes/billing.mjs','server/routes/verticals.mjs','server/routes/bizflow-erp.mjs','server/routes/accountants.mjs','server/routes/clinics-extra.mjs','server/routes/ops.mjs'].map(p=>read(p)).join('\n'));
 assert(indexSrc.includes("app.get('/api/storefront/settings'"), 'public settings route present');
 assert(indexSrc.includes("app.patch('/api/storefront/owner/settings'"), 'owner settings patch present');
 assert(indexSrc.includes("app.post('/api/storefront/owner/testimonials'"), 'testimonial create present');
