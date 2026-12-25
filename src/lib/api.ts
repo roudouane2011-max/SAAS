@@ -229,7 +229,7 @@ export const api = {
       handleJson<{ logs: AuditLogEntry[] }>(r)
     ),
 
-  getSchemaSql: () => fetch('/api/cloud/schema-sql').then((r) => handleJson<{ ok: boolean; sql: string }>(r)),
+  getSchemaSql: () => fetch('/api/cloud/schema-sql', { headers: buildHeaders() }).then((r) => handleJson<{ ok: boolean; sql: string }>(r)),
 
   // Real Chargily / Stripe Billing Checkout
   createBillingCheckout: (payload: {

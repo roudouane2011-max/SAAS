@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { Crown, CheckCircle2, AlertCircle } from 'lucide-react';
 import type { AppState, CommerceVerticalId, NavTab, SaasSettings, ThemeMode } from './types';
 import { api, setAuthCredentials } from './lib/api';
@@ -10,29 +10,31 @@ import { formatVerticalName } from './lib/commerceVerticals';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { ExecutiveDashboard } from './components/ExecutiveDashboard';
-import { MarketplacePortalView } from './components/MarketplacePortalView';
-import { AiBuilderStudioView } from './components/AiBuilderStudioView';
-import { OrganizationAdminView } from './components/OrganizationAdminView';
-import { MultiSectorHubView } from './components/MultiSectorHubView';
-import { SchoolsSuiteView } from './components/SchoolsSuiteView';
-import { SchoolSaaSProView } from './components/SchoolSaaSProView';
-import { RetailPosSuiteView } from './components/RetailPosSuiteView';
-import { BookstoreSupermarketProView } from './components/BookstoreSupermarketProView';
-import { CommerceProHubView } from './components/CommerceProHubView';
-import { AccountingSuiteView } from './components/AccountingSuiteView';
-import { ClinicsSuiteView } from './components/ClinicsSuiteView';
-import { DeliveryWassalniView } from './components/DeliveryWassalniView';
-import { VipClientsView } from './components/VipClientsView';
-import { CloudBillingTenantsView } from './components/CloudBillingTenantsView';
-import { VipBillingView } from './components/VipBillingView';
-import { PricingView } from './components/PricingView';
-import { VipOperationsView } from './components/VipOperationsView';
-import { LaunchCenterView } from './components/LaunchCenterView';
-import { DevCenterView } from './components/DevCenterView';
-import { CustomerPortalView } from './components/CustomerPortalView';
-import { AutoPartsView } from './components/AutoPartsView';
-import { SaasRoadmapView } from './components/SaasRoadmapView';
-import { VipBrandStudioView } from './components/VipBrandStudioView';
+// Phase 8U: route views are code-split (React.lazy) — the entry chunk stays
+// lean on slow connections; views load on tab navigation.
+const MarketplacePortalView = lazy(() => import('./components/MarketplacePortalView').then((m) => ({ default: m.MarketplacePortalView })));
+const AiBuilderStudioView = lazy(() => import('./components/AiBuilderStudioView').then((m) => ({ default: m.AiBuilderStudioView })));
+const OrganizationAdminView = lazy(() => import('./components/OrganizationAdminView').then((m) => ({ default: m.OrganizationAdminView })));
+const MultiSectorHubView = lazy(() => import('./components/MultiSectorHubView').then((m) => ({ default: m.MultiSectorHubView })));
+const SchoolsSuiteView = lazy(() => import('./components/SchoolsSuiteView').then((m) => ({ default: m.SchoolsSuiteView })));
+const SchoolSaaSProView = lazy(() => import('./components/SchoolSaaSProView').then((m) => ({ default: m.SchoolSaaSProView })));
+const RetailPosSuiteView = lazy(() => import('./components/RetailPosSuiteView').then((m) => ({ default: m.RetailPosSuiteView })));
+const BookstoreSupermarketProView = lazy(() => import('./components/BookstoreSupermarketProView').then((m) => ({ default: m.BookstoreSupermarketProView })));
+const CommerceProHubView = lazy(() => import('./components/CommerceProHubView').then((m) => ({ default: m.CommerceProHubView })));
+const AccountingSuiteView = lazy(() => import('./components/AccountingSuiteView').then((m) => ({ default: m.AccountingSuiteView })));
+const ClinicsSuiteView = lazy(() => import('./components/ClinicsSuiteView').then((m) => ({ default: m.ClinicsSuiteView })));
+const DeliveryWassalniView = lazy(() => import('./components/DeliveryWassalniView').then((m) => ({ default: m.DeliveryWassalniView })));
+const VipClientsView = lazy(() => import('./components/VipClientsView').then((m) => ({ default: m.VipClientsView })));
+const CloudBillingTenantsView = lazy(() => import('./components/CloudBillingTenantsView').then((m) => ({ default: m.CloudBillingTenantsView })));
+const VipBillingView = lazy(() => import('./components/VipBillingView').then((m) => ({ default: m.VipBillingView })));
+const PricingView = lazy(() => import('./components/PricingView').then((m) => ({ default: m.PricingView })));
+const VipOperationsView = lazy(() => import('./components/VipOperationsView').then((m) => ({ default: m.VipOperationsView })));
+const LaunchCenterView = lazy(() => import('./components/LaunchCenterView').then((m) => ({ default: m.LaunchCenterView })));
+const DevCenterView = lazy(() => import('./components/DevCenterView').then((m) => ({ default: m.DevCenterView })));
+const CustomerPortalView = lazy(() => import('./components/CustomerPortalView').then((m) => ({ default: m.CustomerPortalView })));
+const AutoPartsView = lazy(() => import('./components/AutoPartsView').then((m) => ({ default: m.AutoPartsView })));
+const SaasRoadmapView = lazy(() => import('./components/SaasRoadmapView').then((m) => ({ default: m.SaasRoadmapView })));
+const VipBrandStudioView = lazy(() => import('./components/VipBrandStudioView').then((m) => ({ default: m.VipBrandStudioView })));
 import { VipMemberModal } from './components/VipMemberModal';
 import { VipAuthModal } from './components/VipAuthModal';
 
@@ -385,7 +387,14 @@ export default function App() {
         />
 
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6">
-          <div className="max-w-[1440px] mx-auto">
+          <Suspense
+            fallback={
+              <div className="flex items-center justify-center py-16 text-sm" style={{ color: 'var(--text-muted)' }}>
+                جارٍ تحميل القسم…
+              </div>
+            }
+          >
+            <div className="max-w-[1440px] mx-auto">
             {activeTab === 'dashboard' && (
               <ExecutiveDashboard
                 state={state}
@@ -591,7 +600,8 @@ export default function App() {
                 onToast={showToast}
               />
             )}
-          </div>
+            </div>
+          </Suspense>
         </main>
       </div>
 
