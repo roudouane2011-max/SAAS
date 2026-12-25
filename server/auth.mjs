@@ -252,3 +252,50 @@ export function extractAuthContext(req, store) {
     accessScope: user && hasPermission(user.role, 'org.manage') ? 'full' : 'scoped',
   };
 }
+
+// ---------- Wave 8V: login failure rate limiting (in-memory, per-process) ----------
+// Credential-stuffing brake: after LOGIN_FAILURE_LIMIT failed attempts for the
+// same (IP, email) within the window. Further attempts get 429 until the lock
+// expires — even with the correct password. A successful login clears the
+// counter. Single-node deployment matches the JSON store model; a multi-node
+// deployment would move this to Redis/DB.
+const LOGIN_FAILURE_LIMIT = 10;
+const LOGIN_WINDOW_MS = 10 * 60 * 1000;
+const LOGIN_LOCK_MS = 10 * 60 * 1000;
+const loginFailures = new Map();
+
+export function loginRateLimitKey(ip, email) {
+  return `${ip || 'unknown'}|${String(email || '').toLowerCase()}`;
+}
+
+export function checkLoginRateLimit(key) {
+  const entry = loginFailures.get(key);
+  if (!entry) return { limited: false };
+  const now = Date.now();
+  if (entry.lockedUntil > now) {
+    return { limited: true, retryAfterSec: Math.ceil((entry.lockedUntil - now) / 1000) };
+  }
+  if (entry.lockedUntil && entry.lockedUntil <= now) loginFailures.delete(key);
+  return { limited: false };
+}
+
+export function recordLoginFailure(key) {
+  const now = Date.now();
+  let entry = loginFailures.get(key);
+  if (!entry || now - entry.firstAt > LOGIN_WINDOW_MS) {
+    entry = { count: 0, firstAt: now, lockedUntil: 0 };
+  }
+  entry.count += 1;
+  if (entry.count >= LOGIN_FAILURE_LIMIT) entry.lockedUntil = now + LOGIN_LOCK_MS;
+  loginFailures.set(key, entry);
+  if (loginFailures.size > 10000) {
+    for (const [k, v] of loginFailures) {
+      if (v.lockedUntil < now && now - v.firstAt > LOGIN_WINDOW_MS) loginFailures.delete(k);
+    }
+  }
+  return entry;
+}
+
+export function clearLoginFailures(key) {
+  loginFailures.delete(key);
+}
