@@ -85,6 +85,7 @@ function migrateAndHydrate(raw) {
     'launchPilots',
     'notificationOutbox',
     'notificationSuppressions',
+    'syncReceipts',
   ];
   for (const key of arrayKeys) {
     if (!Array.isArray(raw[key])) {

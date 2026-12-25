@@ -1,0 +1,259 @@
+import {
+  ensureMarketProStore,
+  computeMarketLinePrice,
+  randomMarketId,
+  genMarketCode,
+} from './bookstoreMarketSuite.mjs';
+import { ensureSchoolAndAiStore, randomSchoolAiId, genSchoolAiCode } from './schoolAndAiInvoiceSuite.mjs';
+import { ensurePhase6Store, formatArabicTafqeet, randomId } from './phase6Suite.mjs';
+
+/**
+ * EL GOLEA CLOUD — Phase 8A: Offline-First Sync Engine
+ * --------------------------------------------------------------------------
+ * Extracted cores of the cashier quick-sale and school tuition flows so the
+ * SAME logic serves (a) live routes and (b) offline queue sync pushes.
+ * Idempotency: (tenantId, clientOpId) is unique — retries never double-apply
+ * (stock is decremented exactly once per offline operation).
+ */
+
+export const SYNC_OPERATION_KINDS = ['market_quick_sale', 'school_tuition'];
+
+export function ensureSyncStore(store) {
+  store.syncReceipts = Array.isArray(store.syncReceipts) ? store.syncReceipts : [];
+  return store.syncReceipts;
+}
+
+/**
+ * Core market quick-sale (extracted from POST /api/market-pro/quick-sale).
+ * Returns { sale, loyaltyPointsEarned } or { error, httpStatus }.
+ */
+export function applyMarketQuickSale(store, tenantId, payload = {}) {
+  ensureMarketProStore(store);
+  ensurePhase6Store(store);
+  store.marketPosSales = Array.isArray(store.marketPosSales) ? store.marketPosSales : [];
+
+  const key = String(payload?.barcodeOrSku || '').trim();
+  const tenantBatches = store.marketBatches.filter((b) => b.tenantId === tenantId);
+  const batch = tenantBatches.find((b) => b.barcode === key || b.sku.toUpperCase() === key.toUpperCase() || b.id === key);
+  if (!batch) {
+    return { error: `لم يتم العثور على صنف بالباركود أو الرمز (${key}) ضمن مؤسستك`, httpStatus: 404 };
+  }
+
+  const qtyInput = Number(payload?.qty ?? 1);
+  const weightGrams = Number(payload?.weightGrams ?? 0);
+  const promoCode = payload?.promoCode ? String(payload.promoCode).trim().toUpperCase() : '';
+  const clientName = String(payload?.clientName || 'زبون مباشر').trim();
+
+  const priced = computeMarketLinePrice(batch, { qty: qtyInput, weightGrams, promoCode, promotions: store.marketPromotions });
+  if (Number(batch.stockQty) < priced.billedQty) {
+    return { error: `المخزون غير كافٍ (المتوفر ${batch.stockQty} ${batch.unit} والمطلوب ${priced.billedQty})`, httpStatus: 400 };
+  }
+
+  // Atomic stock deduction
+  batch.stockQty = Math.round((Number(batch.stockQty) - priced.billedQty) * 1000) / 1000;
+  const mirrorProd = (store.retailProducts || []).find((p) => p.tenantId === tenantId && p.sku === batch.sku);
+  if (mirrorProd) {
+    mirrorProd.stock = Math.max(0, Math.floor(Number(mirrorProd.stock || 0) - Math.ceil(priced.billedQty)));
+  }
+
+  const loyaltyPointsEarned = Math.floor(priced.totalDzd / 100);
+  const sale = {
+    id: randomMarketId('msale'),
+    tenantId,
+    saleNo: genMarketCode('MKT'),
+    clientName,
+    sku: batch.sku,
+    barcode: batch.barcode,
+    nameAr: batch.nameAr,
+    category: batch.category,
+    unit: batch.unit,
+    billedQty: priced.billedQty,
+    unitSellDzd: priced.unitSellDzd,
+    subtotalDzd: priced.subtotalDzd,
+    discountDzd: priced.discountDzd,
+    appliedPromo: priced.appliedPromo,
+    totalDzd: priced.totalDzd,
+    tafqeetAr: priced.tafqeetAr,
+    loyaltyPointsEarned,
+    createdAt: new Date().toISOString(),
+  };
+  store.marketPosSales.unshift(sale);
+
+  // Record in retailSales for unified analytics
+  store.retailSales = store.retailSales || [];
+  store.retailSales.unshift({
+    id: randomMarketId('rs'),
+    tenantId,
+    invoiceNo: sale.saleNo,
+    clientName,
+    items: [{ productId: mirrorProd?.id || batch.id, nameAr: batch.nameAr, qty: priced.billedQty, price: Math.round((priced.unitSellDzd / 135) * 100) / 100 }],
+    totalUsd: Math.round((priced.totalDzd / 135) * 100) / 100,
+    paymentMethod: 'cash',
+    createdAt: sale.createdAt,
+  });
+
+  // Feed open cash session if present
+  const openSession = (store.bizflowCashSessions || []).find((s) => s.tenantId === tenantId && s.status === 'open');
+  if (openSession) {
+    openSession.cashSalesDzd = Math.round((Number(openSession.cashSalesDzd || 0) + priced.totalDzd) * 100) / 100;
+    openSession.expectedCashDzd = Number(openSession.openingFloatDzd || 0) + Number(openSession.cashSalesDzd || 0);
+  }
+
+  // Loyalty ledger entry (LibrairiePro heritage)
+  if (loyaltyPointsEarned > 0) {
+    store.bizflowProRecords.unshift({
+      id: randomId('loy'),
+      tenantId,
+      recordType: 'loyalty_tx',
+      points: loyaltyPointsEarned,
+      noteAr: `نقاط ولاء من بيع (${sale.saleNo}) — ${batch.nameAr}`,
+      createdAt: sale.createdAt,
+    });
+  }
+
+  return { sale, loyaltyPointsEarned, batchNameAr: batch.nameAr, billedQty: priced.billedQty, unit: batch.unit, totalDzd: priced.totalDzd };
+}
+
+/**
+ * Core school tuition collection (extracted from POST /api/school-saas/tuition).
+ * Returns { receipt, tafqeetAr } or { error, httpStatus }.
+ */
+export function applySchoolTuition(store, tenantId, payload = {}) {
+  ensureSchoolAndAiStore(store);
+
+  const studentName = String(payload?.studentName || '').trim();
+  const classNameAr = String(payload?.classNameAr || 'القسم العام').trim();
+  const termAr = String(payload?.termAr || 'الفصل الأول 2026').trim();
+  const amountDzd = Number(payload?.amountDzd || 0);
+  const paidDzd = Number(payload?.paidDzd || 0);
+  const paymentMethod = ['cash', 'ccp', 'edahabia', 'cib'].includes(payload?.paymentMethod) ? payload.paymentMethod : 'cash';
+
+  if (!studentName || !Number.isFinite(amountDzd) || amountDzd <= 0 || !Number.isFinite(paidDzd) || paidDzd < 0 || paidDzd > amountDzd) {
+    return { error: 'يرجى إدخال اسم التلميذ ومبلغ الرسوم والمدفوع بشكل صحيح (المدفوع ≤ الإجمالي)', httpStatus: 400 };
+  }
+  const remainingDzd = Math.round(amountDzd - paidDzd);
+  const status = remainingDzd === 0 ? 'paid' : paidDzd > 0 ? 'partial' : 'unpaid';
+  const tafqeetAr = formatArabicTafqeet(Math.round(paidDzd), 'DZD');
+
+  const receipt = {
+    id: randomSchoolAiId('tui'),
+    tenantId,
+    receiptNo: genSchoolAiCode('RCP'),
+    studentName,
+    classNameAr,
+    termAr,
+    amountDzd: Math.round(amountDzd),
+    paidDzd: Math.round(paidDzd),
+    remainingDzd,
+    status,
+    paymentMethod,
+    createdAt: new Date().toISOString(),
+  };
+  store.schoolTuitionFees.unshift(receipt);
+
+  if (paidDzd > 0 && paymentMethod === 'cash') {
+    const openSession = (store.bizflowCashSessions || []).find((s) => s.tenantId === tenantId && s.status === 'open');
+    if (openSession) {
+      openSession.cashSalesDzd = Math.round((Number(openSession.cashSalesDzd || 0) + paidDzd) * 100) / 100;
+      openSession.expectedCashDzd = Number(openSession.openingFloatDzd || 0) + Number(openSession.cashSalesDzd || 0);
+    }
+  }
+
+  return { receipt, tafqeetAr };
+}
+
+/**
+ * Applies a batch of offline operations idempotently.
+ * Each operation: { clientOpId, kind, payload }
+ * Returns receipts aligned with input order.
+ */
+export function pushSyncOperations(store, tenantId, operations, createdBy = 'system') {
+  ensureSyncStore(store);
+  const receipts = [];
+
+  for (const op of operations) {
+    const clientOpId = String(op?.clientOpId || '').trim();
+    const kind = String(op?.kind || '').trim();
+    const payload = op?.payload && typeof op.payload === 'object' ? op.payload : {};
+
+    if (!clientOpId) {
+      receipts.push({
+        clientOpId: null,
+        kind,
+        status: 'failed',
+        error: 'clientOpId is required',
+        refId: null,
+        refNo: null,
+        totalDzd: null,
+      });
+      continue;
+    }
+
+    const existing = store.syncReceipts.find((r) => r.tenantId === tenantId && r.clientOpId === clientOpId);
+    if (existing) {
+      receipts.push({ ...existing, status: 'duplicate', deduped: true });
+      continue;
+    }
+
+    const receipt = {
+      id: `sync-${Date.now()}-${Math.floor(100 + Math.random() * 899)}-${receipts.length}`,
+      tenantId,
+      clientOpId,
+      kind,
+      status: 'failed',
+      refId: null,
+      refNo: null,
+      totalDzd: null,
+      error: null,
+      createdBy,
+      createdAt: new Date().toISOString(),
+      appliedAt: null,
+    };
+
+    if (!SYNC_OPERATION_KINDS.includes(kind)) {
+      receipt.error = `unsupported operation kind: ${kind}`;
+    } else if (kind === 'market_quick_sale') {
+      const res = applyMarketQuickSale(store, tenantId, payload);
+      if (res.error) {
+        receipt.error = res.error;
+      } else {
+        receipt.status = 'applied';
+        receipt.refId = res.sale.id;
+        receipt.refNo = res.sale.saleNo;
+        receipt.totalDzd = res.sale.totalDzd;
+        receipt.appliedAt = new Date().toISOString();
+        receipt.detail = { sku: res.sale.sku, billedQty: res.sale.billedQty, clientName: res.sale.clientName };
+      }
+    } else if (kind === 'school_tuition') {
+      const res = applySchoolTuition(store, tenantId, payload);
+      if (res.error) {
+        receipt.error = res.error;
+      } else {
+        receipt.status = 'applied';
+        receipt.refId = res.receipt.id;
+        receipt.refNo = res.receipt.receiptNo;
+        receipt.totalDzd = res.receipt.paidDzd;
+        receipt.appliedAt = new Date().toISOString();
+        receipt.detail = { studentName: res.receipt.studentName, status: res.receipt.status };
+      }
+    }
+
+    store.syncReceipts.unshift(receipt);
+    receipts.push(receipt);
+  }
+
+  return receipts;
+}
+
+export function getSyncStatus(store, tenantId) {
+  ensureSyncStore(store);
+  const mine = store.syncReceipts.filter((r) => r.tenantId === tenantId);
+  return {
+    totalReceipts: mine.length,
+    applied: mine.filter((r) => r.status === 'applied').length,
+    failed: mine.filter((r) => r.status === 'failed').length,
+    lastSyncAt: mine.length ? mine[0].createdAt : null,
+    lastAppliedAt: mine.find((r) => r.appliedAt)?.appliedAt || null,
+    recent: mine.slice(0, 20),
+  };
+}

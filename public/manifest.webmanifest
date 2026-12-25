@@ -1,0 +1,20 @@
+{
+  "name": "EL GOLEA CLOUD — BizFlow VIP",
+  "short_name": "EL GOLEA VIP",
+  "description": "منصة SaaS متعددة التطبيقات: تجارة، مكتبة وسوبرماركت، مدارس، عيادات وتوصيل — تعمل دون اتصال وتزامن تلقائياً.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme_color": "#0f172a",
+  "background_color": "#0f172a",
+  "categories": ["business", "productivity"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

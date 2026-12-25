@@ -17,11 +17,16 @@ import {
   ClipboardCheck,
   MessageCircle,
   Send,
+  Wifi,
+  WifiOff,
+  Download,
+  RefreshCw as RefreshCwIcon,
   Eye,
 } from 'lucide-react';
-import type { AppState, Language, LaunchCenterResult, LaunchPilotRecord, LaunchPreflightResult, PilotOpsResult, NotificationChannelsStatus, NotificationOutboxRecord, NotificationTemplateInfo } from '../types';
+import type { AppState, Language, LaunchCenterResult, LaunchPilotRecord, LaunchPreflightResult, PilotOpsResult, NotificationChannelsStatus, NotificationOutboxRecord, NotificationTemplateInfo, SyncStatusInfo } from '../types';
 import { t } from '../lib/i18n';
 import { api } from '../lib/api';
+import { pendingOfflineOperations, flushOfflineQueue } from '../lib/offlineQueue';
 
 interface Props {
   state: AppState;
@@ -73,6 +78,10 @@ export const LaunchCenterView: React.FC<Props> = ({ state, onFullState, onToast 
     clientName: 'محمد العلوي', dueDate: '2027-01-05',
   });
   const [notifyPreview, setNotifyPreview] = useState<{ body: string; waMeLink: string | null } | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [pendingOps, setPendingOps] = useState<number>(0);
+  const [syncStatus, setSyncStatus] = useState<SyncStatusInfo | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [isHq, setIsHq] = useState(false);
 
   // Add-pilot form
@@ -102,6 +111,13 @@ export const LaunchCenterView: React.FC<Props> = ({ state, onFullState, onToast 
       setPilotOps(null);
     }
     try {
+      setPendingOps((await pendingOfflineOperations()).length);
+      const syncRes = await api.getSyncStatus();
+      setSyncStatus(syncRes.status);
+    } catch {
+      setSyncStatus(null);
+    }
+    try {
       const commsRes = await api.getNotificationChannels();
       setComms(commsRes.channels);
       setTemplates(commsRes.templates);
@@ -115,6 +131,44 @@ export const LaunchCenterView: React.FC<Props> = ({ state, onFullState, onToast 
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const onOn = () => setIsOnline(true);
+    const onOff = () => setIsOnline(false);
+    const onInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    window.addEventListener('online', onOn);
+    window.addEventListener('offline', onOff);
+    window.addEventListener('beforeinstallprompt', onInstall);
+    return () => {
+      window.removeEventListener('online', onOn);
+      window.removeEventListener('offline', onOff);
+      window.removeEventListener('beforeinstallprompt', onInstall);
+    };
+  }, []);
+
+  const handleSyncNow = () =>
+    runAction(async () => {
+      const r = await flushOfflineQueue();
+      if (r.error === 'offline') {
+        onToast(t(lang, 'أنت غير متصل — ستبقى العمليات محلية حتى عودة الاتصال', 'Hors ligne — opérations conservées localement', 'Offline — operations kept locally until reconnect'));
+        return;
+      }
+      if (r.error) onToast(r.error);
+      await load();
+    }, t(lang, 'اكتملت المزامنة', 'Synchronisation terminée', 'Sync completed'));
+
+  const handleInstallPwa = async () => {
+    if (!installPrompt) return;
+    try {
+      await installPrompt.prompt();
+      setInstallPrompt(null);
+    } catch {
+      /* user dismissed */
+    }
+  };
 
   const summary = useMemo(() => {
     const target = 15;
@@ -819,6 +873,62 @@ export const LaunchCenterView: React.FC<Props> = ({ state, onFullState, onToast 
             ))}
           </div>
         )}
+      </div>
+
+      {/* Phase 8A — PWA Installable + Offline Queue + Idempotent Sync */}
+      <div className={boxCls}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-1">
+          <h3 className="font-black flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
+            {isOnline ? <Wifi className="w-5 h-5 text-emerald-300" /> : <WifiOff className="w-5 h-5 text-rose-300" />}
+            {t(lang, 'التثبيت والعمل دون اتصال والمزامنة PWA (8A)', 'PWA installable, hors-ligne & synchro (8A)', 'Installable PWA, Offline Work & Sync (8A)')}
+          </h3>
+          <span className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full border ${isOnline ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30' : 'bg-rose-500/15 text-rose-300 border-rose-400/30'}`}>
+            {isOnline ? t(lang, 'متصل', 'En ligne', 'Online') : t(lang, 'غير متصل — وضع محلي', 'Hors ligne — mode local', 'Offline — local mode')}
+          </span>
+        </div>
+        <p className="text-[11px] mb-4" style={{ color: 'var(--text-muted)' }}>
+          {t(
+            lang,
+            'ثبّت المنصة على جهاز الكاشير/الهاتف (PWA) فتعمل دون إنترنت: تُحفظ عمليات البيع والتحصيل في قاعدة الجهاز المحلية (IndexedDB) ثم تُرفع عند عودة الاتصال إلى /api/sync/push — معالجة Idempotent تضمن تطبيق كل عملية مرة واحدة فقط (المخزون يُخصم مرة واحدة مهما تكررت المحاولة).',
+            'Installez la plateforme (PWA) : les ventes hors-ligne sont stockées localement puis synchronisées une seule fois (idempotent).',
+            'Install the platform as a PWA: offline sales/tuition are stored in the local device DB (IndexedDB) and pushed on reconnect to /api/sync/push — idempotent processing applies each operation exactly once (stock deducted once, however many retries).'
+          )}
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={handleInstallPwa}
+            disabled={!installPrompt}
+            className="vip-btn-primary px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+            title={installPrompt ? '' : t(lang, 'يظهر زر التثبيت بعد تحميل الصفحة عبر HTTPS في متصفح متوافق', 'Disponible après chargement HTTPS', 'Available after HTTPS load in a compatible browser')}
+          >
+            <Download className="w-4 h-4" />
+            {t(lang, 'تثبيت التطبيق على الجهاز', 'Installer l’application', 'Install App on Device')}
+          </button>
+          <button onClick={handleSyncNow} disabled={busy} className="vip-btn-secondary px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 disabled:opacity-60">
+            <RefreshCwIcon className={`w-4 h-4 ${busy ? 'animate-spin' : ''}`} />
+            {t(lang, 'مزامنة العمليات المعلقة الآن', 'Synchroniser maintenant', 'Sync Pending Operations Now')}
+          </button>
+          <span className="text-[11px] font-bold" style={{ color: 'var(--text-secondary)' }}>
+            {t(lang, 'معلّقة على الجهاز', 'En attente (local)', 'Pending on device')}: <b>{pendingOps}</b>
+            {' · '}{t(lang, 'وُصّلات سحابية', 'Reçus cloud', 'Cloud receipts')}: <b>{syncStatus?.totalReceipts ?? '—'}</b>
+            {' · '}{t(lang, 'طُبّقت', 'Appliqués', 'Applied')}: <b className="text-emerald-400">{syncStatus?.applied ?? '—'}</b>
+            {' · '}{t(lang, 'فشلت', 'Échecs', 'Failed')}: <b className="text-rose-400">{syncStatus?.failed ?? '—'}</b>
+          </span>
+        </div>
+        {syncStatus?.recent?.length ? (
+          <div className="mt-4 space-y-1.5">
+            {syncStatus.recent.slice(0, 5).map((r) => (
+              <div key={r.id} className="flex items-center gap-2.5 px-3 py-2 rounded-xl border text-[11px]" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
+                <span className="font-mono font-bold" dir="ltr">{r.kind}</span>
+                <span className="font-mono truncate" dir="ltr">{r.refNo || r.clientOpId}</span>
+                {r.totalDzd != null && <span dir="ltr">{r.totalDzd} DZD</span>}
+                <span className={`ms-auto shrink-0 text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${r.status === 'applied' ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30' : r.status === 'duplicate' ? 'bg-slate-500/15 text-slate-300 border-slate-400/30' : 'bg-rose-500/15 text-rose-300 border-rose-400/30'}`}>
+                  {r.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : null}
       </div>
     </div>
   );

@@ -40,6 +40,9 @@ import type {
   NotificationChannelsStatus,
   NotificationOutboxRecord,
   NotificationTemplateInfo,
+  SyncOperationInput,
+  SyncReceipt,
+  SyncStatusInfo,
   WorkflowActionType,
   WorkflowExecutionRecord,
   WorkflowTriggerEvent,
@@ -1335,4 +1338,16 @@ export const api = {
 
   optOutNotification: (payload: { phone: string; channel?: string }) =>
     reqJson<{ ok: boolean; suppression: Record<string, unknown> }>('/api/notifications/opt-out', payload),
+
+  // Phase 8A: Offline-First Sync Engine
+  pushSyncOperations: (operations: SyncOperationInput[]) =>
+    reqJson<{ ok: boolean; receipts: SyncReceipt[]; applied: number; duplicates: number; failed: number; state: AppState }>(
+      '/api/sync/push',
+      { operations }
+    ),
+
+  getSyncStatus: () =>
+    fetch('/api/sync/status', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; status: SyncStatusInfo; kinds: string[] }>(r)
+    ),
 };

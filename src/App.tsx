@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Crown, CheckCircle2, AlertCircle } from 'lucide-react';
 import type { AppState, CommerceVerticalId, NavTab, SaasSettings } from './types';
 import { api, setAuthCredentials } from './lib/api';
+import { registerServiceWorker, initOfflineAutoSync } from './lib/offlineQueue';
 import { t, getDir } from './lib/i18n';
 import { formatVerticalName } from './lib/commerceVerticals';
 import { Sidebar } from './components/Sidebar';
@@ -49,6 +50,19 @@ export default function App() {
     const timer = setTimeout(() => setToast(null), 3600);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => {
+    registerServiceWorker();
+    const cleanupSync = initOfflineAutoSync((r) => {
+      if (r.applied > 0 || r.failed > 0) {
+        api
+          .getState()
+          .then((data) => setState(data))
+          .catch(() => undefined);
+      }
+    });
+    return cleanupSync;
+  }, []);
 
   useEffect(() => {
     api
