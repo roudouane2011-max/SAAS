@@ -388,6 +388,50 @@ export function runAgentCycle(store, { agentId = null } = {}) {
   return { agentsRun: targets.length, findingsCreated: created.length, findings: created };
 }
 
+/**
+ * Phase 8I: when a cloud AI provider is configured, ask it to triage the
+ * newest open tickets (summary + suggested reply) and file the suggestions
+ * as findings of the Ticket Triager agent. Deterministic cycle stays pure;
+ * this enrichment is additive and failure-silent (no provider → 0).
+ */
+export async function enrichFindingsWithAi(store, { providerConfig = null, fetchImpl, maxTickets = 5 } = {}) {
+  if (!providerConfig || !providerConfig.apiKey) return 0;
+  const { callAiProvider } = await import('./aiProvider.mjs');
+  ensureAiAgents(store);
+  const agent = store.aiAgents.find((a) => a.id === 'ticket-triager') || store.aiAgents[0];
+  if (!agent) return 0;
+  const open = (Array.isArray(store.supportTickets) ? store.supportTickets : [])
+    .filter((t) => t.status === 'open' || t.status === 'in_progress')
+    .slice(0, maxTickets);
+  let created = 0;
+  for (const ticket of open) {
+    const called = await callAiProvider(
+      providerConfig,
+      {
+        message: `Summarize this support ticket in one line and suggest a short reply (same language as the ticket): ${String(ticket.message || '').slice(0, 500)}`,
+        lang: ticket.context?.lang || 'ar',
+        context: { screen: ticket.context?.screen || '', category: ticket.category },
+      },
+      fetchImpl ? { fetchImpl } : {}
+    );
+    if (called.ok) {
+      store.aiFindings.unshift(
+        finding(
+          agent, 'ai_triage', 'info',
+          `اقتراح ذكاء سحابي لتذكرة ${ticket.id}`,
+          `Cloud-AI suggestion for ticket ${ticket.id}`,
+          called.answer.slice(0, 1200),
+          called.answer.slice(0, 1200),
+          ticket.id
+        )
+      );
+      agent.findingsTotal = Number(agent.findingsTotal || 0) + 1;
+      created++;
+    }
+  }
+  return created;
+}
+
 export function listAiFindings(store, { status = null, limit = 100 } = {}) {
   ensureAiCompanyStore(store);
   let list = [...store.aiFindings].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
