@@ -237,6 +237,44 @@ export interface RoleMetaItem {
   badgeClass: string;
 }
 
+// Wave 10 — server-derived entitlement (Phase 4 inventory + owner grants)
+export interface EntitlementTenantRow {
+  tenantId: string;
+  orgNameAr?: string;
+  orgNameEn?: string;
+  classification: string;
+  state: string;
+  access: string;
+  endsAt?: string | null;
+  daysRemaining?: number | null;
+}
+
+export interface EntitlementInventory {
+  generatedAt: string;
+  policy: { graceDays?: number; enforcedAt?: string | null };
+  summary: {
+    total: number;
+    byClassification: Record<string, number>;
+    byAccess: Record<string, number>;
+    needsClassification: number;
+  };
+  tenants: EntitlementTenantRow[];
+}
+
+export interface EntitlementGrant {
+  id: string;
+  tenantId: string;
+  reason: string;
+  days: number;
+  expiresAt: string;
+}
+
+export interface TrialExceptionGrant {
+  id: string;
+  programId: string;
+  reason: string;
+}
+
 export interface SubscriptionLifecycle {
   status: 'trial' | 'active' | 'past_due' | 'suspended' | 'cancelled';
   rawStatus: string;
@@ -244,6 +282,13 @@ export interface SubscriptionLifecycle {
   daysRemaining: number;
   isReadOnlySuspended: boolean;
   gracePolicyDays: number;
+  // Wave 10 entitlement (server-derived; optional for older payloads)
+  classification?: string;
+  accessLevel?: 'full' | 'readonly' | string;
+  entitlementState?: string;
+  graceDaysRemaining?: number;
+  entitlementEnforced?: boolean;
+  proofKind?: string;
   retentionDaysAfterSuspend: number;
   limits: {
     maxUsers: number;

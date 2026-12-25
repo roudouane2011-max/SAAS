@@ -16,7 +16,7 @@ import {
   Trash2,
   MessageCircle,
 } from 'lucide-react';
-import type { AppState, OwnerLicensingOverview, OwnerLicenseRow, StoreProgram, StoreTestimonial } from '../types';
+import type { AppState, EntitlementInventory, OwnerLicensingOverview, OwnerLicenseRow, StoreProgram, StoreTestimonial } from '../types';
 import { t } from '../lib/i18n';
 import { api } from '../lib/api';
 
@@ -52,6 +52,18 @@ const statusLabel = (lang: string, s: string) =>
       ? t(lang as never, 'تجربة', 'Trial', 'Essai')
       : t(lang as never, 'منتهي', 'Expired', 'Expiré');
 
+const entClassLabel = (lang: string, c: string) => {
+  if (c === 'paid') return t(lang as never, 'مدفوع موثّق', 'Paid (verified)', 'Payé (vérifié)');
+  if (c === 'trial') return t(lang as never, 'تجربة', 'Trial', 'Essai');
+  if (c === 'owner_grant') return t(lang as never, 'منحة مالك', 'Owner grant', 'Accord propriétaire');
+  if (c === 'owner_grant_lapsed') return t(lang as never, 'منحة مالك منتهية', 'Owner grant lapsed', 'Accord expiré');
+  if (c === 'owner') return t(lang as never, 'مالك المنصة', 'Platform owner', 'Propriétaire');
+  if (c === 'legacy_pending') return t(lang as never, 'قديم — بانتظار تصنيف', 'Legacy — unclassified', 'Hérité — à classifier');
+  if (c === 'suspended') return t(lang as never, 'موقوف', 'Suspended', 'Suspendu');
+  if (c === 'cancelled') return t(lang as never, 'ملغي', 'Cancelled', 'Annulé');
+  return c;
+};
+
 /**
  * Wave 9C — owner licensing console (HQ only). KPIs computed server-side from
  * the same programLicenses the storefront (9A) and customer account (9B) use;
@@ -80,6 +92,17 @@ export function OwnerLicensingView({ state, onToast, onRequireAuth }: Props) {
   const [testimonials, setTestimonials] = useState<StoreTestimonial[]>([]);
   const [tDraft, setTDraft] = useState({ name: '', shop: '', wilaya: '', textAr: '', textEn: '', textFr: '' });
   const [tBusy, setTBusy] = useState(false);
+  // Wave 10 — entitlement administration (inventory / owner grants / enforce / trial exceptions)
+  const [inventory, setInventory] = useState<EntitlementInventory | null>(null);
+  const [grantTenantId, setGrantTenantId] = useState('');
+  const [grantDays, setGrantDays] = useState(30);
+  const [grantReason, setGrantReason] = useState('');
+  const [entBusy, setEntBusy] = useState(false);
+  const [rgProgramId, setRgProgramId] = useState('');
+  const [rgEmail, setRgEmail] = useState('');
+  const [rgPhone, setRgPhone] = useState('');
+  const [rgDevice, setRgDevice] = useState('');
+  const [rgReason, setRgReason] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -100,6 +123,73 @@ export function OwnerLicensingView({ state, onToast, onRequireAuth }: Props) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const loadInventory = useCallback(async () => {
+    try {
+      const res = await api.getEntitlementInventory();
+      setInventory(res.inventory);
+    } catch {
+      /* panel stays hidden on non-HQ sessions */
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadInventory();
+  }, [loadInventory]);
+
+  async function submitGrant() {
+    if (!grantTenantId || grantReason.trim().length < 8) {
+      onToast(t(lang as never, 'اختر مؤسسة واكتب سببًا واضحًا (8 أحرف على الأقل) — يُسجّل في التدقيق', 'Pick a tenant and write a clear reason (8+ chars) — audited', 'Choisissez un locataire et une raison claire (8+ car.) — audité'));
+      return;
+    }
+    setEntBusy(true);
+    try {
+      await api.grantEntitlement({ tenantId: grantTenantId, days: grantDays, reason: grantReason.trim() });
+      onToast(t(lang as never, 'سُجّلت منحة المالك ✓', 'Owner grant recorded ✓', 'Dérogation enregistrée ✓'));
+      setGrantReason('');
+      await loadInventory();
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : 'Error');
+    } finally {
+      setEntBusy(false);
+    }
+  }
+
+  async function submitEnforce() {
+    setEntBusy(true);
+    try {
+      await api.enforceEntitlement(7);
+      onToast(t(lang as never, 'فُعّل تطبيق الاستحقاق: 7 أيام سماح ثم قراءة فقط ✓', 'Entitlement enforcement on: 7d grace then read-only ✓', 'Application activée : 7 j de grâce puis lecture seule ✓'));
+      await loadInventory();
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : 'Error');
+    } finally {
+      setEntBusy(false);
+    }
+  }
+
+  async function submitRegrant() {
+    if (!rgProgramId || rgReason.trim().length < 8) {
+      onToast(t(lang as never, 'اختر برنامجًا واكتب سبب الاستثناء (8 أحرف على الأقل)', 'Pick a program and write the exception reason (8+ chars)', 'Choisissez un programme et la raison (8+ car.)'));
+      return;
+    }
+    setEntBusy(true);
+    try {
+      await api.regrantTrial({
+        programId: rgProgramId,
+        userEmail: rgEmail.trim() || undefined,
+        phone: rgPhone.trim() || undefined,
+        deviceFingerprint: rgDevice.trim() || undefined,
+        reason: rgReason.trim(),
+      });
+      onToast(t(lang as never, 'سُجّل استثناء التجربة — يمكن للعميل البدء مرة واحدة ✓', 'Trial exception recorded — customer may start once ✓', 'Exception enregistrée — un essai autorisé ✓'));
+      setRgReason('');
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : 'Error');
+    } finally {
+      setEntBusy(false);
+    }
+  }
 
   const filtered = useMemo(() => {
     if (!overview) return [];
@@ -655,6 +745,80 @@ export function OwnerLicensingView({ state, onToast, onRequireAuth }: Props) {
           </div>
         </>
       ) : null}
+
+      {inventory && (
+        <div className="glass-panel rounded-3xl p-5 mt-6 space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-black text-base flex items-center gap-2">
+              <ShieldAlert className="w-5 h-5" />
+              {t(lang as never, 'استحقاق المؤسسات — مشتق من الخادم (Wave 10)', 'Organization entitlement — server-derived (Wave 10)', 'Droits des organisations — dérivés serveur (Wave 10)')}
+            </h3>
+            <span className="glass-chip px-2 py-0.5 rounded-full text-[11px]">
+              {inventory.policy.enforcedAt
+                ? t(lang as never, `مُطبَّق · سماح ${inventory.policy.graceDays ?? 7} أيام ثم قراءة فقط`, `Enforced · ${inventory.policy.graceDays ?? 7}d grace then read-only`, `Appliqué · ${inventory.policy.graceDays ?? 7} j puis lecture seule`)
+                : t(lang as never, 'غير مُطبَّق بعد — التراخيص القديمة كاملة الوصول', 'Not yet enforced — legacy licenses keep full access', 'Pas encore appliqué — accès complet hérité')}
+            </span>
+            {!inventory.policy.enforcedAt && (
+              <button type="button" disabled={entBusy} onClick={() => void submitEnforce()} className="glass-chip px-3 py-1 rounded-full text-xs font-bold disabled:opacity-50">
+                {t(lang as never, 'تفعيل التطبيق (7 أيام سماح)', 'Enable enforcement (7d grace)', 'Activer l’application (7 j)')}
+              </button>
+            )}
+            <button type="button" onClick={() => void loadInventory()} className="glass-chip px-3 py-1 rounded-full text-xs font-bold">
+              <RefreshCw className="w-3.5 h-3.5 inline" /> {t(lang as never, 'تحديث الجرد', 'Refresh inventory', 'Actualiser')}
+            </button>
+          </div>
+          <p className="text-xs opacity-70">
+            {t(lang as never, 'لا تُوقَف أي مؤسسة مفاجأة: قبل التفعيل تُصنّف المؤسسات (مدفوع/تجربة/قديم) وتبقى كاملة الوصول. بعد التفعيل، من بلا إثبات دفع ولا منحة مالك يصبح قراءة فقط بعد مهلة السماح — دون حذف أي بيانات.', 'No surprise suspension: before enforcement every org is classified (paid/trial/legacy) with full access. After enforcement, orgs without payment proof or an owner grant go read-only after grace — no data is deleted.', 'Aucune suspension surprise : avant l’application, chaque org est classée avec accès complet. Ensuite, sans preuve de paiement ni accord, lecture seule après grâce — sans suppression.')}
+          </p>
+          <div className="space-y-1.5 text-sm max-h-64 overflow-y-auto">
+            {inventory.tenants.map((row) => (
+              <div key={row.tenantId} className="flex flex-wrap items-center gap-2">
+                <span className="font-bold">{lang === 'ar' ? row.orgNameAr || row.tenantId : row.orgNameEn || row.tenantId}</span>
+                <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${row.access === 'full' ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30' : 'bg-rose-500/15 text-rose-300 border-rose-400/30'}`}>
+                  {entClassLabel(lang, row.classification)}
+                </span>
+                <span className="text-xs opacity-60">{row.access === 'full' ? t(lang as never, 'وصول كامل', 'Full access', 'Accès complet') : t(lang as never, 'قراءة فقط', 'Read-only', 'Lecture seule')}</span>
+                <span className="ms-auto text-xs opacity-50">{fmtDate(row.endsAt || null, lang)}</span>
+                <button type="button" onClick={() => setGrantTenantId(row.tenantId)} className="glass-chip px-2 py-0.5 rounded-full text-[11px] font-bold">
+                  {t(lang as never, 'منحة لهذه المؤسسة', 'Grant to this org', 'Accorder à cette org')}
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className="grid md:grid-cols-2 gap-4 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+            <div className="space-y-2">
+              <h4 className="font-bold text-sm">{t(lang as never, 'منحة مالك بسبب مكتوب', 'Owner grant with written reason', 'Accord propriétaire motivé')}</h4>
+              <select value={grantTenantId} onChange={(e) => setGrantTenantId(e.target.value)} className="vip-input w-full rounded-xl px-3 py-2">
+                <option value="">{t(lang as never, '— اختر مؤسسة —', '— pick an org —', '— org —')}</option>
+                {inventory.tenants.map((row) => (
+                  <option key={row.tenantId} value={row.tenantId}>{row.orgNameAr || row.tenantId} ({row.tenantId})</option>
+                ))}
+              </select>
+              <input type="number" min={1} max={3660} value={grantDays} onChange={(e) => setGrantDays(Number(e.target.value))} className="vip-input w-full rounded-xl px-3 py-2" placeholder={t(lang as never, 'الأيام', 'Days', 'Jours')} />
+              <input value={grantReason} onChange={(e) => setGrantReason(e.target.value)} className="vip-input w-full rounded-xl px-3 py-2" placeholder={t(lang as never, 'السبب المكتوب (يُسجّل في التدقيق)', 'Written reason (audited)', 'Raison écrite (auditée)')} />
+              <button type="button" disabled={entBusy} onClick={() => void submitGrant()} className="py-2 px-4 rounded-full font-bold text-sm disabled:opacity-50" style={{ background: 'var(--accent-gold)', color: 'var(--text-inverse)' }}>
+                {t(lang as never, 'تسجيل المنحة', 'Record grant', 'Enregistrer l’accord')}
+              </button>
+            </div>
+            <div className="space-y-2">
+              <h4 className="font-bold text-sm">{t(lang as never, 'استثناء تجربة واحدة (للهاتف/البريد/الجهاز)', 'One-trial exception (email/phone/device)', 'Exception essai unique (email/tél/appareil)')}</h4>
+              <select value={rgProgramId} onChange={(e) => setRgProgramId(e.target.value)} className="vip-input w-full rounded-xl px-3 py-2">
+                <option value="">{t(lang as never, '— اختر برنامجًا —', '— pick a program —', '— programme —')}</option>
+                {(overview?.programs || []).map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+              <input value={rgEmail} onChange={(e) => setRgEmail(e.target.value)} className="vip-input w-full rounded-xl px-3 py-2" placeholder={t(lang as never, 'بريد العميل', 'Customer email', 'Email client')} dir="ltr" />
+              <input value={rgPhone} onChange={(e) => setRgPhone(e.target.value)} className="vip-input w-full rounded-xl px-3 py-2" placeholder={t(lang as never, 'هاتف العميل (اختياري)', 'Customer phone (optional)', 'Téléphone (optionnel)')} dir="ltr" />
+              <input value={rgDevice} onChange={(e) => setRgDevice(e.target.value)} className="vip-input w-full rounded-xl px-3 py-2" placeholder={t(lang as never, 'بصمة الجهاز (اختياري)', 'Device fingerprint (optional)', 'Empreinte appareil (optionnel)')} dir="ltr" />
+              <input value={rgReason} onChange={(e) => setRgReason(e.target.value)} className="vip-input w-full rounded-xl px-3 py-2" placeholder={t(lang as never, 'سبب الاستثناء (يُسجّل في التدقيق)', 'Exception reason (audited)', 'Raison de l’exception (auditée)')} />
+              <button type="button" disabled={entBusy} onClick={() => void submitRegrant()} className="py-2 px-4 rounded-full font-bold text-sm disabled:opacity-50" style={{ background: 'var(--accent-gold)', color: 'var(--text-inverse)' }}>
+                {t(lang as never, 'تسجيل الاستثناء', 'Record exception', 'Enregistrer l’exception')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {issueFor && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,.55)' }}>

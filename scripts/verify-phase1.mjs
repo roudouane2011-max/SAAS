@@ -312,15 +312,26 @@ async function run() {
     'Newly provisioned organization starts 100% isolated with zero leaked data from other tenants'
   );
 
-  // 10. Subscription Lifecycle: Suspended -> 402 Read-Only Guard
-  console.log('\n10. Subscription Lifecycle Enforcement (402 Read-Only Guard)');
-  const suspendRes = await req('/api/org/lifecycle', {
+  // 10. Subscription Lifecycle: Suspended -> Read-Only Guard
+  // Wave 10 update: lifecycle is founder/system territory. The tenant's
+  // own suspend attempt is refused (403); the founder suspends it instead.
+  console.log('\n10. Subscription Lifecycle Enforcement (Read-Only Guard)');
+  const selfSuspend = await req('/api/org/lifecycle', {
     method: 'PATCH',
     token: clinicToken,
     orgId: 'tnt-alshifa-clinic',
     body: { status: 'suspended' },
   });
-  assert(suspendRes.status === 200 && suspendRes.data.tenant.subscriptionStatus === 'suspended', 'PATCH /api/org/lifecycle transitions tenant to suspended');
+  assert(selfSuspend.status === 403, 'Tenant self-suspend via lifecycle refused (403, Wave 10)');
+
+  const founderLogin10 = await req('/api/auth/login', { method: 'POST', body: { email: 'founder@nokhba.vip', password: 'vip2026' } });
+  const suspendRes = await req('/api/org/lifecycle', {
+    method: 'PATCH',
+    token: founderLogin10.data.token,
+    orgId: 'tnt-founder',
+    body: { tenantId: 'tnt-alshifa-clinic', status: 'suspended' },
+  });
+  assert(suspendRes.status === 200 && suspendRes.data.tenant.subscriptionStatus === 'suspended', 'Founder PATCH /api/org/lifecycle transitions target tenant to suspended');
 
   const suspendedWrite = await req('/api/org/branches', {
     method: 'POST',
@@ -328,7 +339,7 @@ async function run() {
     orgId: 'tnt-alshifa-clinic',
     body: { nameAr: 'فرع أثناء التعليق', code: 'SUSP' },
   });
-  assert(suspendedWrite.status === 402, 'Suspended tenant attempting a write mutation receives HTTP 402 Payment Required');
+  assert(suspendedWrite.status === 403, 'Suspended (read-only) tenant write refused by entitlement guard (403, Wave 10)');
 
   const suspendedRead = await req('/api/state', {
     token: clinicToken,

@@ -57,6 +57,9 @@ import type {
   ProgramLicense,
   MyProgramLicense,
   OwnerLicensingOverview,
+  EntitlementInventory,
+  EntitlementGrant,
+  TrialExceptionGrant,
   DesktopActivation,
   InstallerManifest,
   ProgramInvoice,
@@ -655,7 +658,7 @@ export const api = {
 
   getAiAdvisor: () => reqJson<AiAdvisorResponse>('/api/ai-advisor'),
 
-  updateOrgLifecycle: (payload: { status?: string; planCode?: string; trialDays?: number }) =>
+  updateOrgLifecycle: (payload: { status?: string; planCode?: string; trialDays?: number; tenantId?: string }) =>
     reqJson<{
       ok: boolean;
       tenant: Tenant;
@@ -1433,8 +1436,15 @@ export const api = {
     fetch('/api/storefront/programs', { headers: buildHeaders() }).then((r) =>
       handleJson<{ ok: boolean; programs: StoreProgram[]; categories: string[]; trialDays: number }>(r)
     ),
-  startProgramTrial: (programId: string) =>
-    reqJson<{ ok: boolean; license: ProgramLicense }>(`/api/storefront/programs/${programId}/trial`, {}, 'POST'),
+  startProgramTrial: (programId: string, identity?: { phone?: string; deviceFingerprint?: string }) =>
+    reqJson<{ ok: boolean; license: ProgramLicense }>(
+      `/api/storefront/programs/${programId}/trial`,
+      {
+        ...(identity?.phone ? { phone: identity.phone } : {}),
+        ...(identity?.deviceFingerprint ? { deviceFingerprint: identity.deviceFingerprint } : {}),
+      },
+      'POST'
+    ),
   getMyLicenses: () =>
     fetch('/api/storefront/my-licenses', { headers: buildHeaders() }).then((r) =>
       handleJson<{ ok: boolean; licenses: MyProgramLicense[]; transferLimit: number }>(r)
@@ -1443,6 +1453,22 @@ export const api = {
     reqJson<{ ok: boolean; license: ProgramLicense; transferLimit: number }>(`/api/storefront/licenses/${licenseId}/device`, { deviceLabel }, 'POST'),
   transferLicenseDevice: (licenseId: string, deviceLabel: string) =>
     reqJson<{ ok: boolean; license: ProgramLicense; transferLimit: number }>(`/api/storefront/licenses/${licenseId}/transfer`, { deviceLabel }, 'POST'),
+  // Wave 10 — founder-only entitlement administration (inventory / owner
+  // grants with written reason / enforcement switch / trial exceptions).
+  getEntitlementInventory: () =>
+    fetch('/api/admin/entitlement/inventory', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; inventory: EntitlementInventory }>(r)
+    ),
+  grantEntitlement: (payload: { tenantId: string; days: number; reason: string }) =>
+    reqJson<{ ok: boolean; grant: EntitlementGrant }>('/api/admin/entitlement/grants', payload, 'POST'),
+  enforceEntitlement: (graceDays: number) =>
+    reqJson<{ ok: boolean; policy: { graceDays: number; enforcedAt: string | null } }>(
+      '/api/admin/entitlement/enforce',
+      { graceDays },
+      'POST'
+    ),
+  regrantTrial: (payload: { programId: string; userEmail?: string; phone?: string; deviceFingerprint?: string; reason: string }) =>
+    reqJson<{ ok: boolean; grant: TrialExceptionGrant }>('/api/storefront/owner/trial-grants/regrant', payload, 'POST'),
   getOwnerLicensingOverview: () =>
     fetch('/api/storefront/owner/overview', { headers: buildHeaders() }).then((r) =>
       handleJson<{ ok: boolean; overview: OwnerLicensingOverview }>(r)

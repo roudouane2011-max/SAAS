@@ -3,6 +3,8 @@
  * Strictly enforced server-side (never UI-only hiding).
  */
 
+import { classifyTenantEntitlement } from './entitlement.mjs';
+
 export const VALID_ROLES = ['owner', 'admin', 'accountant', 'sales', 'stock_mgr', 'viewer', 'founder'];
 
 export const ALL_PERMISSIONS = [
@@ -203,6 +205,20 @@ export function computeSubscriptionLifecycle(tenant, store) {
     daysRemaining = Math.max(0, Math.ceil((subEndsMs - now) / 86400000));
   }
 
+  // Wave 10: server-derived entitlement (single source in entitlement.mjs)
+  // wins for status/read-only so expiry actually serves (Phase 2). Legacy
+  // fields computed above are preserved for existing clients.
+  const ent = classifyTenantEntitlement(store, tenant, now);
+  if (!isHq) {
+    if (ent.daysRemaining != null) daysRemaining = ent.daysRemaining;
+    if (ent.access === 'readonly') {
+      effectiveStatus = ent.classification === 'cancelled' ? 'cancelled' : 'suspended';
+      isReadOnlySuspended = true;
+    } else if (ent.classification === 'trial') {
+      effectiveStatus = 'trial';
+    }
+  }
+
   const limits = getPlanLimits(tenant.planCode);
   const branchesCount = (store.branches || []).filter((b) => b.organizationId === tenant.id).length;
   const activeMembersCount = (store.organizationMemberships || []).filter(
@@ -215,7 +231,14 @@ export function computeSubscriptionLifecycle(tenant, store) {
     trialDaysLeft: status === 'trial' ? daysRemaining : 0,
     daysRemaining,
     isReadOnlySuspended,
-    gracePolicyDays: 3,
+    classification: ent.classification,
+    accessLevel: ent.access,
+    entitlementState: ent.state,
+    graceDaysRemaining: ent.graceDaysRemaining,
+    entitlementEnforced: ent.enforced,
+    entitlementEndsAt: ent.endsAt,
+    proofKind: ent.proof?.kind || null,
+    gracePolicyDays: ent.graceDays,
     retentionDaysAfterSuspend: 90,
     limits,
     usage: {
