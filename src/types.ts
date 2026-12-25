@@ -1653,6 +1653,8 @@ export interface SyncOperationInput {
   clientOpId: string;
   kind: SyncOperationKind;
   payload: Record<string, unknown>;
+  /** Origin device: 'web-pwa' | 'tauri-sqlite' | 'flutter' (server sanitizes). */
+  source?: string;
 }
 
 export interface SyncReceipt {
@@ -1660,6 +1662,7 @@ export interface SyncReceipt {
   tenantId: string;
   clientOpId: string;
   kind: string;
+  source?: string;
   status: 'applied' | 'failed' | 'duplicate';
   refId: string | null;
   refNo: string | null;
@@ -1673,6 +1676,7 @@ export interface SyncReceipt {
 }
 
 export interface SyncStatusInfo {
+  bySource?: Record<string, number>;
   totalReceipts: number;
   applied: number;
   failed: number;

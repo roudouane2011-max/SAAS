@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "EL GOLEA CLOUD desktop — core window + local SQLite (offline sync queue)",
+  "windows": ["main"],
+  "permissions": ["core:default", "sql:default"]
+}
