@@ -1,5 +1,7 @@
 # EL GOLEA CLOUD — Multi-Application SaaS Platform (BizFlow VIP)
 
+> 🗺️ **خارطة طريق المشروع الكاملة**: راجع [`ROADMAP.md`](./ROADMAP.md) | 📐 **المراجع المعمارية (ADRs)**: `docs/ADR-001` إلى `docs/ADR-006`
+
 منصة SaaS متعددة التطبيقات والمستأجرين بهوية **VIP فاخرة** مطابقة لوثيقة **EL GOLEA CLOUD — Project Charter V1.0**، تجمع بين **البوابة المركزية ومتجر البرامج (Marketplace)** و **BizFlow** كأول منتج تجاري قابل للبيع + **School SaaS** (مع إبقاء خادم `EL NAJAH SCHOOL` الحالي مستقلاً تماماً) + **POS SaaS** + **Booking SaaS** + **AI Builder (No-Code)**، بدعم **3 لغات** (`العربية RTL` / `Français LTR` / `English LTR`) و **3 عملات** (`DZD` / `EUR` / `USD`) — **الجزائر أولاً، جاهزية عالمية**.
 
 ## ✨ المزايا المنجزة والمختبرة
