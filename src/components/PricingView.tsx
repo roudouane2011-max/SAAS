@@ -36,6 +36,7 @@ interface Props {
   lang: Language;
   onToast: (msg: string) => void;
   onNavigate?: (tab: NavTab) => void;
+  onRequireAuth?: () => void;
 }
 
 /**
@@ -44,7 +45,7 @@ interface Props {
  * % add-ons + promo codes via the live quote engine, or let the advisor
  * recommend a plan from your declared needs.
  */
-export function PricingView({ lang, onToast, onNavigate }: Props) {
+export function PricingView({ lang, onToast, onNavigate, onRequireAuth }: Props) {
   const tr = (ar: string, en: string, fr: string) => t(lang, ar, en, fr);
   const [products, setProducts] = useState<ProductSummary[]>([]);
   const [selectedKey, setSelectedKey] = useState('');
@@ -159,6 +160,12 @@ export function PricingView({ lang, onToast, onNavigate }: Props) {
 
   const handleStartSubscription = async () => {
     if (!quote || submitting) return;
+    // Phase 8Q — visitor funnel: pricing is public, checkout needs a session.
+    if (!api.hasSessionToken()) {
+      onToast(tr('سجّل الدخول أولاً لإتمام الاشتراك — بدخولك بحساب مؤسستك يصبح هذا الطلب جاهزاً للدفع فوراً', 'Sign in first to complete your subscription — with your organization account this request becomes payable immediately', 'Connectez-vous d’abord pour finaliser — votre demande devient payable immédiatement'));
+      onRequireAuth?.();
+      return;
+    }
     setSubmitting(true);
     try {
       await api.createCheckoutIntent({
@@ -172,7 +179,13 @@ export function PricingView({ lang, onToast, onNavigate }: Props) {
       onToast(tr('تم تجهيز طلب اشتراكك — أكمل الدفع الآن في صفحة الباقات', 'Your subscription request is ready — complete payment in Billing', 'Votre demande est prête — finalisez le paiement dans Facturation'));
       onNavigate?.('billing');
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'خطأ');
+      const msg = err instanceof Error ? err.message : 'خطأ';
+      if (/\(401\)|401/.test(msg)) {
+        onToast(tr('انتهت الجلسة — سجّل الدخول مجدداً لإتمام الاشتراك', 'Session expired — sign in again to complete your subscription', 'Session expirée — reconnectez-vous'));
+        onRequireAuth?.();
+      } else {
+        onToast(msg);
+      }
     } finally {
       setSubmitting(false);
     }

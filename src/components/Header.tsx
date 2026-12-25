@@ -54,6 +54,7 @@ const TAB_TITLES: Record<NavTab, { ar: string; fr: string; en: string }> = {
   operations: { ar: 'مركز العمليات والإطلاق', fr: 'Centre des Opérations & Lancement', en: 'Launch Operations Board' },
   launch_center: { ar: 'مركز الإطلاق الميداني Phase 7 — جاهزية Go-Live وبرنامج 15 مؤسسة تجريبية', fr: 'Centre de Lancement Terrain Phase 7 — Prêt Go-Live & 15 Pilotes', en: 'Field Launch Center Phase 7 — Go-Live Readiness & 15-Pilot Program' },
   dev_center: { ar: 'مركز التطوير — قيادة النظام والمزوّدات وسجل التدقيق والنسخ الاحتياطي', fr: 'Centre Développement — Supervision système, fournisseurs, audit & sauvegarde', en: 'Developer Center — System, providers, audit explorer & backup' },
+  portal: { ar: 'بوابة الزبون — اشتراكي وحدوده وفواتيري ودعمي في مكان واحد', fr: 'Portail Client — abonnement, limites, factures et support', en: 'Customer Portal — my subscription, limits, invoices & support' },
   roadmap: { ar: 'خارطة طريق بناء SaaS VIP', fr: 'Feuille de Route SaaS VIP', en: 'SaaS VIP Execution Playbook' },
   studio: { ar: 'استوديو الهوية والتخصيص VIP', fr: 'Studio Identité & Thèmes VIP', en: 'VIP Brand Studio' },
 };

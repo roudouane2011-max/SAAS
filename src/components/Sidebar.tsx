@@ -26,6 +26,7 @@ import {
   BrainCircuit,
   Rocket,
   Code2,
+  Wallet,
   BadgePercent,
 } from 'lucide-react';
 import type { AppState, NavTab } from '../types';
@@ -196,6 +197,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       titleFr: 'Cloud, Paiement & SaaS',
       titleEn: 'Cloud, Billing & SaaS Ops',
       items: [
+        {
+          id: 'portal',
+          labelAr: 'بوابة الزبون — اشتراكي',
+          labelFr: 'Portail Client — Mon abonnement',
+          labelEn: 'Customer Portal — My Subscription',
+          icon: <Wallet className="w-[17px] h-[17px]" />,
+          badge: '8Q',
+        },
         {
           id: 'cloud',
           labelAr: 'المؤسسات والدفع السحابي',
