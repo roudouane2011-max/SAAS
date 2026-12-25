@@ -1108,7 +1108,7 @@ export const MarketplacePortalView: React.FC<MarketplacePortalProps> = ({
                       key={it.id}
                       type="button"
                       onClick={() => onNavigate(it.tab)}
-                      className="w-full text-start p-1.5 rounded-lg hover:bg-white/5 flex items-center gap-2 text-[11px]"
+                      className="w-full text-start p-1.5 rounded-lg hover:bg-[var(--accent-soft)] flex items-center gap-2 text-[11px]"
                     >
                       {it.done ? <CheckSquare className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Square className="w-3.5 h-3.5 opacity-50 shrink-0" />}
                       <span className={it.done ? 'line-through opacity-70' : 'font-semibold'}>{lang === 'ar' ? it.labelAr : it.labelEn}</span>

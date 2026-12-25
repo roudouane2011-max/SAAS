@@ -1078,7 +1078,7 @@ export const AiBuilderStudioView: React.FC<AiBuilderStudioViewProps> = ({
                             <td className="py-2.5 text-end font-mono text-emerald-400">{row.secondary.toLocaleString()}</td>
                             <td className="py-2.5 text-end">
                               <div className="inline-flex items-center gap-2">
-                                <div className="w-16 h-1.5 rounded-full bg-white/10 overflow-hidden hidden sm:block">
+                                <div className="w-16 h-1.5 rounded-full bg-[var(--accent-soft)] overflow-hidden hidden sm:block">
                                   <div className="h-full rounded-full" style={{ width: `${Math.min(100, row.sharePct)}%`, background: 'var(--accent-primary)' }} />
                                 </div>
                                 <span className="font-mono font-bold">{row.sharePct}%</span>

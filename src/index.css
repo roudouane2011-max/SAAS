@@ -345,3 +345,145 @@ h4 {
     scroll-behavior: auto !important;
   }
 }
+
+/* ── Phase 8S — Day/Light (نهاري) vs Night/Dark (ليلي) interface modes ──────────
+   Orthogonal axis over the accent themes: [data-theme] picks the accent
+   (gold/emerald/sapphire/ivory), [data-mode] picks day or night. Combined
+   blocks below (specificity 0,2,0) win over the single-axis night blocks. */
+[data-mode='dark'] { color-scheme: dark; }
+[data-mode='light'] { color-scheme: light; }
+
+[data-theme='gold'][data-mode='light'] {
+  --bg-canvas: #faf7ef;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #fdfbf5;
+  --bg-sidebar: #f4efe1;
+  --text-primary: #1a1710;
+  --text-secondary: #57503e;
+  --text-muted: #716a57;
+  --accent-primary: #9f7a19;
+  --accent-bright: #8a6613;
+  --accent-deep: #6f520c;
+  --accent-soft: rgba(159, 122, 25, 0.10);
+  --accent-border: rgba(159, 122, 25, 0.28);
+  --accent-border-strong: rgba(159, 122, 25, 0.50);
+  --accent-btn-text: #ffffff;
+  --accent-gradient: linear-gradient(135deg, #dcb84a 0%, #b38720 55%, #8a6310 100%);
+  --hero-gradient: linear-gradient(135deg, rgba(212, 175, 55, 0.20) 0%, rgba(255, 255, 255, 0.96) 55%, rgba(250, 247, 239, 0.98) 100%);
+  --ambient-1: rgba(212, 175, 55, 0.16);
+  --ambient-2: rgba(212, 175, 55, 0.06);
+  --border-subtle: rgba(26, 23, 16, 0.09);
+  --success: #047857;
+  --warning: #b45309;
+  --danger: #e11d48;
+  --card-shadow: 0 16px 40px -18px rgba(26, 23, 16, 0.14), 0 0 0 1px rgba(159, 122, 25, 0.14);
+}
+
+[data-theme='emerald'][data-mode='light'] {
+  --bg-canvas: #f1f7f4;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #f5faf7;
+  --bg-sidebar: #e7f2ec;
+  --text-primary: #0b1a14;
+  --text-secondary: #3d5a4c;
+  --text-muted: #4f6d5e;
+  --accent-primary: #059669;
+  --accent-bright: #047857;
+  --accent-deep: #064e3b;
+  --accent-soft: rgba(5, 150, 105, 0.10);
+  --accent-border: rgba(4, 120, 87, 0.26);
+  --accent-border-strong: rgba(4, 120, 87, 0.48);
+  --accent-btn-text: #ffffff;
+  --accent-gradient: linear-gradient(135deg, #34d399 0%, #059669 55%, #047857 100%);
+  --hero-gradient: linear-gradient(135deg, rgba(16, 185, 129, 0.16) 0%, rgba(255, 255, 255, 0.96) 55%, rgba(241, 247, 244, 0.98) 100%);
+  --ambient-1: rgba(16, 185, 129, 0.14);
+  --ambient-2: rgba(212, 175, 55, 0.06);
+  --border-subtle: rgba(11, 26, 20, 0.09);
+  --success: #047857;
+  --warning: #b45309;
+  --danger: #e11d48;
+  --card-shadow: 0 16px 40px -18px rgba(11, 26, 20, 0.14), 0 0 0 1px rgba(4, 120, 87, 0.14);
+}
+
+[data-theme='sapphire'][data-mode='light'] {
+  --bg-canvas: #f2f6fd;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #f6f9ff;
+  --bg-sidebar: #e7effa;
+  --text-primary: #0c1524;
+  --text-secondary: #41587c;
+  --text-muted: #52698c;
+  --accent-primary: #2563eb;
+  --accent-bright: #1d4ed8;
+  --accent-deep: #1e40af;
+  --accent-soft: rgba(37, 99, 235, 0.10);
+  --accent-border: rgba(37, 99, 235, 0.26);
+  --accent-border-strong: rgba(37, 99, 235, 0.48);
+  --accent-btn-text: #ffffff;
+  --accent-gradient: linear-gradient(135deg, #60a5fa 0%, #2563eb 55%, #1d4ed8 100%);
+  --hero-gradient: linear-gradient(135deg, rgba(96, 165, 250, 0.16) 0%, rgba(255, 255, 255, 0.96) 55%, rgba(242, 246, 253, 0.98) 100%);
+  --ambient-1: rgba(59, 130, 246, 0.13);
+  --ambient-2: rgba(212, 175, 55, 0.05);
+  --border-subtle: rgba(12, 21, 36, 0.09);
+  --success: #047857;
+  --warning: #b45309;
+  --danger: #e11d48;
+  --card-shadow: 0 16px 40px -18px rgba(12, 21, 36, 0.15), 0 0 0 1px rgba(37, 99, 235, 0.14);
+}
+
+[data-theme='ivory'][data-mode='dark'] {
+  --bg-canvas: #0a0906;
+  --bg-surface: #15120c;
+  --bg-surface-elevated: #1e1a12;
+  --bg-sidebar: #0e0c07;
+  --text-primary: #f7f3ea;
+  --text-secondary: #b6ae9c;
+  --text-muted: #8d8672;
+  --accent-primary: #d4af37;
+  --accent-bright: #f5d77f;
+  --accent-deep: #9f7a19;
+  --accent-soft: rgba(212, 175, 55, 0.13);
+  --accent-border: rgba(212, 175, 55, 0.24);
+  --accent-border-strong: rgba(212, 175, 55, 0.45);
+  --accent-btn-text: #07080d;
+  --accent-gradient: linear-gradient(135deg, #f6de94 0%, #d4af37 52%, #b38720 100%);
+  --hero-gradient: linear-gradient(135deg, rgba(212, 175, 55, 0.14) 0%, rgba(30, 26, 18, 0.92) 55%, rgba(21, 18, 12, 0.98) 100%);
+  --ambient-1: rgba(212, 175, 55, 0.11);
+  --ambient-2: rgba(212, 175, 55, 0.05);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --success: #34d399;
+  --warning: #fbbf24;
+  --danger: #fb7185;
+  --card-shadow: 0 20px 50px -20px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(212, 175, 55, 0.12);
+}
+
+/* Light-mode readability for the pastel utility text used across suites
+   (success/warning/danger pills and accent labels on tinted surfaces). */
+[data-mode='light'] .text-emerald-300 { color: #047857; }
+[data-mode='light'] .text-emerald-200 { color: #065f46; }
+[data-mode='light'] .text-amber-300 { color: #b45309; }
+[data-mode='light'] .text-amber-200 { color: #92400e; }
+[data-mode='light'] .text-rose-300 { color: #be123c; }
+[data-mode='light'] .text-rose-200 { color: #9f1239; }
+[data-mode='light'] .text-sky-300 { color: #0369a1; }
+[data-mode='light'] .text-sky-200 { color: #075985; }
+[data-mode='light'] .text-violet-300 { color: #6d28d9; }
+[data-mode='light'] .text-indigo-300 { color: #4338ca; }
+[data-mode='light'] .text-indigo-200 { color: #3730a3; }
+[data-mode='light'] .text-slate-300 { color: #475569; }
+[data-mode='light'] .text-slate-200 { color: #334155; }
+[data-mode='light'] .text-slate-400 { color: #64748b; }
+
+/* VIP badges + accent text helpers in light mode */
+[data-mode='light'] .theme-diamond-badge { background: rgba(179, 135, 32, 0.12); color: #8a6613; border-color: rgba(179, 135, 32, 0.45); }
+[data-mode='light'] .theme-platinum-badge { background: rgba(71, 85, 105, 0.10); color: #334155; border-color: rgba(71, 85, 105, 0.35); }
+[data-mode='light'] .theme-gold-badge { background: rgba(202, 138, 4, 0.12); color: #a16207; border-color: rgba(202, 138, 4, 0.40); }
+[data-mode='light'] .theme-pro-badge { background: rgba(4, 120, 87, 0.12); color: #047857; border-color: rgba(4, 120, 87, 0.40); }
+[data-mode='light'] .theme-amber-text { color: #b45309; }
+[data-mode='light'] .theme-emerald-text { color: #047857; }
+
+/* The membership card is an always-dark physical-card look — re-pin its
+   pastel text so the light-mode overrides above don't wash it out. */
+[data-mode='light'] .vip-membership-card .text-amber-300 { color: #fcd34d; }
+[data-mode='light'] .vip-membership-card .text-slate-300 { color: #cbd5e1; }
+[data-mode='light'] .vip-membership-card .text-slate-400 { color: #94a3b8; }

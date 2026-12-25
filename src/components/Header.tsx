@@ -12,11 +12,13 @@ import {
   Cloud,
   Wand2,
   Bell,
+  Sun,
+  Moon,
   CheckCheck,
   AlertTriangle,
   Info,
 } from 'lucide-react';
-import type { AppState, Currency, Language, NavTab, VipTheme } from '../types';
+import type { AppState, Currency, Language, NavTab, ThemeMode, VipTheme } from '../types';
 import { t, getLocalizedOrgName } from '../lib/i18n';
 import { VIP_THEMES } from '../lib/format';
 import { api } from '../lib/api';
@@ -31,6 +33,8 @@ interface HeaderProps {
   onQuickAddClient: () => void;
   onOpenMemberModal: () => void;
   onOpenAuthModal: () => void;
+  themeMode?: ThemeMode;
+  onThemeModeChange?: (mode: ThemeMode) => void;
 }
 
 const TAB_TITLES: Record<NavTab, { ar: string; fr: string; en: string }> = {
@@ -70,6 +74,8 @@ export const Header: React.FC<HeaderProps> = ({
   onQuickAddClient,
   onOpenMemberModal,
   onOpenAuthModal,
+  themeMode = 'dark',
+  onThemeModeChange,
 }) => {
   const { settings, metrics, auth, bizflowNotifications = [] } = state;
   const lang: Language = settings.language;
@@ -252,6 +258,29 @@ export const Header: React.FC<HeaderProps> = ({
               );
             })}
           </div>
+
+          {/* Phase 8S — Day (نهاري) / Night (ليلي) interface mode toggle */}
+          {onThemeModeChange && (
+            <button
+              type="button"
+              onClick={() => onThemeModeChange(themeMode === 'light' ? 'dark' : 'light')}
+              className="p-2 rounded-xl border transition-colors vip-btn-secondary inline-flex items-center gap-1.5"
+              title={t(lang, themeMode === 'light' ? 'الوضع الليلي — بدّل إلى الواجهة الليلية' : 'الوضع النهاري — بدّل إلى الواجهة النهارية', themeMode === 'light' ? 'Night mode — switch to dark interface' : 'Day mode — switch to light interface', themeMode === 'light' ? 'Mode nuit' : 'Mode jour')}
+              aria-label={t(lang, themeMode === 'light' ? 'التبديل إلى الوضع الليلي' : 'التبديل إلى الوضع النهاري', themeMode === 'light' ? 'Switch to night mode' : 'Switch to day mode', themeMode === 'light' ? 'Passer en mode nuit' : 'Passer en mode jour')}
+              aria-pressed={themeMode === 'light'}
+            >
+              {themeMode === 'light' ? (
+                <Moon className="w-4 h-4" style={{ color: 'var(--accent-bright)' }} />
+              ) : (
+                <Sun className="w-4 h-4" style={{ color: 'var(--accent-bright)' }} />
+              )}
+              <span className="text-[11px] font-bold hidden sm:inline">
+                {themeMode === 'light'
+                  ? t(lang, 'ليلي', 'Night', 'Nuit')
+                  : t(lang, 'نهاري', 'Day', 'Jour')}
+              </span>
+            </button>
+          )}
 
           {/* Phase 5 VIP Notifications Bell & Dropdown */}
           <div className="relative">
