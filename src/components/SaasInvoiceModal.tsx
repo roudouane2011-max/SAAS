@@ -2,6 +2,7 @@ import React from 'react';
 import { X, Printer, ShieldCheck, CheckCircle2, FileText } from 'lucide-react';
 import type { Language, SaasSubscriptionInvoice } from '../types';
 import { t } from '../lib/i18n';
+import { formatArabicTafqeet } from '../lib/arabicTafqeet';
 
 interface SaasInvoiceModalProps {
   invoice: SaasSubscriptionInvoice;

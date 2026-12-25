@@ -541,3 +541,142 @@ export const aiSandboxProposals = pgTable(
     uniqueIndex('uq_sandbox_proposals_org_code').on(t.organizationId, t.proposalCode),
   ]
 );
+
+// Phase 6 — EL GOLEA DEV Heritage Commerce Pro Suite (6 tables -> 27 tables / 24 RLS policies)
+export const bizflowParkedSales = pgTable(
+  'bizflow_parked_sales',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    parkCode: text('park_code').notNull(),
+    label: text('label').notNull(),
+    clientName: text('client_name'),
+    items: jsonb('items').notNull().default([]),
+    itemCount: integer('item_count').notNull().default(0),
+    subtotalUsd: numeric('subtotal_usd', { precision: 14, scale: 2 }).notNull().default('0'),
+    status: text('status').notNull().default('parked'),
+    createdBy: text('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_parked_sales_org').on(t.organizationId, t.status, t.createdAt),
+    uniqueIndex('uq_parked_sales_org_code').on(t.organizationId, t.parkCode),
+  ]
+);
+
+export const bizflowCashSessions = pgTable(
+  'bizflow_cash_sessions',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    sessionNo: text('session_no').notNull(),
+    cashierName: text('cashier_name').notNull(),
+    branchName: text('branch_name').notNull().default('الفرع الرئيسي'),
+    openingFloatDzd: numeric('opening_float_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    cashSalesDzd: numeric('cash_sales_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    expectedCashDzd: numeric('expected_cash_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    countedCashDzd: numeric('counted_cash_dzd', { precision: 14, scale: 2 }),
+    varianceDzd: numeric('variance_dzd', { precision: 14, scale: 2 }),
+    status: text('status').notNull().default('open'),
+    openedAt: text('opened_at').notNull(),
+    closedAt: text('closed_at'),
+  },
+  (t) => [
+    index('idx_cash_sessions_org').on(t.organizationId, t.status, t.openedAt),
+    uniqueIndex('uq_cash_sessions_org_no').on(t.organizationId, t.sessionNo),
+  ]
+);
+
+export const bizflowReturns = pgTable(
+  'bizflow_returns',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    returnNo: text('return_no').notNull(),
+    invoiceNo: text('invoice_no').notNull(),
+    saleId: text('sale_id'),
+    productId: text('product_id'),
+    productNameAr: text('product_name_ar').notNull(),
+    qty: numeric('qty', { precision: 12, scale: 3 }).notNull().default('1'),
+    refundAmountUsd: numeric('refund_amount_usd', { precision: 14, scale: 2 }).notNull().default('0'),
+    reason: text('reason').notNull(),
+    managerApproved: boolean('manager_approved').notNull().default(true),
+    restocked: boolean('restocked').notNull().default(true),
+    createdBy: text('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_returns_org').on(t.organizationId, t.createdAt),
+    uniqueIndex('uq_returns_org_no').on(t.organizationId, t.returnNo),
+  ]
+);
+
+export const bizflowApprovals = pgTable(
+  'bizflow_approvals',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    requestCode: text('request_code').notNull(),
+    requestType: text('request_type').notNull(),
+    summaryAr: text('summary_ar').notNull(),
+    amountUsd: numeric('amount_usd', { precision: 14, scale: 2 }).notNull().default('0'),
+    idempotencyKey: text('idempotency_key'),
+    status: text('status').notNull().default('pending'),
+    requestedBy: text('requested_by').notNull(),
+    decidedBy: text('decided_by'),
+    decisionNote: text('decision_note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_approvals_org').on(t.organizationId, t.status, t.createdAt),
+    uniqueIndex('uq_approvals_org_code').on(t.organizationId, t.requestCode),
+  ]
+);
+
+export const bizflowFlexyLedger = pgTable(
+  'bizflow_flexy_ledger',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    operatorCode: text('operator_code').notNull(),
+    operatorName: text('operator_name').notNull(),
+    txType: text('tx_type').notNull(),
+    phoneNumber: text('phone_number'),
+    amountDzd: numeric('amount_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    commissionDzd: numeric('commission_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    balanceAfterDzd: numeric('balance_after_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    cashierName: text('cashier_name'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('idx_flexy_ledger_org').on(t.organizationId, t.operatorCode, t.createdAt)]
+);
+
+export const bizflowProRecords = pgTable(
+  'bizflow_pro_records',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    recordType: text('record_type').notNull(),
+    code: text('code').notNull(),
+    status: text('status').notNull().default('active'),
+    payload: jsonb('payload').notNull().default({}),
+    createdBy: text('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_pro_records_org_type').on(t.organizationId, t.recordType, t.createdAt),
+    uniqueIndex('uq_pro_records_org_code').on(t.organizationId, t.recordType, t.code),
+  ]
+);

@@ -60,6 +60,13 @@ function migrateAndHydrate(raw) {
     'bizflowWorkflows',
     'bizflowNotifications',
     'aiSandboxProposals',
+    'bizflowParkedSales',
+    'bizflowCashSessions',
+    'bizflowReturns',
+    'bizflowApprovals',
+    'bizflowFlexyOperators',
+    'bizflowFlexyLedger',
+    'bizflowProRecords',
   ];
   for (const key of arrayKeys) {
     if (!Array.isArray(raw[key])) {

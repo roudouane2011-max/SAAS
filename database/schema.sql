@@ -435,6 +435,105 @@ CREATE TABLE IF NOT EXISTS ai_sandbox_proposals (
 );
 CREATE INDEX IF NOT EXISTS idx_sandbox_proposals_org ON ai_sandbox_proposals(organization_id, status, created_at DESC);
 
+-- Phase 6 — EL GOLEA DEV Heritage Commerce Pro Suite (6 tables -> 27 tables / 24 RLS policies)
+CREATE TABLE IF NOT EXISTS bizflow_parked_sales (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  park_code TEXT NOT NULL,
+  label TEXT NOT NULL,
+  client_name TEXT,
+  items JSONB NOT NULL DEFAULT '[]'::jsonb,
+  item_count INTEGER NOT NULL DEFAULT 0,
+  subtotal_usd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'parked' CHECK (status IN ('parked', 'recalled', 'cancelled')),
+  created_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, park_code)
+);
+CREATE INDEX IF NOT EXISTS idx_parked_sales_org ON bizflow_parked_sales(organization_id, status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS bizflow_cash_sessions (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  session_no TEXT NOT NULL,
+  cashier_name TEXT NOT NULL,
+  branch_name TEXT NOT NULL DEFAULT 'الفرع الرئيسي',
+  opening_float_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  cash_sales_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  expected_cash_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  counted_cash_dzd NUMERIC(14,2),
+  variance_dzd NUMERIC(14,2),
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+  opened_at TEXT NOT NULL,
+  closed_at TEXT,
+  UNIQUE (organization_id, session_no)
+);
+CREATE INDEX IF NOT EXISTS idx_cash_sessions_org ON bizflow_cash_sessions(organization_id, status, opened_at DESC);
+
+CREATE TABLE IF NOT EXISTS bizflow_returns (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  return_no TEXT NOT NULL,
+  invoice_no TEXT NOT NULL,
+  sale_id TEXT,
+  product_id TEXT REFERENCES catalog_items(id) ON DELETE SET NULL,
+  product_name_ar TEXT NOT NULL,
+  qty NUMERIC(12,3) NOT NULL DEFAULT 1,
+  refund_amount_usd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  reason TEXT NOT NULL,
+  manager_approved BOOLEAN NOT NULL DEFAULT TRUE,
+  restocked BOOLEAN NOT NULL DEFAULT TRUE,
+  created_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, return_no)
+);
+CREATE INDEX IF NOT EXISTS idx_returns_org ON bizflow_returns(organization_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS bizflow_approvals (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  request_code TEXT NOT NULL,
+  request_type TEXT NOT NULL,
+  summary_ar TEXT NOT NULL,
+  amount_usd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  idempotency_key TEXT,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  requested_by TEXT NOT NULL,
+  decided_by TEXT,
+  decision_note TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, request_code)
+);
+CREATE INDEX IF NOT EXISTS idx_approvals_org ON bizflow_approvals(organization_id, status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS bizflow_flexy_ledger (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  operator_code TEXT NOT NULL,
+  operator_name TEXT NOT NULL,
+  tx_type TEXT NOT NULL CHECK (tx_type IN ('topup', 'sell')),
+  phone_number TEXT,
+  amount_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  commission_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  balance_after_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  cashier_name TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_flexy_ledger_org ON bizflow_flexy_ledger(organization_id, operator_code, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS bizflow_pro_records (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  record_type TEXT NOT NULL,
+  code TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, record_type, code)
+);
+CREATE INDEX IF NOT EXISTS idx_pro_records_org_type ON bizflow_pro_records(organization_id, record_type, created_at DESC);
+
 -- ============================================================================
 -- 4. ROW LEVEL SECURITY (RLS) — STRICT TENANT ISOLATION AT DATABASE ENGINE LEVEL
 -- ============================================================================
@@ -457,6 +556,12 @@ ALTER TABLE bizflow_custom_reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE bizflow_workflows ENABLE ROW LEVEL SECURITY;
 ALTER TABLE bizflow_notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ai_sandbox_proposals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bizflow_parked_sales ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bizflow_cash_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bizflow_returns ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bizflow_approvals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bizflow_flexy_ledger ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bizflow_pro_records ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS tenant_isolation_branches ON branches;
 CREATE POLICY tenant_isolation_branches ON branches
@@ -545,5 +650,35 @@ CREATE POLICY tenant_isolation_notifications ON bizflow_notifications
 
 DROP POLICY IF EXISTS tenant_isolation_sandbox_proposals ON ai_sandbox_proposals;
 CREATE POLICY tenant_isolation_sandbox_proposals ON ai_sandbox_proposals
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_parked_sales ON bizflow_parked_sales;
+CREATE POLICY tenant_isolation_parked_sales ON bizflow_parked_sales
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_cash_sessions ON bizflow_cash_sessions;
+CREATE POLICY tenant_isolation_cash_sessions ON bizflow_cash_sessions
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_returns ON bizflow_returns;
+CREATE POLICY tenant_isolation_returns ON bizflow_returns
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_approvals ON bizflow_approvals;
+CREATE POLICY tenant_isolation_approvals ON bizflow_approvals
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_flexy_ledger ON bizflow_flexy_ledger;
+CREATE POLICY tenant_isolation_flexy_ledger ON bizflow_flexy_ledger
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_pro_records ON bizflow_pro_records;
+CREATE POLICY tenant_isolation_pro_records ON bizflow_pro_records
   USING (organization_id = current_org_id())
   WITH CHECK (organization_id = current_org_id());
