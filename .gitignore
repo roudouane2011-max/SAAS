@@ -9,3 +9,4 @@ exports/
 # Tauri desktop build artifacts (Phase 8B)
 src-tauri/target/
 src-tauri/gen/
+elgolea-cloud-local.zip
