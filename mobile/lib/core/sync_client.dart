@@ -77,6 +77,11 @@ class SyncClient {
   final String token;
   final String? orgId;
 
+  /// Wave 8X: per-operation failures from the LAST flush (kept queued locally
+  /// and surfaced here instead of being silently dropped). Entries:
+  /// {clientOpId, kind, status, error}.
+  final List<Map<String, String>> lastFailures = [];
+
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
         'Authorization': 'Bearer $token',
@@ -99,12 +104,14 @@ class SyncClient {
 
   /// Drains the local SQLite queue in batches of ≤50 to /api/sync/push.
   ///
-  /// Every operation in an acknowledged batch is terminal server-side
-  /// (applied / duplicate / failed receipt) and is removed locally. If the
-  /// response is lost in transit the queue is KEPT and the next flush simply
-  /// re-pushes — server idempotency turns retries into `duplicate` receipts,
-  /// so stock is still deducted exactly once.
+  /// Wave 8X: deletion is receipt-driven — only `applied`/`duplicate` ops are
+  /// removed locally. `failed` ops STAY queued (visible to the cashier via
+  /// [lastFailures] and the pending count) instead of vanishing silently.
+  /// If the response is lost in transit the queue is KEPT and the next flush
+  /// simply re-pushes — server idempotency turns retries into `duplicate`
+  /// receipts, so stock is still deducted exactly once.
   Future<int> flushQueue() async {
+    lastFailures.clear();
     final pending = await LocalStore.instance.pending();
     if (pending.isEmpty) return 0;
     var pushed = 0;
@@ -121,8 +128,31 @@ class SyncClient {
       if (res.statusCode != 201 && res.statusCode != 200) {
         throw Exception('Sync push failed (${res.statusCode}) — queue kept locally');
       }
-      await LocalStore.instance.remove(batch.map((o) => o.clientOpId).toList());
-      pushed += batch.length;
+      final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+      final receipts = (decoded['receipts'] as List?) ?? const [];
+      final byId = <String, Map<String, dynamic>>{};
+      for (final r in receipts) {
+        if (r is Map<String, dynamic>) {
+          byId[(r['clientOpId'] ?? '').toString()] = r;
+        }
+      }
+      final removable = <String>[];
+      for (final op in batch) {
+        final receipt = byId[op.clientOpId];
+        final status = receipt?['status']?.toString() ?? '';
+        if (status == 'applied' || status == 'duplicate') {
+          removable.add(op.clientOpId);
+        } else {
+          lastFailures.add({
+            'clientOpId': op.clientOpId,
+            'kind': op.kind,
+            'status': status.isEmpty ? 'unknown' : status,
+            'error': receipt?['error']?.toString() ?? 'no receipt returned',
+          });
+        }
+      }
+      await LocalStore.instance.remove(removable);
+      pushed += removable.length;
     }
     return pushed;
   }

@@ -16,6 +16,8 @@
  * audited, and senders NEVER throw ({ ok, ref | error } normalized results).
  */
 import { normalizeAlgerianPhone } from './launchCenter.mjs';
+import { assertSafeProviderUrl, assertSafeProviderUrlSyntax } from './providerUrl.mjs';
+import { decryptSecret, encryptSecret, secretsEncryptionEnabled } from './secretsCrypto.mjs';
 
 export const NOTIFY_CHANNELS = ['email', 'sms', 'whatsapp'];
 export const EMAIL_PROVIDERS = ['smtp', 'http-api'];
@@ -135,7 +137,9 @@ export function getEffectiveChannelConfig(store, channel) {
   if (store) {
     const ui = ensureNotifyStore(store)[channel];
     if (isChannelComplete(channel, ui)) {
-      return { channel, ...ui, source: 'ui' };
+      const decrypted = { ...ui };
+      for (const f of SECRET_FIELDS[channel]) decrypted[f] = decryptSecret(ui[f]);
+      return { channel, ...decrypted, source: 'ui' };
     }
   }
   const env = envChannelConfig(channel);
@@ -164,24 +168,24 @@ export function getPublicNotifyConfig(store) {
       pub.user = String(eff?.user || ui.user || '');
       pub.from = String(eff?.from || ui.from || '');
       pub.apiUrl = String(eff?.apiUrl || ui.apiUrl || '');
-      pub.passMasked = maskSecret(ui.pass);
+      pub.passMasked = maskSecret(decryptSecret(ui.pass));
       pub.hasPass = Boolean(String(ui.pass || '').trim());
-      pub.apiKeyMasked = maskSecret(ui.apiKey);
+      pub.apiKeyMasked = maskSecret(decryptSecret(ui.apiKey));
       pub.hasApiKey = Boolean(String(ui.apiKey || '').trim());
     } else if (channel === 'sms') {
       pub.apiUrl = String(eff?.apiUrl || ui.apiUrl || '');
       pub.accountSid = String(eff?.accountSid || ui.accountSid || '');
       pub.fromNumber = String(eff?.fromNumber || ui.fromNumber || '');
       pub.baseUrl = String(eff?.baseUrl || ui.baseUrl || '');
-      pub.apiTokenMasked = maskSecret(ui.apiToken);
+      pub.apiTokenMasked = maskSecret(decryptSecret(ui.apiToken));
       pub.hasApiToken = Boolean(String(ui.apiToken || '').trim());
-      pub.authTokenMasked = maskSecret(ui.authToken);
+      pub.authTokenMasked = maskSecret(decryptSecret(ui.authToken));
       pub.hasAuthToken = Boolean(String(ui.authToken || '').trim());
     } else {
       pub.phoneNumberId = String(eff?.phoneNumberId || ui.phoneNumberId || '');
       pub.apiVersion = String(eff?.apiVersion || ui.apiVersion || 'v21.0');
       pub.baseUrl = String(eff?.baseUrl || ui.baseUrl || '');
-      pub.tokenMasked = maskSecret(ui.token);
+      pub.tokenMasked = maskSecret(decryptSecret(ui.token));
       pub.hasToken = Boolean(String(ui.token || '').trim());
     }
     channels[channel] = pub;
@@ -197,17 +201,8 @@ export class NotifyValidationError extends Error {
 }
 
 function requireHttpUrl(value, label) {
-  const v = String(value || '').trim();
-  let parsed;
-  try {
-    parsed = new URL(v);
-  } catch {
-    throw new NotifyValidationError(`${label} غير صالحة — يجب أن تكون رابط http/https (400)`);
-  }
-  if (!['http:', 'https:'].includes(parsed.protocol)) {
-    throw new NotifyValidationError(`${label} يجب أن تكون http/https (400)`);
-  }
-  return v.replace(/\/+$/, '');
+  // Wave 8X SSRF guard (syntax layer; DNS layer runs again at send time).
+  return assertSafeProviderUrlSyntax(String(value || '').trim(), label, NotifyValidationError);
 }
 
 function mergeSecret(current, incoming, { clearSecrets } = {}) {
@@ -240,10 +235,14 @@ export function saveNotifyChannelConfig(store, channel, patch = {}, actor = 'hq'
   if (!CHANNEL_PROVIDERS[channel].includes(provider)) {
     throw new NotifyValidationError(`مزود غير مدعوم للقناة ${channel}: ${provider} (400)`);
   }
+  // Wave 8X: production may never persist plaintext channel secrets.
+  if (process.env.NODE_ENV === 'production' && !secretsEncryptionEnabled()) {
+    throw new NotifyValidationError('تشفير الأسرار غير مُهيّأ في الإنتاج — عيّن SECRETS_ENCRYPTION_KEY قبل حفظ أسرار القناة (400)');
+  }
 
   const next = { ...current, provider };
   const clearSecrets = Boolean(patch.clearSecrets);
-  for (const f of SECRET_FIELDS[channel]) next[f] = mergeSecret(current[f], patch[f], { clearSecrets });
+  for (const f of SECRET_FIELDS[channel]) next[f] = encryptSecret(decryptSecret(mergeSecret(current[f], patch[f], { clearSecrets })));
   const str = (key, fallback = '') => (patch[key] === undefined ? String(current[key] ?? fallback) : String(patch[key] ?? fallback).trim());
 
   if (channel === 'email') {
@@ -302,7 +301,8 @@ async function postJson(url, headers, body, timeoutMs = DEFAULT_TIMEOUT_MS) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
+    await assertSafeProviderUrl(url, 'Notification gateway URL');
+    const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal, redirect: 'error' });
     const text = await res.text().catch(() => '');
     let data = null;
     try {
@@ -371,7 +371,7 @@ export async function sendSmsMessage(config, { to, body } = {}) {
   if (!config) return { ok: false, error: 'channel_not_configured' };
   try {
     if (config.provider === 'twilio') {
-      const base = String(config.baseUrl || CHANNEL_DEFAULTS.sms.twilio.baseUrl).replace(/\/+$/, '');
+      const base = await assertSafeProviderUrl(String(config.baseUrl || CHANNEL_DEFAULTS.sms.twilio.baseUrl), 'Twilio API URL');
       const url = `${base}/${encodeURIComponent(config.accountSid)}/Messages.json`;
       const auth = Buffer.from(`${config.accountSid}:${config.authToken}`).toString('base64');
       const form = new URLSearchParams({ From: config.fromNumber, To: to, Body: body });
@@ -384,6 +384,7 @@ export async function sendSmsMessage(config, { to, body } = {}) {
           headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
           body: form.toString(),
           signal: ctrl.signal,
+          redirect: 'error',
         });
       } finally {
         clearTimeout(timer);

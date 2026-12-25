@@ -49,6 +49,40 @@ export function getGatewayConfig(baseUrl = 'http://localhost:3000') {
   };
 }
 
+/**
+ * Wave 8X: Stripe's actual webhook scheme — header `t=<unix>,v1=<hex>` and
+ * HMAC-SHA256 over `${t}.${rawBody}`, with a replay tolerance window.
+ * (The legacy plain-hex verification remains for the internal sandbox/test
+ * harness; the Stripe handler prefers this scheme whenever `v1=` is present.)
+ */
+export function verifyStripeSignature(rawBody, signatureHeader, secret, toleranceSec = 300) {
+  if (!secret || !signatureHeader) return false;
+  let timestamp = null;
+  const v1s = [];
+  for (const part of String(signatureHeader).split(',')) {
+    const eq = part.indexOf('=');
+    if (eq < 1) continue;
+    const key = part.slice(0, eq).trim();
+    const value = part.slice(eq + 1).trim();
+    if (key === 't') timestamp = value;
+    else if (key === 'v1') v1s.push(value);
+  }
+  if (!timestamp || !v1s.length) return false;
+  const ts = Number(timestamp);
+  if (!Number.isFinite(ts)) return false;
+  if (Math.abs(Date.now() / 1000 - ts) > toleranceSec) return false;
+  const digest = crypto.createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex');
+  return v1s.some((sig) => {
+    try {
+      const a = Buffer.from(sig);
+      const b = Buffer.from(digest);
+      return a.length === b.length && crypto.timingSafeEqual(a, b);
+    } catch {
+      return false;
+    }
+  });
+}
+
 export function verifyHmacSignature(rawBody, signature, secret) {
   if (!secret || !signature) return false;
   const digest = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');

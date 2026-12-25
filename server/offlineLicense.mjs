@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 /**
  * EL GOLEA CLOUD — Phase 8D: Offline License (7-day grace period)
@@ -19,12 +19,22 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 export const OFFLINE_GRACE_DAYS = 7;
 export const OFFLINE_LICENSE_PREFIX = 'elglic1';
 
+let ephemeralLicenseSecret = null;
+
+/**
+ * Wave 8X: the published hardcoded fallback secret is GONE (same doctrine as
+ * auth.mjs). Production requires OFFLINE_LICENSE_SECRET (or SESSION_SECRET,
+ * which production boot already mandates) and fails closed at use; development
+ * uses an ephemeral per-process secret.
+ */
 export function resolveLicenseSecret() {
-  return (
-    process.env.OFFLINE_LICENSE_SECRET ||
-    process.env.SESSION_SECRET ||
-    'bizflow-nokhba-vip-saas-secret-2026-dz'
-  );
+  const envSecret = String(process.env.OFFLINE_LICENSE_SECRET || process.env.SESSION_SECRET || '').trim();
+  if (envSecret) return envSecret;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('[security] OFFLINE_LICENSE_SECRET (or SESSION_SECRET) is required in production for offline licenses');
+  }
+  if (!ephemeralLicenseSecret) ephemeralLicenseSecret = randomBytes(32).toString('base64url');
+  return ephemeralLicenseSecret;
 }
 
 function sign(payloadB64, secret) {

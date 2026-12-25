@@ -80,6 +80,18 @@ export function verifySignedToken(token) {
 }
 
 /**
+ * Wave 8X: session revocation. Every user carries a tokenVersion; tokens embed
+ * it as `tv` at issuance. Bumping the version (password change, role change,
+ * member removal) instantly invalidates ALL previously issued tokens for that
+ * user — they must sign in again with current credentials.
+ */
+export function bumpTokenVersion(user) {
+  if (!user) return 0;
+  user.tokenVersion = (Number(user.tokenVersion) || 0) + 1;
+  return user.tokenVersion;
+}
+
+/**
  * Returns all organizations a user is allowed to access along with their effective role in each.
  * A single user can belong to MULTIPLE organizations (Requirement A5).
  */
@@ -146,8 +158,10 @@ export function extractAuthContext(req, store) {
 
   if (token) {
     const payload = verifySignedToken(token);
-    const foundUser =
+    const foundUserRaw =
       payload && payload.userId ? (store.users || []).find((u) => u.id === payload.userId) || null : null;
+    const tokenTv = Number(payload?.tv ?? 0) || 0;
+    const foundUser = foundUserRaw && tokenTv === (Number(foundUserRaw.tokenVersion) || 0) ? foundUserRaw : null;
     if (foundUser) {
       user = {
         id: foundUser.id,
@@ -158,6 +172,7 @@ export function extractAuthContext(req, store) {
         email: foundUser.email,
         role: normalizeRole(foundUser.role),
         locale: foundUser.locale || 'ar',
+        tokenVersion: Number(foundUser.tokenVersion) || 0,
       };
 
       const accessible = getUserAccessibleOrganizations(store, user);
@@ -279,14 +294,16 @@ export function checkLoginRateLimit(key) {
   return { limited: false };
 }
 
-export function recordLoginFailure(key) {
+export const LOGIN_EMAIL_FAILURE_LIMIT = 30;
+
+export function recordLoginFailure(key, limit = LOGIN_FAILURE_LIMIT) {
   const now = Date.now();
   let entry = loginFailures.get(key);
   if (!entry || now - entry.firstAt > LOGIN_WINDOW_MS) {
     entry = { count: 0, firstAt: now, lockedUntil: 0 };
   }
   entry.count += 1;
-  if (entry.count >= LOGIN_FAILURE_LIMIT) entry.lockedUntil = now + LOGIN_LOCK_MS;
+  if (entry.count >= limit) entry.lockedUntil = now + LOGIN_LOCK_MS;
   loginFailures.set(key, entry);
   if (loginFailures.size > 10000) {
     for (const [k, v] of loginFailures) {
