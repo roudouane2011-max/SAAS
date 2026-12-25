@@ -20,6 +20,7 @@ import type { AppState, Language } from '../types';
 import { t } from '../lib/i18n';
 import { formatDzd, formatNumber } from '../lib/format';
 import { api } from '../lib/api';
+import { isBrowserOffline, isNetworkFailure, queueForLaterSync } from '../lib/offlineQueue';
 
 interface Props {
   state: AppState;
@@ -87,11 +88,11 @@ export const BookstoreSupermarketProView: React.FC<Props> = ({ state, onFullStat
     return { costVal, retailVal, margin: retailVal - costVal };
   }, [batches]);
 
-  const runAction = async (fn: () => Promise<unknown>, okMsg: string) => {
+  const runAction = async (fn: () => Promise<unknown>, okMsg: string | (() => string)) => {
     setBusy(true);
     try {
       await fn();
-      onToast(okMsg);
+      onToast(typeof okMsg === 'function' ? okMsg() : okMsg);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'حدث خطأ غير متوقع');
     } finally {
@@ -329,18 +330,31 @@ export const BookstoreSupermarketProView: React.FC<Props> = ({ state, onFullStat
 
             <button
               disabled={busy || !barcodeOrSku.trim()}
-              onClick={() =>
-                runAction(async () => {
-                  const res = await api.createMarketQuickSale({
+              onClick={() => {
+                let queuedOfflineMsg: string | null = null;
+                return runAction(async () => {
+                  const payload = {
                     barcodeOrSku,
                     qty: Number(qty || 1),
                     weightGrams: weightGrams ? Number(weightGrams) : undefined,
                     promoCode: promoCode || undefined,
                     clientName: clientName || undefined,
-                  });
-                  onFullState(res.state);
-                }, 'تم تسجيل عملية البيع السريع وخصم المخزون بنجاح ✓')
-              }
+                  };
+                  if (isBrowserOffline()) {
+                    await queueForLaterSync('market_quick_sale', payload);
+                    queuedOfflineMsg = 'حُفظ البيع محلياً على الجهاز وسيُزامَن تلقائياً عند عودة الاتصال ✓';
+                    return;
+                  }
+                  try {
+                    const res = await api.createMarketQuickSale(payload);
+                    onFullState(res.state);
+                  } catch (err) {
+                    if (!isNetworkFailure(err)) throw err;
+                    await queueForLaterSync('market_quick_sale', payload);
+                    queuedOfflineMsg = 'انقطع الاتصال — حُفظ البيع محلياً وسيُزامَن تلقائياً ✓';
+                  }
+                }, () => queuedOfflineMsg ?? 'تم تسجيل عملية البيع السريع وخصم المخزون بنجاح ✓');
+              }}
               className="w-full py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-2 cursor-pointer transition hover:opacity-95 disabled:opacity-50"
               style={{ background: 'var(--accent-bg)', color: 'var(--accent-text)', border: '1px solid var(--accent-border-strong)' }}
             >
