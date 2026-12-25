@@ -437,7 +437,7 @@ export const DeliveryWassalniView: React.FC<Props> = ({ state, onFullState, onTo
                             <MapPin className="w-3.5 h-3.5 inline me-1" />
                             {o.pickupWilaya} {fromName} ({o.pickupCommune}) ← {o.dropoffWilaya} {toName} ({o.dropoffCommune})
                           </span>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-white/10">{o.distanceKm} كم</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[var(--accent-soft)]">{o.distanceKm} كم</span>
                         </div>
                         <div className="text-[11px] opacity-80 mt-1">
                           {o.senderName} ← {o.receiverName} ({o.receiverPhone}) · {o.packageDesc}

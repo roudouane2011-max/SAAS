@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Crown, CheckCircle2, AlertCircle } from 'lucide-react';
-import type { AppState, CommerceVerticalId, NavTab, SaasSettings } from './types';
+import type { AppState, CommerceVerticalId, NavTab, SaasSettings, ThemeMode } from './types';
 import { api, setAuthCredentials } from './lib/api';
 import { registerServiceWorker, initOfflineAutoSync } from './lib/offlineQueue';
 import { refreshOfflineLicense } from './lib/offlineLicense';
@@ -41,6 +41,22 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [memberModalOpen, setMemberModalOpen] = useState(false);
+  // Phase 8S — Day/Light (نهاري) vs Night/Dark (ليلي) interface mode.
+  // Orthogonal to the tenant accent theme (gold/emerald/sapphire/ivory):
+  // persisted per-device, defaults to the OS preference, applied pre-paint
+  // by the inline script in index.html.
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
+    try {
+      const saved = localStorage.getItem('elgolea-theme-mode');
+      if (saved === 'light' || saved === 'dark') return saved;
+    } catch { /* storage unavailable */ }
+    return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-mode', themeMode);
+    try { localStorage.setItem('elgolea-theme-mode', themeMode); } catch { /* storage unavailable */ }
+  }, [themeMode]);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [openAddClientOnMount, setOpenAddClientOnMount] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -310,6 +326,8 @@ export default function App() {
           onQuickAddClient={handleQuickAddClient}
           onOpenMemberModal={() => setMemberModalOpen(true)}
           onOpenAuthModal={() => setAuthModalOpen(true)}
+          themeMode={themeMode}
+          onThemeModeChange={setThemeMode}
         />
 
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6">

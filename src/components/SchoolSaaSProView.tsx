@@ -321,7 +321,7 @@ export const SchoolSaaSProView: React.FC<Props> = ({ state, onFullState, onToast
                 <div className="font-black text-sky-300">
                   📄 {exportedCsvPreview.fileName} ({exportedCsvPreview.rowCount} صفوف · UTF-8 BOM)
                 </div>
-                <pre className="text-[11px] overflow-x-auto p-2 rounded-lg bg-black/30 text-emerald-300" dir="ltr">
+                <pre className="text-[11px] overflow-x-auto p-2 rounded-lg bg-slate-900" style={{ color: '#6ee7b7' }} dir="ltr">
                   {exportedCsvPreview.csv}
                 </pre>
               </div>

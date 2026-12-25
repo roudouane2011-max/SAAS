@@ -1,4 +1,5 @@
 export type VipTheme = 'gold' | 'emerald' | 'sapphire' | 'ivory';
+export type ThemeMode = 'light' | 'dark';
 export type Language = 'ar' | 'fr' | 'en';
 export type Currency = 'DZD' | 'USD' | 'EUR';
 export type NavTab =

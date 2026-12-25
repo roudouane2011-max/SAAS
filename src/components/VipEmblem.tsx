@@ -39,7 +39,7 @@ export const VipMembershipCard: React.FC<{
 
   return (
     <div
-      className={`relative overflow-hidden rounded-2xl border ${
+      className={`vip-membership-card relative overflow-hidden rounded-2xl border ${
         compact ? 'p-4' : 'p-6'
       }`}
       style={{
