@@ -1,10 +1,13 @@
 import type {
+  AcerDiagnosticsResult,
   AiAdvisorResponse,
   AiBuilderBlueprint,
+  AiSandboxProposal,
   AppState,
   AuditLogEntry,
   BizFlowCustomReport,
   BizFlowInstallment,
+  BizFlowNotification,
   BizFlowPhoneRepair,
   BizFlowPurchase,
   BizFlowQuote,
@@ -18,14 +21,17 @@ import type {
   CustomReportMetric,
   CustomReportRunResult,
   MarketplaceAppItem,
+  NavTab,
   NoCodeCustomField,
   OrgMember,
   PlatformOverview,
   RetailSale,
   SaasSettings,
+  SaasSubscriptionInvoice,
   SubscriptionLifecycle,
   Tenant,
   TenantAppSubscription,
+  TenantBackupSnapshot,
   WorkflowActionType,
   WorkflowExecutionRecord,
   WorkflowTriggerEvent,
@@ -787,4 +793,63 @@ export const api = {
       createdEntity?: { type: string; id: string; titleAr: string } | null;
       state: AppState;
     }>(`/api/ai-builder/workflows/${encodeURIComponent(id)}/run`, {}),
+
+  // Phase 5: Notifications Hub, Official SaaS Invoicing, Acer Diagnostics & Backups, AI Track 2 Sandbox Queue
+  getNotifications: () =>
+    fetch('/api/notifications', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; notifications: BizFlowNotification[]; unreadCount: number }>(r)
+    ),
+
+  markNotificationRead: (id: string) =>
+    reqJson<{ ok: boolean; notification: BizFlowNotification; state: AppState }>(
+      `/api/notifications/${encodeURIComponent(id)}/read`,
+      {}
+    ),
+
+  markAllNotificationsRead: () =>
+    reqJson<{ ok: boolean; markedCount: number; state: AppState }>('/api/notifications/mark-all-read', {}),
+
+  dispatchNotification: (payload: {
+    titleAr: string;
+    titleEn?: string;
+    messageAr: string;
+    messageEn?: string;
+    severity?: 'info' | 'warning' | 'critical' | 'success';
+    category?: BizFlowNotification['category'];
+    targetTab?: NavTab;
+  }) => reqJson<{ ok: boolean; notification: BizFlowNotification; state: AppState }>('/api/notifications', payload),
+
+  getSaasInvoice: (paymentId?: string) =>
+    fetch(paymentId ? `/api/billing/invoice/${encodeURIComponent(paymentId)}` : '/api/billing/invoice/current', {
+      headers: buildHeaders(),
+    }).then((r) => handleJson<{ ok: boolean; invoice: SaasSubscriptionInvoice }>(r)),
+
+  getAcerDiagnostics: () =>
+    fetch('/api/platform/acer-diagnostics', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; diagnostics: AcerDiagnosticsResult }>(r)
+    ),
+
+  createBackupSnapshot: () =>
+    reqJson<{ ok: boolean; snapshot: TenantBackupSnapshot }>('/api/platform/backup-snapshot', {}),
+
+  createSandboxProposal: (payload: {
+    targetAppId?: string;
+    titleAr?: string;
+    titleEn?: string;
+    promptSummary: string;
+  }) =>
+    reqJson<{ ok: boolean; proposal: AiSandboxProposal; state: AppState }>(
+      '/api/ai-builder/sandbox/proposals',
+      payload
+    ),
+
+  reviewSandboxProposal: (
+    id: string,
+    payload: { status: 'approved' | 'changes_requested' | 'rejected'; reviewNote?: string }
+  ) =>
+    reqJson<{ ok: boolean; proposal: AiSandboxProposal; state: AppState }>(
+      `/api/ai-builder/sandbox/proposals/${encodeURIComponent(id)}/review`,
+      payload,
+      'PATCH'
+    ),
 };

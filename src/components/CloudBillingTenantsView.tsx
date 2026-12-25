@@ -17,11 +17,13 @@ import {
   Webhook,
   FileCode2,
   CheckCircle2,
+  FileText,
 } from 'lucide-react';
-import type { AppState, TenantIndustry } from '../types';
+import type { AppState, SaasSubscriptionInvoice, TenantIndustry } from '../types';
 import { formatMoney } from '../lib/format';
 import { t } from '../lib/i18n';
 import { api, setAuthCredentials } from '../lib/api';
+import { SaasInvoiceModal } from './SaasInvoiceModal';
 
 interface CloudViewProps {
   state: AppState;
@@ -68,6 +70,16 @@ export const CloudBillingTenantsView: React.FC<CloudViewProps> = ({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [schemaSql, setSchemaSql] = useState<string>('');
   const [showSql, setShowSql] = useState(false);
+  const [activeInvoice, setActiveInvoice] = useState<SaasSubscriptionInvoice | null>(null);
+
+  const handleOpenInvoice = async (paymentId?: string) => {
+    try {
+      const res = await api.getSaasInvoice(paymentId);
+      setActiveInvoice(res.invoice);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'تعذر جلب الفاتورة');
+    }
+  };
 
   useEffect(() => {
     api.getSchemaSql().then((r) => setSchemaSql(r.sql)).catch(() => {});
@@ -467,9 +479,19 @@ export const CloudBillingTenantsView: React.FC<CloudViewProps> = ({
 
       {/* 3. Payment Transactions Ledger */}
       <div className="vip-surface-gold p-5 sm:p-6">
-        <h3 className="text-base font-extrabold mb-4">
-          {t(lang, 'سجل معاملات الدفع الإلكتروني (Chargily Pay & Stripe)', 'Payment Transactions Ledger (Chargily & Stripe)')}
-        </h3>
+        <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
+          <h3 className="text-base font-extrabold">
+            {t(lang, 'سجل معاملات الدفع الإلكتروني (Chargily Pay & Stripe)', 'Payment Transactions Ledger (Chargily & Stripe)')}
+          </h3>
+          <button
+            type="button"
+            onClick={() => handleOpenInvoice()}
+            className="px-3.5 py-2 rounded-xl text-xs font-bold vip-btn-secondary flex items-center gap-1.5"
+          >
+            <FileText className="w-3.5 h-3.5" style={{ color: 'var(--accent-bright)' }} />
+            <span>{t(lang, 'فاتورة اشتراكي الرسمية A4', 'My Official A4 Invoice')}</span>
+          </button>
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs sm:text-sm">
             <thead>
@@ -479,7 +501,7 @@ export const CloudBillingTenantsView: React.FC<CloudViewProps> = ({
                 <th className="py-2.5 text-start">{t(lang, 'البوابة', 'Gateway')}</th>
                 <th className="py-2.5 text-start">{t(lang, 'المرجع', 'Gateway Ref')}</th>
                 <th className="py-2.5 text-end">{t(lang, 'المبلغ', 'Amount')}</th>
-                <th className="py-2.5 text-end">{t(lang, 'الحالة', 'Status')}</th>
+                <th className="py-2.5 text-end">{t(lang, 'الحالة والفاتورة', 'Status & A4')}</th>
               </tr>
             </thead>
             <tbody>
@@ -496,9 +518,19 @@ export const CloudBillingTenantsView: React.FC<CloudViewProps> = ({
                     {tx.currency === 'DZD' ? `${tx.amountDzd.toLocaleString()} دج` : formatMoney(tx.amountUsd, currency, lang)}
                   </td>
                   <td className="py-3 text-end">
-                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full theme-pro-badge">
-                      {tx.status === 'paid' ? t(lang, 'مدفوع ✓', 'Paid ✓') : tx.status}
-                    </span>
+                    <div className="inline-flex items-center gap-2">
+                      <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full theme-pro-badge">
+                        {tx.status === 'paid' ? t(lang, 'مدفوع ✓', 'Paid ✓') : tx.status}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenInvoice(tx.id)}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold vip-btn-secondary inline-flex items-center gap-1"
+                      >
+                        <FileText className="w-3 h-3" />
+                        <span>A4</span>
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -506,6 +538,10 @@ export const CloudBillingTenantsView: React.FC<CloudViewProps> = ({
           </table>
         </div>
       </div>
+
+      {activeInvoice && (
+        <SaasInvoiceModal invoice={activeInvoice} lang={lang} onClose={() => setActiveInvoice(null)} />
+      )}
     </div>
   );
 };

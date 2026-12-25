@@ -245,6 +245,7 @@ export default function App() {
           state={state}
           activeTab={activeTab}
           onNavigate={setActiveTab}
+          onFullState={handleFullState}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onUpdateSettings={handleUpdateSettings}
           onQuickAddClient={handleQuickAddClient}

@@ -494,3 +494,50 @@ export const bizflowWorkflows = pgTable(
     uniqueIndex('uq_workflows_org_code').on(t.organizationId, t.workflowCode),
   ]
 );
+
+export const bizflowNotifications = pgTable(
+  'bizflow_notifications',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    severity: text('severity').notNull().default('info'),
+    category: text('category').notNull().default('ops'),
+    titleAr: text('title_ar').notNull(),
+    titleFr: text('title_fr'),
+    titleEn: text('title_en').notNull(),
+    messageAr: text('message_ar').notNull(),
+    messageEn: text('message_en').notNull(),
+    targetTab: text('target_tab').notNull().default('dashboard'),
+    read: boolean('read').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('idx_notifications_org').on(t.organizationId, t.read, t.createdAt)]
+);
+
+export const aiSandboxProposals = pgTable(
+  'ai_sandbox_proposals',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    proposalCode: text('proposal_code').notNull(),
+    targetAppId: text('target_app_id').notNull().default('app-ai-builder'),
+    titleAr: text('title_ar').notNull(),
+    titleEn: text('title_en').notNull(),
+    promptSummary: text('prompt_summary').notNull(),
+    sandboxSpec: text('sandbox_spec').notNull(),
+    status: text('status').notNull().default('pending_review'),
+    safetyChecks: jsonb('safety_checks').notNull().default({}),
+    reviewedBy: text('reviewed_by'),
+    reviewNote: text('review_note'),
+    touchesProductionDbDirectly: boolean('touches_production_db_directly').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_sandbox_proposals_org').on(t.organizationId, t.status, t.createdAt),
+    uniqueIndex('uq_sandbox_proposals_org_code').on(t.organizationId, t.proposalCode),
+  ]
+);

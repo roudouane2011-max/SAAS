@@ -400,6 +400,41 @@ CREATE TABLE IF NOT EXISTS bizflow_workflows (
 );
 CREATE INDEX IF NOT EXISTS idx_workflows_org ON bizflow_workflows(organization_id, created_at DESC);
 
+CREATE TABLE IF NOT EXISTS bizflow_notifications (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  severity TEXT NOT NULL DEFAULT 'info' CHECK (severity IN ('info', 'warning', 'critical', 'success')),
+  category TEXT NOT NULL DEFAULT 'ops' CHECK (category IN ('inventory', 'installments', 'repairs', 'billing', 'ai_builder', 'ops')),
+  title_ar TEXT NOT NULL,
+  title_fr TEXT,
+  title_en TEXT NOT NULL,
+  message_ar TEXT NOT NULL,
+  message_en TEXT NOT NULL,
+  target_tab TEXT NOT NULL DEFAULT 'dashboard',
+  read BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_org ON bizflow_notifications(organization_id, read, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS ai_sandbox_proposals (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  proposal_code TEXT NOT NULL,
+  target_app_id TEXT NOT NULL DEFAULT 'app-ai-builder',
+  title_ar TEXT NOT NULL,
+  title_en TEXT NOT NULL,
+  prompt_summary TEXT NOT NULL,
+  sandbox_spec TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending_review' CHECK (status IN ('pending_review', 'approved', 'changes_requested', 'rejected')),
+  safety_checks JSONB NOT NULL DEFAULT '{}'::jsonb,
+  reviewed_by TEXT,
+  review_note TEXT,
+  touches_production_db_directly BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, proposal_code)
+);
+CREATE INDEX IF NOT EXISTS idx_sandbox_proposals_org ON ai_sandbox_proposals(organization_id, status, created_at DESC);
+
 -- ============================================================================
 -- 4. ROW LEVEL SECURITY (RLS) — STRICT TENANT ISOLATION AT DATABASE ENGINE LEVEL
 -- ============================================================================
@@ -420,6 +455,8 @@ ALTER TABLE bizflow_phone_repairs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE bizflow_stock_movements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE bizflow_custom_reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE bizflow_workflows ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bizflow_notifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ai_sandbox_proposals ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS tenant_isolation_branches ON branches;
 CREATE POLICY tenant_isolation_branches ON branches
@@ -498,5 +535,15 @@ CREATE POLICY tenant_isolation_custom_reports ON bizflow_custom_reports
 
 DROP POLICY IF EXISTS tenant_isolation_workflows ON bizflow_workflows;
 CREATE POLICY tenant_isolation_workflows ON bizflow_workflows
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_notifications ON bizflow_notifications;
+CREATE POLICY tenant_isolation_notifications ON bizflow_notifications
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_sandbox_proposals ON ai_sandbox_proposals;
+CREATE POLICY tenant_isolation_sandbox_proposals ON ai_sandbox_proposals
   USING (organization_id = current_org_id())
   WITH CHECK (organization_id = current_org_id());

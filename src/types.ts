@@ -956,6 +956,151 @@ export interface SummaryMetrics {
   customSectorsRevUsd: number;
 }
 
+export interface BizFlowNotification {
+  id: string;
+  tenantId: string;
+  dedupeKey?: string;
+  severity: 'info' | 'warning' | 'critical' | 'success';
+  category: 'inventory' | 'installments' | 'repairs' | 'billing' | 'ai_builder' | 'ops';
+  titleAr: string;
+  titleFr?: string;
+  titleEn: string;
+  messageAr: string;
+  messageEn: string;
+  targetTab: NavTab;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface AiSandboxProposal {
+  id: string;
+  tenantId: string;
+  proposalCode: string;
+  targetAppId: string;
+  titleAr: string;
+  titleEn: string;
+  promptSummary: string;
+  sandboxSpec: string;
+  status: 'pending_review' | 'approved' | 'changes_requested' | 'rejected';
+  touchesProductionDbDirectly: boolean;
+  safetyChecks: {
+    schemaSafe: boolean;
+    tenantIsolated: boolean;
+    rbacVerified: boolean;
+    sandboxDryRunPassed: boolean;
+    humanApprovalRequired: boolean;
+    touchesProductionDbDirectly: boolean;
+  };
+  reviewedBy?: string | null;
+  reviewNote?: string | null;
+  createdAt: string;
+}
+
+export interface SaasSubscriptionInvoice {
+  invoiceNumber: string;
+  issuedAt: string;
+  status: string;
+  mode: string;
+  seller: {
+    nameAr: string;
+    nameFr: string;
+    nameEn: string;
+    addressAr: string;
+    addressEn: string;
+    nif: string;
+    rc: string;
+    nis: string;
+    ai: string;
+    email: string;
+  };
+  buyer: {
+    tenantId: string;
+    orgNameAr: string;
+    orgNameFr: string;
+    orgNameEn: string;
+    nif: string;
+    rc: string;
+    nis: string;
+    ai: string;
+    countryCode: string;
+    address: string;
+    email: string;
+  };
+  plan: {
+    code: string;
+    nameAr: string;
+    nameEn: string;
+    billingCycle: string;
+    gateway: string;
+    gatewayRef: string;
+  };
+  lineItems: {
+    descriptionAr: string;
+    descriptionEn: string;
+    qty: number;
+    unitPriceHt: number;
+    totalHt: number;
+  }[];
+  currency: Currency;
+  taxLabel: string;
+  tvaRate: number;
+  subtotalHt: number;
+  tvaAmount: number;
+  totalTtc: number;
+  legalMentionAr: string;
+}
+
+export interface AcerDiagnosticsResult {
+  hostProfile: {
+    targetMachine: string;
+    nodeVersion: string;
+    rssMb: number;
+    heapUsedMb: number;
+    ramHeadroomSafe: boolean;
+    uptimeSec: number;
+    legacySchoolServerIsolated: boolean;
+    localOllamaAllowedNow: boolean;
+    caddySslPattern: string;
+    tailscaleReady: boolean;
+  };
+  database: {
+    orm: string;
+    schemaTables: number;
+    rlsPolicyCount: number;
+    rlsReady: boolean;
+    backupScript: string;
+    monitorScript: string;
+  };
+  organization: {
+    id: string;
+    nameAr: string;
+    nameEn: string;
+    planCode: string;
+    subscriptionStatus: string;
+    isolationTier: string;
+    countryCode: string;
+  };
+  onboarding: {
+    scorePct: number;
+    completed: number;
+    total: number;
+    storeNameConfigured: boolean;
+    items: { id: string; done: boolean; labelAr: string; labelEn: string; tab: NavTab }[];
+  };
+  generatedAt: string;
+}
+
+export interface TenantBackupSnapshot {
+  snapshotId: string;
+  filename: string;
+  scope: string;
+  tenantId: string;
+  checksumSha256: string;
+  sizeKb: number;
+  createdAt: string;
+  payload: Record<string, unknown>;
+}
+
 export interface AppState {
   auth: AuthInfo;
   tenants: Tenant[];
@@ -986,6 +1131,8 @@ export interface AppState {
   bizflowStockMovements: BizFlowStockMovement[];
   bizflowCustomReports: BizFlowCustomReport[];
   bizflowWorkflows: BizFlowWorkflow[];
+  bizflowNotifications: BizFlowNotification[];
+  aiSandboxProposals: AiSandboxProposal[];
   commerceAnalytics: CommerceAnalytics;
   accountingEntries: AccountingEntry[];
   accountantFilings: AccountantFiling[];

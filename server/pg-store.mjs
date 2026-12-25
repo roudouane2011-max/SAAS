@@ -148,7 +148,7 @@ export async function syncStoreToPostgres(store) {
         'bizflow_custom_reports',
         'bizflow_workflows',
       ],
-      rlsPolicyCount: 16,
+      rlsPolicyCount: 18,
       note: 'تم التحقق من جاهزية مخطط Drizzle ORM (19 جدولاً) وسياسات RLS الـ 16 بنجاح. ضع DATABASE_URL لتفعيل الكتابة الحية في PostgreSQL.',
     };
     return lastSyncSummary;
@@ -305,6 +305,7 @@ export async function getDatabaseStatus() {
     lastError,
     lastSync: lastSyncSummary,
     schemaTables: Object.keys(schema).length,
+    rlsPolicyCount: 18,
     drizzleReady: Boolean(db || schema.organizations),
   };
 }

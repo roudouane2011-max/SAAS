@@ -58,6 +58,8 @@ function migrateAndHydrate(raw) {
     'bizflowStockMovements',
     'bizflowCustomReports',
     'bizflowWorkflows',
+    'bizflowNotifications',
+    'aiSandboxProposals',
   ];
   for (const key of arrayKeys) {
     if (!Array.isArray(raw[key])) {
@@ -173,6 +175,14 @@ function migrateAndHydrate(raw) {
     if (sa.id === 'tapp-retail-ai' && !appSubIds.has(sa.id)) {
       merged.tenantAppSubscriptions.push(sa);
     }
+  }
+  const ntfIds = new Set((merged.bizflowNotifications || []).map((x) => x.id));
+  for (const sn of seed.bizflowNotifications || []) {
+    if (!ntfIds.has(sn.id)) merged.bizflowNotifications.push(sn);
+  }
+  const sbxIds = new Set((merged.aiSandboxProposals || []).map((x) => x.id));
+  for (const sp of seed.aiSandboxProposals || []) {
+    if (!sbxIds.has(sp.id)) merged.aiSandboxProposals.push(sp);
   }
 
   // Ensure every retailProduct has universal commerce defaults without wiping custom fields

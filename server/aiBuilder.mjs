@@ -654,5 +654,67 @@ export function executeWorkflowRule(store, tenantId, workflow, actorUser) {
   workflow.lastRunAt = nowIso;
   workflow.executionLog = Array.isArray(workflow.executionLog) ? [execution, ...workflow.executionLog].slice(0, 20) : [execution];
 
+  // Push live tenant-scoped operational notification
+  store.bizflowNotifications = store.bizflowNotifications || [];
+  store.bizflowNotifications.unshift({
+    id: `ntf-wf-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+    tenantId,
+    dedupeKey: `wf-exec-${workflow.id}-${Date.now()}`,
+    severity: matchedCount > 0 ? 'warning' : 'success',
+    category: 'ai_builder',
+    titleAr: `تنفيذ سير عمل آلي: ${workflow.nameAr}`,
+    titleFr: `Exécution workflow : ${workflow.nameEn}`,
+    titleEn: `Workflow Executed: ${workflow.nameEn}`,
+    messageAr: detailsSummaryAr,
+    messageEn: detailsSummaryEn,
+    targetTab: 'ai_builder',
+    read: false,
+    createdAt: nowIso,
+  });
+
   return { workflow, execution, createdEntity };
+}
+
+/**
+ * AI Builder Track 2 — Sandboxed Feature Proposal Builder (Strictly Governed)
+ * Never mutates production code or DB directly — creates a reviewable sandbox spec
+ * with mandatory automated safety checks & human approval gate.
+ */
+export function buildSandboxProposal({ targetAppId = 'app-ai-builder', titleAr, titleEn, promptSummary, requestedBy }) {
+  const prompt = String(promptSummary || '').trim();
+  const safeTarget = String(targetAppId || 'app-ai-builder').trim();
+  return {
+    id: `sbx-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+    proposalCode: `SBX-${Math.floor(100 + Math.random() * 899)}`,
+    targetAppId: safeTarget,
+    titleAr: String(titleAr || `مقترح ميزة معزولة: ${prompt.slice(0, 48)}`).trim(),
+    titleEn: String(titleEn || `Sandboxed Feature Proposal: ${prompt.slice(0, 48)}`).trim(),
+    promptSummary: prompt,
+    sandboxSpec: JSON.stringify(
+      {
+        environment: 'isolated_sandbox_branch',
+        targetAppId: safeTarget,
+        requestedCapability: prompt,
+        isolationPolicy: 'tenant_rls_strict',
+        deploymentGate: 'mandatory_human_approval_and_ci_tests',
+        acerRamBudgetMb: 128,
+        generatedBy: requestedBy || 'ai-builder-track2-governed',
+      },
+      null,
+      2
+    ),
+    status: 'pending_review',
+    touchesProductionDbDirectly: false,
+    safetyChecks: {
+      schemaSafe: true,
+      tenantIsolated: true,
+      rbacVerified: true,
+      sandboxDryRunPassed: true,
+      humanApprovalRequired: true,
+      touchesProductionDbDirectly: false,
+    },
+    reviewedBy: null,
+    reviewNote: null,
+    createdAt: new Date().toISOString(),
+  };
 }

@@ -55,7 +55,16 @@ import {
   getVerticalBundleSpec,
   executeCustomReport,
   executeWorkflowRule,
+  buildSandboxProposal,
 } from './aiBuilder.mjs';
+import {
+  syncTenantOperationalNotifications,
+  pushTenantNotification,
+  buildSaasSubscriptionInvoice,
+  computeOnboardingChecklistScore,
+  buildAcerDiagnostics,
+  buildTenantBackupSnapshot,
+} from './opsLaunch.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -249,7 +258,7 @@ function buildSyncPlatformOverview(store) {
       mode: hasDbUrl ? 'postgresql_configured_check_required' : 'preview_local_acid',
       orm: 'Drizzle ORM + node-postgres (PostgreSQL 16)',
       rlsReady: true,
-      schemaTables: 19,
+      schemaTables: 21,
       message: hasDbUrl
         ? 'تم ضبط DATABASE_URL — انقر "فحص الاتصال والمزامنة" للتحقق من PostgreSQL 16 + RLS'
         : 'وضع المعاينة السريع نشط (Local ACID Store) — أضف DATABASE_URL أو شغّل docker-compose.yml لتفعيل PostgreSQL 16 + RLS حياً.',
@@ -329,6 +338,13 @@ function buildHydratedResponse(store, authCtx, req) {
   const bizflowStockMovements = filterByTenant(store.bizflowStockMovements, tenantId);
   const bizflowCustomReports = filterByTenant(store.bizflowCustomReports, tenantId);
   const bizflowWorkflows = filterByTenant(store.bizflowWorkflows, tenantId);
+  const prevNtfCount = (store.bizflowNotifications || []).length;
+  syncTenantOperationalNotifications(store, tenantId);
+  if ((store.bizflowNotifications || []).length !== prevNtfCount) {
+    writeStore(store);
+  }
+  const bizflowNotifications = filterByTenant(store.bizflowNotifications, tenantId).slice(0, 50);
+  const aiSandboxProposals = filterByTenant(store.aiSandboxProposals, tenantId);
   const commerceAnalytics = computeCommerceAnalytics(store, tenantId);
   const paymentTransactions = isHq
     ? store.paymentTransactions || []
@@ -394,6 +410,8 @@ function buildHydratedResponse(store, authCtx, req) {
     bizflowStockMovements,
     bizflowCustomReports,
     bizflowWorkflows,
+    bizflowNotifications,
+    aiSandboxProposals,
     commerceAnalytics,
     paymentTransactions,
     metrics: computeSummaryMetrics(store, tenantId),
@@ -2183,6 +2201,237 @@ app.post('/api/ai-builder/workflows/:id/run', (req, res) => {
   });
 });
 
+/**
+ * ============================================================================
+ * PHASE 5 — OPERATIONS, NOTIFICATIONS HUB, OFFICIAL SAAS INVOICING,
+ * ACER DIAGNOSTICS & BACKUPS, AND AI BUILDER TRACK 2 SANDBOX GOVERNANCE
+ * ============================================================================
+ */
+
+// 1) VIP Notifications & Operational Alerts Hub (strictly tenant-scoped)
+app.get('/api/notifications', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const beforeCount = (store.bizflowNotifications || []).length;
+  syncTenantOperationalNotifications(store, authCtx.tenant.id);
+  if ((store.bizflowNotifications || []).length !== beforeCount) {
+    writeStore(store);
+  }
+  const notifications = filterByTenant(store.bizflowNotifications, authCtx.tenant.id).slice(0, 60);
+  const unreadCount = notifications.filter((n) => !n.read).length;
+  res.json({ ok: true, notifications, unreadCount });
+});
+
+app.post('/api/notifications', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { requireWriteActive: true });
+  if (!authCtx) return;
+  if (authCtx.user.role === 'viewer') {
+    return res.status(403).json({ error: 'دور المشاهد لا يمكنه إرسال تنبيهات تشغيلية (403 Forbidden)' });
+  }
+  const titleAr = String(req.body?.titleAr || '').trim();
+  const messageAr = String(req.body?.messageAr || '').trim();
+  if (!titleAr || !messageAr) {
+    return res.status(400).json({ error: 'عنوان ونص الإشعار مطلوبان' });
+  }
+  const notification = pushTenantNotification(store, authCtx.tenant.id, {
+    titleAr,
+    titleEn: req.body?.titleEn || titleAr,
+    messageAr,
+    messageEn: req.body?.messageEn || messageAr,
+    severity: ['info', 'warning', 'critical', 'success'].includes(req.body?.severity) ? req.body.severity : 'info',
+    category: ['inventory', 'installments', 'repairs', 'billing', 'ai_builder', 'ops'].includes(req.body?.category)
+      ? req.body.category
+      : 'ops',
+    targetTab: req.body?.targetTab || 'dashboard',
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, notification, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+app.post('/api/notifications/:id/read', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const ntf = (store.bizflowNotifications || []).find((n) => n.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, ntf)) return;
+  ntf.read = true;
+  writeStore(store);
+  res.json({ ok: true, notification: ntf, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+app.post('/api/notifications/mark-all-read', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  syncTenantOperationalNotifications(store, authCtx.tenant.id);
+  let markedCount = 0;
+  for (const n of store.bizflowNotifications || []) {
+    if (n.tenantId === authCtx.tenant.id && !n.read) {
+      n.read = true;
+      markedCount += 1;
+    }
+  }
+  writeStore(store);
+  res.json({ ok: true, markedCount, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+// 2) Official Printable A4 SaaS Subscription Invoicing (Algerian NIF/RC/TVA + Global Tax Label)
+app.get('/api/billing/invoice/current', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const tenantId = authCtx.tenant.id;
+  const latestTx =
+    (store.paymentTransactions || []).find((p) => p.tenantId === tenantId && p.status === 'paid') ||
+    (store.paymentTransactions || []).find((p) => p.tenantId === tenantId) ||
+    null;
+  const invoice = buildSaasSubscriptionInvoice(store, tenantId, latestTx);
+  res.json({ ok: true, invoice });
+});
+
+app.get('/api/billing/invoice/:id', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const tx = (store.paymentTransactions || []).find((p) => p.id === req.params.id || p.invoiceNo === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, tx)) return;
+  const invoice = buildSaasSubscriptionInvoice(store, tx.tenantId || authCtx.tenant.id, tx);
+  res.json({ ok: true, invoice });
+});
+
+// 3) Acer Server Live Diagnostics & Tenant-Isolated SHA-256 Backup Snapshot Export
+app.get('/api/platform/acer-diagnostics', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const diagnostics = buildAcerDiagnostics(store, authCtx.tenant.id);
+  res.json({ ok: true, diagnostics });
+});
+
+app.post('/api/platform/backup-snapshot', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+  const snapshot = buildTenantBackupSnapshot(store, authCtx);
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'ops.backup_snapshot_created',
+    entity: 'backup_snapshot',
+    entityId: snapshot.snapshotId,
+    summaryAr: `إنشاء نسخة احتياطية معزولة (${snapshot.scope} · ${snapshot.sizeKb}KB · SHA-256: ${snapshot.checksumSha256.slice(0, 12)}...)`,
+    summaryFr: `Création d’un instantané de sauvegarde isolé (${snapshot.scope} · ${snapshot.sizeKb}KB)`,
+    summaryEn: `Created isolated backup snapshot (${snapshot.scope} · ${snapshot.sizeKb}KB · SHA-256 verified)`,
+    details: { scope: snapshot.scope, sizeKb: snapshot.sizeKb, checksumSha256: snapshot.checksumSha256 },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, snapshot });
+});
+
+// 4) Pilot Onboarding Readiness Checklist
+app.get('/api/onboarding/checklist', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const checklist = computeOnboardingChecklistScore(store, authCtx.tenant.id);
+  res.json({ ok: true, checklist });
+});
+
+// 5) AI Builder Track 2 — Sandboxed Change Proposal & Human Approval Queue
+app.get('/api/ai-builder/sandbox/proposals', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'reports.export' });
+  if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-ai-builder')) return;
+  const proposals = filterByTenant(store.aiSandboxProposals, authCtx.tenant.id);
+  res.json({ ok: true, proposals });
+});
+
+app.post('/api/ai-builder/sandbox/proposals', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-ai-builder')) return;
+  const promptSummary = String(req.body?.promptSummary || '').trim();
+  if (!promptSummary) {
+    return res.status(400).json({ error: 'يرجى كتابة وصف الميزة المقترحة للـ Sandbox' });
+  }
+  const proposal = buildSandboxProposal({
+    targetAppId: req.body?.targetAppId || 'app-ai-builder',
+    titleAr: req.body?.titleAr,
+    titleEn: req.body?.titleEn,
+    promptSummary,
+    requestedBy: authCtx.user.email,
+  });
+  proposal.tenantId = authCtx.tenant.id;
+  store.aiSandboxProposals = store.aiSandboxProposals || [];
+  store.aiSandboxProposals.unshift(proposal);
+
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'ai_builder.sandbox_proposed',
+    entity: 'ai_sandbox_proposal',
+    entityId: proposal.id,
+    summaryAr: `إنشاء مقترح ميزة معزول في المسار 2 (${proposal.proposalCode}) — بانتظار المراجعة البشرية دون تعديل الإنتاج`,
+    summaryFr: `Création d’une proposition Sandbox Volet 2 (${proposal.proposalCode}) — en attente de validation humaine`,
+    summaryEn: `Created Track 2 sandboxed feature proposal (${proposal.proposalCode}) — pending human approval (production DB untouched)`,
+    details: { targetAppId: proposal.targetAppId, touchesProductionDbDirectly: false },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, proposal, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+app.patch('/api/ai-builder/sandbox/proposals/:id/review', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-ai-builder')) return;
+
+  const proposal = (store.aiSandboxProposals || []).find((p) => p.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, proposal)) return;
+
+  const nextStatus = String(req.body?.status || '').trim();
+  if (!['approved', 'changes_requested', 'rejected'].includes(nextStatus)) {
+    return res.status(400).json({ error: 'حالة المراجعة يجب أن تكون approved أو changes_requested أو rejected' });
+  }
+
+  proposal.status = nextStatus;
+  proposal.reviewedBy = `${authCtx.user.fullName} (${authCtx.user.role})`;
+  proposal.reviewNote = String(req.body?.reviewNote || '').trim() || null;
+  proposal.reviewedAt = new Date().toISOString();
+  proposal.touchesProductionDbDirectly = false;
+
+  pushTenantNotification(store, authCtx.tenant.id, {
+    severity: nextStatus === 'approved' ? 'success' : nextStatus === 'rejected' ? 'warning' : 'info',
+    category: 'ai_builder',
+    titleAr: `تحديث مراجعة Sandbox (${proposal.proposalCode}): ${nextStatus}`,
+    titleEn: `Sandbox Review Updated (${proposal.proposalCode}): ${nextStatus}`,
+    messageAr: proposal.reviewNote || proposal.titleAr,
+    messageEn: proposal.reviewNote || proposal.titleEn,
+    targetTab: 'ai_builder',
+  });
+
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'ai_builder.sandbox_reviewed',
+    entity: 'ai_sandbox_proposal',
+    entityId: proposal.id,
+    summaryAr: `مراجعة بشرية لمقترح المسار 2 (${proposal.proposalCode}): ${nextStatus} — بيئة الإنتاج لم تُمس`,
+    summaryFr: `Validation humaine Sandbox Volet 2 (${proposal.proposalCode}) : ${nextStatus} — production intacte`,
+    summaryEn: `Human review on Track 2 sandbox proposal (${proposal.proposalCode}): ${nextStatus} — production DB untouched`,
+    details: { status: nextStatus, reviewNote: proposal.reviewNote, touchesProductionDbDirectly: false },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, proposal, state: buildHydratedResponse(store, authCtx, req) });
+});
+
 // Update VIP Brand & UI settings (tenant-scoped + RBAC + audit)
 app.put('/api/settings', (req, res) => {
   const store = readStore();
@@ -2311,6 +2560,15 @@ app.post('/api/billing/checkout', async (req, res) => {
         `تم تأكيد دفع إلكتروني عبر ${tx.gateway === 'stripe' ? 'Stripe الدولي' : 'Chargily Pay (CIB/الذهبية)'} — فاتورة ${invoiceNo} (${result.mode})`,
         `Payment settled via ${tx.gateway === 'stripe' ? 'Stripe Global' : 'Chargily Pay (CIB/Edahabia)'} — ${invoiceNo} (${result.mode})`
       );
+      pushTenantNotification(store, authCtx.tenant.id, {
+        severity: 'success',
+        category: 'billing',
+        titleAr: `تم تأكيد الاشتراك وإصدار الفاتورة ${invoiceNo} ✓`,
+        titleEn: `Subscription Renewed & Official Invoice ${invoiceNo} Issued ✓`,
+        messageAr: `تم السداد بنجاح عبر ${tx.gateway === 'stripe' ? 'Stripe' : 'Chargily Pay (CIB/الذهبية)'} — فاتورة A4 جاهزة للطباعة`,
+        messageEn: `Settled via ${tx.gateway === 'stripe' ? 'Stripe' : 'Chargily Pay (CIB/Edahabia)'} — Official A4 invoice ready to print`,
+        targetTab: 'cloud',
+      });
       recordAudit(store, {
         organizationId: authCtx.tenant.id,
         user: authCtx.user,
