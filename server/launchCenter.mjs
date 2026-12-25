@@ -154,6 +154,9 @@ export function buildAcerCapacity(store) {
  */
 export function buildLaunchReadiness(store, tenantId) {
   const gateway = getGatewayConfig(process.env.APP_PUBLIC_URL || 'https://portal.elgoleacloud.dz');
+  // Owner decision 2026-12-25: Chargily-first (Algeria first) — Stripe deferred by strategy, not a readiness gap.
+  const paymentsStrategy = process.env.PAYMENTS_STRATEGY || 'chargily_first';
+  const stripeDeferred = paymentsStrategy === 'chargily_first' && !gateway.stripe.configured;
   const onboarding = computeOnboardingChecklistScore(store, tenantId);
   const capacity = buildAcerCapacity(store);
   const mem = process.memoryUsage();
@@ -258,23 +261,27 @@ export function buildLaunchReadiness(store, tenantId) {
       id: 'stripe_gateway',
       category: 'payments',
       weight: 2,
-      status: gateway.stripe.configured ? 'ready' : 'warning',
-      titleAr: gateway.stripe.configured ? 'Stripe الدولي — وضع حي' : 'Stripe الدولي — وضع Sandbox (جاهز للربط)',
-      titleEn: gateway.stripe.configured ? 'Stripe Global — LIVE' : 'Stripe Global — SANDBOX (ready to wire)',
+      status: gateway.stripe.configured || stripeDeferred ? 'ready' : 'warning',
+      titleAr: gateway.stripe.configured ? 'Stripe الدولي — وضع حي' : stripeDeferred ? 'Stripe الدولي — مؤجل عمداً (استراتيجية Chargily أولاً)' : 'Stripe الدولي — وضع Sandbox (جاهز للربط)',
+      titleEn: gateway.stripe.configured ? 'Stripe Global — LIVE' : stripeDeferred ? 'Stripe Global — Deferred by strategy (Chargily-first)' : 'Stripe Global — SANDBOX (ready to wire)',
       detailAr: gateway.stripe.configured
         ? 'STRIPE_SECRET_KEY مُهيّأ — جلسات Checkout حقيقية عبر Stripe API.'
-        : 'بدون مفتاح حي يعمل Checkout تجريبي؛ المفتاح الحقيقي يُفعّل التحصيل الدولي.',
+        : stripeDeferred
+          ? 'قرار المالك (2026-12-25): الجزائر أولاً عبر Chargily (CIB/الذهبية) — Stripe يُفعّل عند أول عميل دولي، لذا غياب مفتاحه ليس فجوة جاهزية.'
+          : 'بدون مفتاح حي يعمل Checkout تجريبي؛ المفتاح الحقيقي يُفعّل التحصيل الدولي.',
       detailEn: gateway.stripe.configured
         ? 'STRIPE_SECRET_KEY configured — real Checkout Sessions via Stripe API.'
-        : 'Without a live key a sandbox checkout runs; the real key enables international collection.',
-      actionAr: gateway.stripe.configured ? undefined : 'ضع STRIPE_SECRET_KEY و STRIPE_WEBHOOK_SECRET في .env عند الإطلاق الدولي.',
-      actionEn: gateway.stripe.configured ? undefined : 'Set STRIPE_SECRET_KEY & STRIPE_WEBHOOK_SECRET in .env for international launch.',
+        : stripeDeferred
+          ? 'Owner decision (2026-12-25): Algeria-first via Chargily (CIB/Edahabia) — Stripe activates with the first international client, so a missing key is not a readiness gap.'
+          : 'Without a live key a sandbox checkout runs; the real key enables international collection.',
+      actionAr: gateway.stripe.configured || stripeDeferred ? undefined : 'ضع STRIPE_SECRET_KEY و STRIPE_WEBHOOK_SECRET في .env عند الإطلاق الدولي.',
+      actionEn: gateway.stripe.configured || stripeDeferred ? undefined : 'Set STRIPE_SECRET_KEY & STRIPE_WEBHOOK_SECRET in .env for international launch.',
     },
     {
       id: 'stripe_webhook',
       category: 'payments',
       weight: 1,
-      status: gateway.stripe.hasWebhookSecret ? 'ready' : 'warning',
+      status: gateway.stripe.hasWebhookSecret || stripeDeferred ? 'ready' : 'warning',
       titleAr: 'سرّ ويب هوك Stripe',
       titleEn: 'Stripe webhook secret',
       detailAr: gateway.stripe.hasWebhookSecret ? 'التحقق من توقيع Stripe مفعّل.' : 'غير مُهيّأ — التحقق يبقى في وضع Sandbox.',
@@ -426,6 +433,7 @@ export function buildLaunchReadiness(store, tenantId) {
     gateway: {
       chargily: { configured: gateway.chargily.configured, mode: gateway.chargily.mode, hasWebhookSecret: gateway.chargily.hasWebhookSecret, webhookUrlMasked: '/api/billing/webhooks/chargily' },
       stripe: { configured: gateway.stripe.configured, mode: gateway.stripe.mode, hasWebhookSecret: gateway.stripe.hasWebhookSecret, webhookUrlMasked: '/api/billing/webhooks/stripe' },
+      strategy: paymentsStrategy,
       databaseMode: gateway.database.mode,
       postgresConfigured: gateway.database.postgresConfigured,
     },

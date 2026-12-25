@@ -1556,6 +1556,7 @@ export interface LaunchCenterResult {
   gateway: {
     chargily: { configured: boolean; mode: string; hasWebhookSecret: boolean };
     stripe: { configured: boolean; mode: string; hasWebhookSecret: boolean };
+    strategy?: string;
     databaseMode: string;
     postgresConfigured: boolean;
   };
@@ -1608,6 +1609,41 @@ export interface PilotOpsResult {
   generatedAt: string;
   summary: { total: number; onTrack: number; attention: number; atRisk: number; notProvisioned: number };
   pilots: PilotOpsEntry[];
+}
+
+// Phase 7 Wave 7C — WhatsApp/SMS Notification Gateway
+export interface NotificationTemplateInfo {
+  key: string;
+  labelAr: string;
+  labelEn: string;
+  labelFr?: string;
+  variables: string[];
+}
+
+export interface NotificationOutboxRecord {
+  id: string;
+  tenantId: string;
+  channel: 'whatsapp' | 'sms';
+  phone: string;
+  phoneIntl?: string | null;
+  templateKey: string;
+  locale: string;
+  body: string;
+  variables?: Record<string, string>;
+  idempotencyKey?: string | null;
+  status: 'queued' | 'sandbox_queued' | 'sent' | 'failed' | 'blocked_optout';
+  providerRef?: string | null;
+  error?: string | null;
+  attempts: number;
+  createdBy?: string;
+  createdAt: string;
+  sentAt?: string | null;
+  waMeLink?: string | null;
+}
+
+export interface NotificationChannelsStatus {
+  whatsapp: { configured: boolean; mode: string; provider: string; hasToken: boolean; phoneNumberIdConfigured: boolean; envHint: string };
+  sms: { configured: boolean; mode: string; provider: string; hasToken: boolean; envHint: string };
 }
 
 export interface LaunchPreflightResult {

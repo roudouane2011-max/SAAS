@@ -83,6 +83,8 @@ function migrateAndHydrate(raw) {
     'aiSupplierInvoices',
     'supplierProductAliases',
     'launchPilots',
+    'notificationOutbox',
+    'notificationSuppressions',
   ];
   for (const key of arrayKeys) {
     if (!Array.isArray(raw[key])) {
