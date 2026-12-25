@@ -51,7 +51,8 @@ export async function createChargilyCheckout({ invoiceNo, amountDzd, planName, c
   const failureUrl = `${baseUrl}/?payment=failed&invoice=${invoiceNo}`;
 
   if (secretKey) {
-    const response = await fetch('https://pay.chargily.net/api/v2/checkouts', {
+    const apiBase = String(process.env.CHARGILY_API_BASE_URL || 'https://pay.chargily.net/api/v2').replace(/\/+$/, '');
+    const response = await fetch(`${apiBase}/checkouts`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${secretKey}`,
@@ -111,7 +112,8 @@ export async function createStripeCheckout({ invoiceNo, amountUsd, planName, bil
     params.append('line_items[0][price_data][product_data][name]', `VIP SaaS — ${planName} (${billingCycle})`);
     params.append('line_items[0][quantity]', '1');
 
-    const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+    const apiBase = String(process.env.STRIPE_API_BASE_URL || 'https://api.stripe.com/v1').replace(/\/+$/, '');
+    const response = await fetch(`${apiBase}/checkout/sessions`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${secretKey}`,

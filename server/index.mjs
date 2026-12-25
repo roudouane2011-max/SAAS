@@ -6375,6 +6375,73 @@ app.get('/api/billing/transactions', (req, res) => {
   res.json({ transactions: list });
 });
 
+/**
+ * Phase 8O — single activation path for a paid billing transaction, shared by
+ * the synchronous checkout (sandbox/instant) and the gateway webhooks (live:
+ * customer pays on Chargily/Stripe, provider confirms via webhook). Intent
+ * application is idempotent via applyIntentToTenant's pending-status guard;
+ * webhook callers additionally guard on the tx.status transition.
+ */
+function activatePaidTransaction(store, tx, { actorUser, ip } = {}) {
+  const org = (store.tenants || []).find((o) => o.id === tx.tenantId);
+  if (!org || !tx) return false;
+  const actor = actorUser || { email: 'system@elgolea.dz', fullName: 'EL GOLEA Billing Webhook' };
+  const plan = (store.plans || []).find((p) => p.code === tx.planCode);
+  if (plan) plan.subscribers = Number(plan.subscribers || 0) + 1;
+  org.subscriptionStatus = 'active';
+  org.paymentProvider = tx.gateway;
+  if (tx.planCode) org.planCode = tx.planCode;
+  org.subscriptionEndsAt = new Date(Date.now() + (tx.billingCycle === 'yearly' ? 365 : 30) * 86400000).toISOString();
+
+  let intent = null;
+  if (tx.intentId) {
+    ensureCheckoutStore(store);
+    intent = store.checkoutIntents.find((i) => i.id === tx.intentId) || null;
+  }
+  if (intent && applyIntentToTenant(store, intent, tx)) {
+    recordAudit(store, {
+      organizationId: org.id,
+      user: actor,
+      action: 'pricing.subscription_activated',
+      entity: 'checkout_intent',
+      entityId: intent.id,
+      summaryAr: `تفعيل اشتراك من صفحة الأسعار: ${intent.productNameAr} — ${intent.tierNameAr} (${intent.period}، ${intent.amountDzd} دج، فاتورة ${tx.invoiceNo})`,
+      summaryFr: `Abonnement activé depuis la page tarifs: ${intent.productNameEn} ${intent.tierNameEn} (${intent.period}, ${intent.amountDzd} DA, facture ${tx.invoiceNo})`,
+      summaryEn: `Subscription activated from pricing page: ${intent.productNameEn} ${intent.tierNameEn} (${intent.period}, ${intent.amountDzd} DZD, invoice ${tx.invoiceNo})`,
+      details: { intentId: intent.id, productKey: intent.productKey, tierKey: intent.tierKey, planCode: intent.planCode, addonKeys: intent.addonKeys, promoCode: intent.promoCode, period: intent.period, amountDzd: intent.amountDzd, invoiceNo: tx.invoiceNo },
+      ip: ip || '127.0.0.1',
+    });
+  }
+  pushActivity(
+    store,
+    org.id,
+    'billing',
+    `تم تأكيد دفع إلكتروني عبر ${tx.gateway === 'stripe' ? 'Stripe الدولي' : 'Chargily Pay (CIB/الذهبية)'} — فاتورة ${tx.invoiceNo} (${tx.mode})`,
+    `Payment settled via ${tx.gateway === 'stripe' ? 'Stripe Global' : 'Chargily Pay (CIB/Edahabia)'} — ${tx.invoiceNo} (${tx.mode})`
+  );
+  pushTenantNotification(store, org.id, {
+    severity: 'success',
+    category: 'billing',
+    titleAr: `تم تأكيد الاشتراك وإصدار الفاتورة ${tx.invoiceNo} ✓`,
+    titleEn: `Subscription Renewed & Official Invoice ${tx.invoiceNo} Issued ✓`,
+    messageAr: `تم السداد بنجاح عبر ${tx.gateway === 'stripe' ? 'Stripe' : 'Chargily Pay (CIB/Edahabia)'} — فاتورة A4 جاهزة للطباعة`,
+    messageEn: `Settled via ${tx.gateway === 'stripe' ? 'Stripe' : 'Chargily Pay (CIB/Edahabia)'} — Official A4 invoice ready to print`,
+    targetTab: 'cloud',
+  });
+  recordAudit(store, {
+    organizationId: org.id,
+    user: actor,
+    action: 'billing.checkout_paid',
+    entity: 'payment',
+    entityId: tx.id,
+    summaryAr: `تأكيد اشتراك ${plan?.nameAr || tx.planCode} عبر ${tx.gateway} — فاتورة ${tx.invoiceNo}`,
+    summaryFr: `Paiement confirmé (${plan?.nameEn || tx.planCode}) via ${tx.gateway} — ${tx.invoiceNo}`,
+    summaryEn: `Subscription payment confirmed (${plan?.nameEn || tx.planCode}) via ${tx.gateway} — ${tx.invoiceNo}`,
+    ip: ip || '127.0.0.1',
+  });
+  return true;
+}
+
 app.post('/api/billing/checkout', async (req, res) => {
   try {
     const store = readStore();
@@ -6473,6 +6540,7 @@ app.post('/api/billing/checkout', async (req, res) => {
       status: result.status,
       mode: result.mode,
       gatewayRef: result.gatewayRef,
+      intentId: checkoutIntent?.id || null,
       checkoutUrl: result.checkoutUrl,
       customerEmail: email,
       createdAt: `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 5)}`,
@@ -6482,54 +6550,7 @@ app.post('/api/billing/checkout', async (req, res) => {
     store.paymentTransactions.unshift(tx);
 
     if (result.status === 'paid') {
-      plan.subscribers = Number(plan.subscribers || 0) + 1;
-      authCtx.tenant.subscriptionStatus = 'active';
-      authCtx.tenant.paymentProvider = tx.gateway;
-      authCtx.tenant.planCode = plan.code;
-      authCtx.tenant.subscriptionEndsAt = new Date(
-        Date.now() + (billingCycle === 'yearly' ? 365 : 30) * 86400000
-      ).toISOString();
-      if (checkoutIntent && applyIntentToTenant(store, checkoutIntent, tx)) {
-        recordAudit(store, {
-          organizationId: authCtx.tenant.id,
-          user: authCtx.user,
-          action: 'pricing.subscription_activated',
-          entity: 'checkout_intent',
-          entityId: checkoutIntent.id,
-          summaryAr: `تفعيل اشتراك من صفحة الأسعار: ${checkoutIntent.productNameAr} — ${checkoutIntent.tierNameAr} (${checkoutIntent.period}، ${checkoutIntent.amountDzd} دج، فاتورة ${invoiceNo})`,
-          summaryFr: `Abonnement activé depuis la page tarifs: ${checkoutIntent.productNameEn} ${checkoutIntent.tierNameEn} (${checkoutIntent.period}, ${checkoutIntent.amountDzd} DA, facture ${invoiceNo})`,
-          summaryEn: `Subscription activated from pricing page: ${checkoutIntent.productNameEn} ${checkoutIntent.tierNameEn} (${checkoutIntent.period}, ${intentAmountDzd} DZD, invoice ${invoiceNo})`,
-          details: { intentId: checkoutIntent.id, productKey: checkoutIntent.productKey, tierKey: checkoutIntent.tierKey, planCode: checkoutIntent.planCode, addonKeys: checkoutIntent.addonKeys, promoCode: checkoutIntent.promoCode, period: checkoutIntent.period, amountDzd: checkoutIntent.amountDzd, invoiceNo },
-          ip: getClientIp(req),
-        });
-      }
-      pushActivity(
-        store,
-        authCtx.tenant.id,
-        'billing',
-        `تم تأكيد دفع إلكتروني عبر ${tx.gateway === 'stripe' ? 'Stripe الدولي' : 'Chargily Pay (CIB/الذهبية)'} — فاتورة ${invoiceNo} (${result.mode})`,
-        `Payment settled via ${tx.gateway === 'stripe' ? 'Stripe Global' : 'Chargily Pay (CIB/Edahabia)'} — ${invoiceNo} (${result.mode})`
-      );
-      pushTenantNotification(store, authCtx.tenant.id, {
-        severity: 'success',
-        category: 'billing',
-        titleAr: `تم تأكيد الاشتراك وإصدار الفاتورة ${invoiceNo} ✓`,
-        titleEn: `Subscription Renewed & Official Invoice ${invoiceNo} Issued ✓`,
-        messageAr: `تم السداد بنجاح عبر ${tx.gateway === 'stripe' ? 'Stripe' : 'Chargily Pay (CIB/الذهبية)'} — فاتورة A4 جاهزة للطباعة`,
-        messageEn: `Settled via ${tx.gateway === 'stripe' ? 'Stripe' : 'Chargily Pay (CIB/Edahabia)'} — Official A4 invoice ready to print`,
-        targetTab: 'cloud',
-      });
-      recordAudit(store, {
-        organizationId: authCtx.tenant.id,
-        user: authCtx.user,
-        action: 'billing.checkout_paid',
-        entity: 'payment',
-        entityId: tx.id,
-        summaryAr: `تأكيد اشتراك ${plan.nameAr} عبر ${tx.gateway} — فاتورة ${invoiceNo}`,
-        summaryFr: `Paiement confirmé (${plan.nameEn}) via ${tx.gateway} — ${invoiceNo}`,
-        summaryEn: `Subscription payment confirmed (${plan.nameEn}) via ${tx.gateway} — ${invoiceNo}`,
-        ip: getClientIp(req),
-      });
+      activatePaidTransaction(store, tx, { actorUser: authCtx.user, ip: getClientIp(req) });
     }
 
     writeStore(store);
@@ -6568,13 +6589,17 @@ app.post('/api/billing/webhooks/chargily', (req, res) => {
   const tx = (store.paymentTransactions || []).find(
     (t) => (invoiceNo && t.invoiceNo === invoiceNo) || (refId && t.gatewayRef === refId)
   );
-  if (tx) {
-    tx.status = 'paid';
-    const org = (store.tenants || []).find((o) => o.id === tx.tenantId);
-    if (org) org.subscriptionStatus = 'active';
-    writeStore(store);
+  if (!tx) {
+    return res.json({ ok: true, received: true, provider: 'chargily', matched: false, invoiceNo: invoiceNo || null });
   }
-  res.json({ ok: true, received: true, provider: 'chargily', invoiceNo: tx?.invoiceNo || invoiceNo });
+  if (tx.status === 'paid') {
+    return res.json({ ok: true, received: true, provider: 'chargily', alreadyPaid: true, invoiceNo: tx.invoiceNo });
+  }
+  // Phase 8O: live confirmation fully activates (plan, intent addons/promo, audits).
+  tx.status = 'paid';
+  const activated = activatePaidTransaction(store, tx, { ip: getClientIp(req) });
+  writeStore(store);
+  res.json({ ok: true, received: true, provider: 'chargily', activated, invoiceNo: tx.invoiceNo });
 });
 
 app.post('/api/billing/webhooks/stripe', (req, res) => {
@@ -6592,13 +6617,16 @@ app.post('/api/billing/webhooks/stripe', (req, res) => {
   const tx = (store.paymentTransactions || []).find(
     (t) => (invoiceNo && t.invoiceNo === invoiceNo) || (refId && t.gatewayRef === refId)
   );
-  if (tx) {
-    tx.status = 'paid';
-    const org = (store.tenants || []).find((o) => o.id === tx.tenantId);
-    if (org) org.subscriptionStatus = 'active';
-    writeStore(store);
+  if (!tx) {
+    return res.json({ ok: true, received: true, provider: 'stripe', matched: false, invoiceNo: invoiceNo || null });
   }
-  res.json({ ok: true, received: true, provider: 'stripe', invoiceNo: tx?.invoiceNo || invoiceNo });
+  if (tx.status === 'paid') {
+    return res.json({ ok: true, received: true, provider: 'stripe', alreadyPaid: true, invoiceNo: tx.invoiceNo });
+  }
+  tx.status = 'paid';
+  const activated = activatePaidTransaction(store, tx, { ip: getClientIp(req) });
+  writeStore(store);
+  res.json({ ok: true, received: true, provider: 'stripe', activated, invoiceNo: tx.invoiceNo });
 });
 
 // ========================
