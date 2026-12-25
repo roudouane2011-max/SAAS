@@ -37,6 +37,9 @@ import type {
   LaunchPilotSummary,
   LaunchPreflightResult,
   PilotOpsResult,
+  NotificationChannelsStatus,
+  NotificationOutboxRecord,
+  NotificationTemplateInfo,
   WorkflowActionType,
   WorkflowExecutionRecord,
   WorkflowTriggerEvent,
@@ -1303,4 +1306,33 @@ export const api = {
     fetch('/api/platform/pilot-ops', { headers: buildHeaders() }).then((r) =>
       handleJson<{ ok: boolean; ops: PilotOpsResult; isHqPilotViewer: boolean }>(r)
     ),
+
+  // Phase 7 Wave 7C: WhatsApp/SMS Notification Gateway
+  getNotificationChannels: () =>
+    fetch('/api/notifications/channels/status', { headers: buildHeaders() }).then((r) =>
+      handleJson<{
+        ok: boolean;
+        channels: NotificationChannelsStatus;
+        templates: NotificationTemplateInfo[];
+        outbox: NotificationOutboxRecord[];
+      }>(r)
+    ),
+
+  previewNotification: (payload: { templateKey: string; locale: string; variables: Record<string, string>; phone?: string }) =>
+    reqJson<{ ok: boolean; preview: { templateKey: string; locale: string; body: string }; waMeLink: string | null }>(
+      '/api/notifications/preview',
+      payload
+    ),
+
+  sendNotification: (payload: {
+    channel: 'whatsapp' | 'sms';
+    phone: string;
+    templateKey: string;
+    locale: string;
+    variables: Record<string, string>;
+    idempotencyKey?: string;
+  }) => reqJson<{ ok: boolean; record: NotificationOutboxRecord; deduped: boolean }>('/api/notifications/send', payload),
+
+  optOutNotification: (payload: { phone: string; channel?: string }) =>
+    reqJson<{ ok: boolean; suppression: Record<string, unknown> }>('/api/notifications/opt-out', payload),
 };
