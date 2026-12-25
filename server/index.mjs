@@ -590,7 +590,7 @@ app.get('/api/state', (req, res) => {
 // Reset demo data
 app.post('/api/reset', (req, res) => {
   const store = resetStore();
-  const authCtx = extractAuthContext(req, store);
+  const authCtx = extractAuthContext(req, store) || extractAuthContext({ headers: {} }, store);
   res.json(buildHydratedResponse(store, authCtx, req));
 });
 
