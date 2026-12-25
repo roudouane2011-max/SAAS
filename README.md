@@ -16,9 +16,12 @@
 - **فرض تراخيص التطبيقات على الخادم (`assertAppProvisioned` -> `403`)** عند تعطيل تطبيق غير مفعّل.
 - **محرك التخصيص بدون كود (`AI Builder — Track 1 No-Code`)**: تشغيل/إيقاف الوحدات وإضافة حقول مخصصة (`Custom Fields`) لكل تطبيق ومؤسسة مع حوكمة Sandbox صارمة للمسار 2.
 
-### 3. طبقة البيانات: PostgreSQL 16 + Drizzle ORM + RLS وتجهيز خادم Acer
-- مخطط PostgreSQL 16 كامل (`database/schema.sql` — 12 جدولاً و 9 سياسات `Row Level Security`) متطابق 1-to-1 مع **Drizzle ORM** (`server/schema.pg.mjs` + `server/pg-store.mjs`).
-- حزمة تشغيلية جاهزة لخادم Acer (`8GB RAM / 128GB SSD`): `Dockerfile` خفيف (~95MB)، `docker-compose.yml` بحدود ذاكرة آمنة، `Caddyfile` (`*.elgoleacloud.dz` + Tailscale)، `scripts/backup-offsite.sh`، و `scripts/acer-health-monitor.sh` (مع تعطيل Ollama المحلي افتراضياً لحماية 8GB RAM).
+### 3. النواة التجارية BizFlow ومنظومة التجارة والمحلات الشاملة (`Phase 3 Commercial Core & Universal Shops`)
+- **دعم جميع أنواع التجارة والمحلات تلقائياً**: المطاعم والمقاهي (طاولات، تيك أواي، توصيل، ملاحظات مطبخ)، محلات الملابس والأزياء (مقاس ولون)، محلات الحلويات والمخابز (كسر كغ وعلب وصلاحية)، الخردوات والبقالة، مواد البناء، الإلكترونيات، العطور والتجميل، الجملة والتوزيع، و**أي نشاط تجاري مخصص (`custom_shop`)** مع تحضير كتالوج نموذجي تلقائي عند التسجيل أو التبديل.
+- **نقطة بيع متعددة الأصناف (Multi-Item POS Cart)** تدعم النقدي، **CIB**، **الذهبية (Edahabia)**، البطاقة، و**البيع الآجل (Crédit)** مع مزامفة تلقائية لرصيد العميل في CRM وزر تسديد فوري، وطباعة **حرارية 80mm** وفاتورة تجارية رسمية **A4 (NIF/RC)**.
+- **دورة BizFlow التجارية الكاملة**: عروض الأسعار (`Devis`) مع **تحويل بضغطة زر إلى فاتورة رسمية** وخصم المخزون، فواتير مشتريات الموردين مع **تزويد تلقائي للمخزون**، وتحليلات التجارة والأكثر مبيعاً.
+- **طبقة البيانات PostgreSQL 16 + Drizzle ORM + RLS الموسّعة**: **14 جدولاً** و **11 سياسة `Row Level Security`** (`bizflow_quotes` و `bizflow_purchases` معزولتان على مستوى الصف) مع ترحيل إضافي غير متلف للبيانات، وبقاء خادم `EL NAJAH SCHOOL` القديم مستقلاً تماماً.
+- **جاهزية خادم Acer (`8GB RAM / 128GB SSD`)**: `Dockerfile` خفيف (~95MB)، `docker-compose.yml` بحدود ذاكرة آمنة، `Caddyfile` (`*.elgoleacloud.dz` + Tailscale)، `scripts/backup-offsite.sh`، و `scripts/acer-health-monitor.sh`.
 
 ## 👥 حسابات الاختبار التجريبية (كلمة المرور للجميع: `vip2026`)
 
@@ -27,14 +30,16 @@
 | `consultant@bizflow.dz` | الميزان (`accountant`) + الأصيل (`viewer`) | تجربة تعدد الشركات و RBAC متباين بين شركتين |
 | `founder@nokhba.vip` | EL GOLEA CLOUD HQ (`founder`) | لوحة الإدارة المركزية والمنصة |
 | `school@nokhba.vip` | مدرسة النور الخاصة (`owner`) | School SaaS وكشوف النقاط A4 |
-| `retail@nokhba.vip` | مجموعة الأصيل التجارية (`owner`) | POS SaaS وفواتير 80mm/A4 |
+| `retail@nokhba.vip` | مجموعة الأصيل التجارية (`owner`) | التجارة والمحلات الشاملة (مطاعم/ملابس/حلويات/خردوات) + POS + عروض + مشتريات |
 | `cpa@nokhba.vip` | مكتب الميزان للمحاسبة (`owner`) | BizFlow المحاسبة والميزانية والاهتلاكات |
 | `clinic@nokhba.vip` | عيادة الشفاء (`owner` — `trial` 14 يوم) | Booking SaaS ودورة الاشتراك |
 
-## 🚀 التشغيل والاختبار الوظيفي
+## 🚀 التشغيل والاختبار الوظيفي (79 اختباراً مؤتمتاً)
 
 ```bash
 npm install
-npm run dev                # تشغيل المنصة على http://0.0.0.0:3000
-node scripts/verify-phase1.mjs   # تشغيل حزمة الاختبارات الوظيفية الشاملة
+npm run dev                          # تشغيل المنصة على http://0.0.0.0:3000
+node scripts/verify-phase1.mjs       # المرحلة 1: 32 اختباراً
+node scripts/verify-elgolea-cloud.mjs # المرحلة 2: 18 اختباراً
+node scripts/verify-bizflow-commerce.mjs # المرحلة 3: 29 اختباراً (مطاعم، ملابس، حلويات، خردوات، عروض، مشتريات، عزل)
 ```

@@ -294,3 +294,56 @@ export const financeTransactions = pgTable(
   },
   (t) => [index('idx_finance_org').on(t.organizationId, t.txnDate)]
 );
+
+export const bizflowQuotes = pgTable(
+  'bizflow_quotes',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    quoteNo: text('quote_no').notNull(),
+    contactId: text('contact_id').references(() => crmContacts.id, { onDelete: 'set null' }),
+    clientName: text('client_name').notNull(),
+    verticalType: text('vertical_type').notNull().default('grocery'),
+    items: jsonb('items').notNull().default([]),
+    subtotalUsd: numeric('subtotal_usd', { precision: 14, scale: 2 }).notNull().default('0'),
+    tvaPct: numeric('tva_pct', { precision: 5, scale: 2 }).notNull().default('19.00'),
+    totalUsd: numeric('total_usd', { precision: 14, scale: 2 }).notNull().default('0'),
+    status: text('status').notNull().default('draft'),
+    validUntil: date('valid_until'),
+    convertedInvoiceNo: text('converted_invoice_no'),
+    notes: text('notes'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_quotes_org').on(t.organizationId, t.createdAt),
+    uniqueIndex('uq_quotes_org_no').on(t.organizationId, t.quoteNo),
+  ]
+);
+
+export const bizflowPurchases = pgTable(
+  'bizflow_purchases',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    branchId: text('branch_id').references(() => branches.id, { onDelete: 'set null' }),
+    purchaseNo: text('purchase_no').notNull(),
+    supplierName: text('supplier_name').notNull(),
+    productId: text('product_id').references(() => catalogItems.id, { onDelete: 'set null' }),
+    productNameAr: text('product_name_ar').notNull(),
+    productNameEn: text('product_name_en').notNull(),
+    qty: numeric('qty', { precision: 12, scale: 3 }).notNull().default('1'),
+    unitCostUsd: numeric('unit_cost_usd', { precision: 14, scale: 2 }).notNull().default('0'),
+    totalCostUsd: numeric('total_cost_usd', { precision: 14, scale: 2 }).notNull().default('0'),
+    tvaPct: numeric('tva_pct', { precision: 5, scale: 2 }).notNull().default('19.00'),
+    verticalType: text('vertical_type').notNull().default('grocery'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_purchases_org').on(t.organizationId, t.createdAt),
+    uniqueIndex('uq_purchases_org_no').on(t.organizationId, t.purchaseNo),
+  ]
+);

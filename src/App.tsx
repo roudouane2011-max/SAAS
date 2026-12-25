@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Crown, CheckCircle2, AlertCircle } from 'lucide-react';
-import type { AppState, NavTab, SaasSettings } from './types';
-import { api } from './lib/api';
+import type { AppState, CommerceVerticalId, NavTab, SaasSettings } from './types';
+import { api, setAuthCredentials } from './lib/api';
 import { t, getDir } from './lib/i18n';
+import { formatVerticalName } from './lib/commerceVerticals';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { ExecutiveDashboard } from './components/ExecutiveDashboard';
@@ -117,6 +118,59 @@ export default function App() {
     );
   };
 
+  const handleOpenShopVertical = async (verticalId: CommerceVerticalId, createDedicatedOrg = false) => {
+    if (!state) return;
+    const lang = state.settings.language;
+    const hasPosApp = (state.tenantApps || []).some(
+      (sub) => sub.appId === 'app-pos' && sub.status !== 'cancelled'
+    );
+    const canManageOrg = ['founder', 'owner', 'admin'].includes(state.auth.user.role);
+    try {
+      if (createDedicatedOrg || !hasPosApp) {
+        const res = await api.provisionAppTrial({
+          appId: 'app-pos',
+          createDedicatedOrg: true,
+          shopVertical: verticalId,
+        });
+        if (res.tenant) setAuthCredentials(res.token || null, res.tenant.id);
+        setState(res.state);
+        setActiveTab('retail');
+        showToast(
+          t(
+            lang,
+            `تم تجهيز مساحة عمل معزولة لـ "${formatVerticalName(verticalId, lang)}" بكتالوج جاهز! 🚀`,
+            `Dedicated isolated workspace for "${formatVerticalName(verticalId, lang)}" ready with starter catalog! 🚀`,
+            `Espace isolé "${formatVerticalName(verticalId, lang)}" prêt avec catalogue ! 🚀`
+          )
+        );
+        return;
+      }
+      if (!canManageOrg) {
+        setActiveTab('retail');
+        showToast(
+          t(
+            lang,
+            `تم فتح نقطة البيع — تغيير نوع التجارة يتطلب صلاحية مالك/مدير (403 RBAC)`,
+            `Opened POS — switching shop vertical requires owner/admin role (403 RBAC)`
+          )
+        );
+        return;
+      }
+      const res = await api.updateShopVertical({ shopVertical: verticalId, seedStarterCatalog: true });
+      setState(res.state);
+      setActiveTab('retail');
+      showToast(
+        t(
+          lang,
+          `تم تفعيل وضع "${formatVerticalName(verticalId, lang)}" وتجهيز الكتالوج ونقطة البيع ✓`,
+          `Activated "${formatVerticalName(verticalId, lang)}" mode & ready POS catalog ✓`
+        )
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error opening shop vertical');
+    }
+  };
+
   if (loading) {
     return (
       <div
@@ -212,6 +266,7 @@ export default function App() {
                 state={state}
                 onFullState={handleFullState}
                 onNavigate={setActiveTab}
+                onOpenShopVertical={handleOpenShopVertical}
                 onToast={showToast}
               />
             )}
@@ -229,6 +284,7 @@ export default function App() {
               <MultiSectorHubView
                 state={state}
                 onNavigate={setActiveTab}
+                onOpenShopVertical={handleOpenShopVertical}
                 onStatePatch={handleStatePatch}
                 onToast={showToast}
               />

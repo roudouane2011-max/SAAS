@@ -1,21 +1,50 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Store,
   ShoppingCart,
   Plus,
+  Minus,
   AlertTriangle,
   Receipt,
   PackagePlus,
   Trash2,
   Printer,
   FileText,
-  QrCode,
   X,
+  Utensils,
+  Shirt,
+  Cake,
+  ShoppingBag,
+  Wrench,
+  Smartphone,
+  Sparkles,
+  Package,
+  SlidersHorizontal,
+  TrendingUp,
+  ArrowRightLeft,
+  Truck,
+  BarChart3,
+  Search,
+  CheckCircle2,
 } from 'lucide-react';
-import type { AppState, RetailSale } from '../types';
+import type {
+  AppState,
+  CommerceVerticalId,
+  PosPaymentMethod,
+  RestaurantOrderMode,
+  RetailProduct,
+  RetailSale,
+} from '../types';
 import { formatMoney } from '../lib/format';
-import { t } from '../lib/i18n';
+import { t, getLocalizedOrgName } from '../lib/i18n';
 import { api } from '../lib/api';
+import {
+  COMMERCE_VERTICALS,
+  POS_PAYMENT_LABELS,
+  RESTAURANT_ORDER_MODE_LABELS,
+  formatVerticalName,
+  getVerticalPreset,
+} from '../lib/commerceVerticals';
 
 interface RetailProps {
   state: AppState;
@@ -23,63 +52,246 @@ interface RetailProps {
   onToast: (msg: string) => void;
 }
 
+interface CartLine {
+  product: RetailProduct;
+  qty: number;
+  variantNote: string;
+}
+
+function renderVerticalIcon(id: string, className = 'w-4 h-4') {
+  switch (id) {
+    case 'restaurants':
+      return <Utensils className={className} />;
+    case 'clothing':
+      return <Shirt className={className} />;
+    case 'pastry':
+      return <Cake className={className} />;
+    case 'grocery':
+      return <ShoppingBag className={className} />;
+    case 'hardware':
+      return <Wrench className={className} />;
+    case 'electronics':
+      return <Smartphone className={className} />;
+    case 'cosmetics':
+      return <Sparkles className={className} />;
+    case 'wholesale':
+      return <Package className={className} />;
+    default:
+      return <Store className={className} />;
+  }
+}
+
 export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, onToast }) => {
-  const { settings, retailProducts, retailSales, metrics } = state;
+  const {
+    settings,
+    auth,
+    retailProducts,
+    retailSales,
+    clients,
+    branches,
+    bizflowQuotes,
+    bizflowPurchases,
+    commerceAnalytics,
+    metrics,
+  } = state;
   const lang = settings.language;
   const currency = settings.currency;
+  const canManageOrg = ['founder', 'owner', 'admin'].includes(auth.user.role);
 
-  const [selectedProductId, setSelectedProductId] = useState(retailProducts[0]?.id || '');
-  const [qty, setQty] = useState(1);
-  const [customerName, setCustomerName] = useState('زبون نقدي VIP');
-  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'cib' | 'card'>('cash');
+  const activeVerticalId: CommerceVerticalId =
+    auth.tenant.shopVertical && auth.tenant.shopVertical !== 'all_commerce'
+      ? auth.tenant.shopVertical
+      : 'grocery';
+  const activePreset = getVerticalPreset(activeVerticalId);
+
+  const [activeSubTab, setActiveSubTab] = useState<'pos' | 'catalog' | 'quotes_purchases' | 'analytics'>('pos');
+  const [savingVertical, setSavingVertical] = useState(false);
+
+  // Custom shop vertical form (for custom_shop)
+  const [customShopName, setCustomShopName] = useState(auth.tenant.shopVerticalCustomName || '');
+  const [customFieldLabel, setCustomFieldLabel] = useState(auth.tenant.shopCustomFieldLabel || '');
+
+  // POS Cart & adaptive fields
+  const [posSearch, setPosSearch] = useState('');
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [customerName, setCustomerName] = useState('');
+  const [selectedClientId, setSelectedClientId] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<PosPaymentMethod>('cash');
   const [discountPct, setDiscountPct] = useState(0);
-  const [tvaPct, setTvaPct] = useState(19);
+  const [tvaPct, setTvaPct] = useState(auth.tenant.tvaRate ?? 19);
+  const [tableNumber, setTableNumber] = useState('');
+  const [orderMode, setOrderMode] = useState<RestaurantOrderMode>('dine_in');
+  const [kitchenNote, setKitchenNote] = useState('');
+  const [selectedBranchId, setSelectedBranchId] = useState(branches[0]?.id || '');
 
+  // Catalog & Product creation
   const [newProd, setNewProd] = useState({
     nameAr: '',
     nameEn: '',
     sku: '',
-    sellPriceUsd: 50,
-    costPriceUsd: 30,
+    sellPriceUsd: 25,
+    costPriceUsd: 12,
+    wholesalePriceUsd: '',
     stock: 20,
+    minStockAlert: 5,
+    unit: activePreset.defaultUnit,
+    field1Val: '',
+    field2Val: '',
+  });
+
+  // Quotes & Supplier Purchases state
+  const [quoteForm, setQuoteForm] = useState({
+    clientName: '',
+    productId: retailProducts[0]?.id || '',
+    qty: 2,
+    unitPriceUsd: retailProducts[0]?.sellPriceUsd || 25,
+    notes: '',
+  });
+  const [purchaseForm, setPurchaseForm] = useState({
+    supplierName: '',
+    productId: retailProducts[0]?.id || '',
+    qty: 10,
+    unitCostUsd: retailProducts[0]?.costPriceUsd || 12,
+    tvaPct: 19,
   });
 
   // Receipt / A4 Tax Invoice print modal
   const [invoiceModal, setInvoiceModal] = useState<{ sale: RetailSale; format: 'thermal' | 'a4' } | null>(null);
   const [storeMeta, setStoreMeta] = useState({
-    storeNameAr: settings.storeNameAr || 'متجر الأصيل الفاخر',
-    storeTaxId: settings.storeTaxId || '001916100000042',
-    storeRc: settings.storeRc || '16/00-1234567B26',
+    storeNameAr: settings.storeNameAr || auth.tenant.orgNameAr,
+    storeTaxId: settings.storeTaxId || auth.tenant.nif || '001916100000042',
+    storeRc: settings.storeRc || auth.tenant.rc || '16/00-1234567B26',
   });
 
-  const selectedProd = retailProducts.find((p) => p.id === selectedProductId) || retailProducts[0];
-  const subtotalPreview = selectedProd ? selectedProd.sellPriceUsd * qty : 0;
+  const filteredProducts = useMemo(() => {
+    if (!posSearch.trim()) return retailProducts;
+    const q = posSearch.toLowerCase().trim();
+    return retailProducts.filter(
+      (p) =>
+        p.nameAr.toLowerCase().includes(q) ||
+        p.nameEn.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        (p.barcode || '').toLowerCase().includes(q) ||
+        (p.menuSection || '').toLowerCase().includes(q) ||
+        (p.variantSize || '').toLowerCase().includes(q) ||
+        (p.variantColor || '').toLowerCase().includes(q)
+    );
+  }, [retailProducts, posSearch]);
+
+  const addToCart = (prod: RetailProduct) => {
+    setCart((prev) => {
+      const idx = prev.findIndex((l) => l.product.id === prod.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        const step = activePreset.supportsFractionalQty && prod.unit === 'كغ' ? 0.5 : 1;
+        next[idx] = { ...next[idx], qty: Math.min(prod.stock, Math.round((next[idx].qty + step) * 100) / 100) };
+        return next;
+      }
+      const note = [prod.variantSize, prod.variantColor].filter(Boolean).join(' • ');
+      return [...prev, { product: prod, qty: 1, variantNote: note }];
+    });
+  };
+
+  const updateCartQty = (productId: string, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((l) => {
+          if (l.product.id !== productId) return l;
+          const step = activePreset.supportsFractionalQty && l.product.unit === 'كغ' ? 0.5 : 1;
+          const nextQty = Math.round((l.qty + delta * step) * 100) / 100;
+          if (nextQty <= 0) return null;
+          return { ...l, qty: Math.min(l.product.stock, nextQty) };
+        })
+        .filter((x): x is CartLine => Boolean(x))
+    );
+  };
+
+  const subtotalPreview = cart.reduce((acc, l) => acc + l.product.sellPriceUsd * l.qty, 0);
   const discountPreview = subtotalPreview * (Math.min(100, Math.max(0, discountPct)) / 100);
   const taxablePreview = subtotalPreview - discountPreview;
-  const tvaPreview = taxablePreview * (Math.min(30, Math.max(0, tvaPct)) / 100);
+  const tvaPreview = taxablePreview * (Math.min(35, Math.max(0, tvaPct)) / 100);
   const totalPreview = taxablePreview + tvaPreview;
 
-  const handleCheckout = async (e: React.FormEvent) => {
+  const handleSwitchVertical = async (verticalId: CommerceVerticalId, seedStarterCatalog = false) => {
+    if (!canManageOrg) {
+      onToast(
+        t(
+          lang,
+          'تغيير نوع التجارة للمؤسسة يتطلب صلاحية المالك أو المدير (403 RBAC)',
+          'Switching commerce vertical requires owner/admin permission (403 RBAC)',
+          'Changement d’activité réservé au propriétaire/admin (403 RBAC)'
+        )
+      );
+      return;
+    }
+    setSavingVertical(true);
+    try {
+      const res = await api.updateShopVertical({
+        shopVertical: verticalId,
+        shopVerticalCustomName: verticalId === 'custom_shop' ? customShopName : undefined,
+        shopCustomFieldLabel: verticalId === 'custom_shop' ? customFieldLabel : undefined,
+        seedStarterCatalog,
+      });
+      onFullState(res.state);
+      const p = getVerticalPreset(verticalId);
+      setNewProd((prev) => ({ ...prev, unit: p.defaultUnit }));
+      onToast(
+        t(
+          lang,
+          `تم تفعيل وضع "${formatVerticalName(verticalId, lang, customShopName)}"${res.addedProductsCount ? ` + تحميل ${res.addedProductsCount} أصناف جاهزة ✓` : ' ✓'}`,
+          `Switched to "${formatVerticalName(verticalId, lang, customShopName)}"${res.addedProductsCount ? ` (+${res.addedProductsCount} starter items) ✓` : ' ✓'}`,
+          `Mode "${formatVerticalName(verticalId, lang, customShopName)}" activé ✓`
+        )
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Error');
+    } finally {
+      setSavingVertical(false);
+    }
+  };
+
+  const handleCheckoutCart = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedProd) return;
+    if (!cart.length) {
+      onToast(t(lang, 'أضف صنفاً واحداً على الأقل إلى السلة أولاً', 'Add at least one item to the POS cart first', 'Ajoutez au moins un article au panier'));
+      return;
+    }
     try {
       const res = await api.executeRetailSale({
-        productId: selectedProd.id,
-        qty,
-        customerName,
+        items: cart.map((l) => ({ productId: l.product.id, qty: l.qty, variantNote: l.variantNote })),
+        customerName:
+          customerName.trim() ||
+          (activeVerticalId === 'restaurants' && tableNumber ? `طاولة ${tableNumber}` : 'زبون نقدي VIP'),
+        clientId: selectedClientId || undefined,
         paymentMethod,
         discountPct,
         tvaPct,
+        tableNumber: activeVerticalId === 'restaurants' ? tableNumber : undefined,
+        orderMode: activeVerticalId === 'restaurants' ? orderMode : undefined,
+        kitchenNote: activeVerticalId === 'restaurants' ? kitchenNote : undefined,
+        verticalType: activeVerticalId,
+        branchId: selectedBranchId || undefined,
       });
       onFullState({
         ...state,
         retailProducts: res.retailProducts,
         retailSales: res.retailSales,
+        clients: res.clients || state.clients,
+        commerceAnalytics: res.commerceAnalytics || state.commerceAnalytics,
         activity: res.activity,
         metrics: res.metrics,
       });
+      setCart([]);
+      setTableNumber('');
+      setKitchenNote('');
+      setCustomerName('');
       onToast(
-        t(lang, `تم إصدار الفاتورة ${res.sale.invoiceNo} بنجاح! 🧾`, `Invoice ${res.sale.invoiceNo} issued successfully! 🧾`)
+        t(
+          lang,
+          `تم إصدار الفاتورة ${res.sale.invoiceNo} بقيمة ${formatMoney(res.sale.totalUsd, currency, lang)} بنجاح! 🧾`,
+          `Invoice ${res.sale.invoiceNo} issued (${formatMoney(res.sale.totalUsd, currency, lang)}) 🧾`,
+          `Facture ${res.sale.invoiceNo} émise avec succès 🧾`
+        )
       );
       setInvoiceModal({ sale: res.sale, format: 'thermal' });
     } catch (err) {
@@ -91,10 +303,65 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
     e.preventDefault();
     if (!newProd.nameAr.trim()) return;
     try {
-      const res = await api.addRetailProduct(newProd);
-      onFullState({ ...state, ...res });
-      setNewProd({ nameAr: '', nameEn: '', sku: '', sellPriceUsd: 50, costPriceUsd: 30, stock: 20 });
-      onToast(t(lang, 'تمت إضافة الصنف للمخزون VIP ✓', 'Product added to VIP inventory ✓'));
+      const f1 = newProd.field1Val.trim();
+      const f2 = newProd.field2Val.trim();
+      const payload: Record<string, unknown> = {
+        nameAr: newProd.nameAr.trim(),
+        nameEn: (newProd.nameEn || newProd.nameAr).trim(),
+        sku: newProd.sku.trim() || undefined,
+        sellPriceUsd: Number(newProd.sellPriceUsd),
+        costPriceUsd: Number(newProd.costPriceUsd),
+        wholesalePriceUsd: newProd.wholesalePriceUsd ? Number(newProd.wholesalePriceUsd) : undefined,
+        stock: Number(newProd.stock),
+        minStockAlert: Number(newProd.minStockAlert),
+        unit: newProd.unit,
+        verticalType: activeVerticalId,
+      };
+      if (activeVerticalId === 'clothing') {
+        payload.variantSize = f1;
+        payload.variantColor = f2;
+      } else if (activeVerticalId === 'restaurants') {
+        payload.menuSection = f1;
+        payload.prepMinutes = f2 ? Number(f2) : 12;
+      } else if (activeVerticalId === 'pastry') {
+        payload.menuSection = f1;
+        payload.batchExpiry = f2;
+      } else if (activeVerticalId === 'grocery' || activeVerticalId === 'hardware' || activeVerticalId === 'wholesale') {
+        payload.barcode = f1;
+        if (activeVerticalId === 'wholesale' && f2) payload.wholesalePriceUsd = Number(f2);
+        if (activeVerticalId === 'hardware') payload.menuSection = f1;
+      } else if (activeVerticalId === 'electronics') {
+        payload.variantSize = f1;
+        payload.batchExpiry = f2;
+      } else if (activeVerticalId === 'cosmetics') {
+        payload.variantSize = f1;
+        payload.batchExpiry = f2;
+      } else {
+        payload.variantSize = f1;
+        payload.menuSection = f2;
+      }
+
+      const res = await api.addRetailProduct(payload);
+      onFullState({
+        ...state,
+        retailProducts: res.retailProducts,
+        commerceAnalytics: res.commerceAnalytics || state.commerceAnalytics,
+        metrics: res.metrics,
+      });
+      setNewProd({
+        nameAr: '',
+        nameEn: '',
+        sku: '',
+        sellPriceUsd: 25,
+        costPriceUsd: 12,
+        wholesalePriceUsd: '',
+        stock: 20,
+        minStockAlert: 5,
+        unit: activePreset.defaultUnit,
+        field1Val: '',
+        field2Val: '',
+      });
+      onToast(t(lang, 'تمت إضافة الصنف إلى كتالوج المحل بنجاح ✓', 'Item added to shop catalog ✓', 'Article ajouté au catalogue ✓'));
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Error');
     }
@@ -102,9 +369,14 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
 
   const handleRestock = async (id: string, currentStock: number) => {
     try {
-      const res = await api.updateRetailProduct(id, { stock: currentStock + 10 });
-      onFullState({ ...state, ...res });
-      onToast(t(lang, 'تمت إضافة +10 وحدات للمخزون ✓', 'Restocked +10 units ✓'));
+      const res = await api.updateRetailProduct(id, { restockBy: 10 });
+      onFullState({
+        ...state,
+        retailProducts: res.retailProducts,
+        commerceAnalytics: res.commerceAnalytics || state.commerceAnalytics,
+        metrics: res.metrics,
+      });
+      onToast(t(lang, `تم تحديث المخزون (+10 من ${currentStock}) ✓`, `Restocked +10 units ✓`));
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Error');
     }
@@ -113,7 +385,101 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
   const handleDeleteProduct = async (id: string) => {
     try {
       const res = await api.deleteRetailProduct(id);
-      onFullState({ ...state, ...res });
+      onFullState({
+        ...state,
+        retailProducts: res.retailProducts,
+        commerceAnalytics: res.commerceAnalytics || state.commerceAnalytics,
+        metrics: res.metrics,
+      });
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Error');
+    }
+  };
+
+  const handleCreateQuote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const prod = retailProducts.find((p) => p.id === quoteForm.productId) || retailProducts[0];
+    if (!quoteForm.clientName.trim() || !prod) return;
+    try {
+      const res = await api.createQuote({
+        clientName: quoteForm.clientName.trim(),
+        verticalType: activeVerticalId,
+        tvaPct,
+        notes: quoteForm.notes.trim(),
+        items: [
+          {
+            productId: prod.id,
+            nameAr: prod.nameAr,
+            nameEn: prod.nameEn,
+            qty: Number(quoteForm.qty),
+            unitPriceUsd: Number(quoteForm.unitPriceUsd || prod.sellPriceUsd),
+          },
+        ],
+      });
+      onFullState({
+        ...state,
+        bizflowQuotes: res.bizflowQuotes,
+        commerceAnalytics: res.commerceAnalytics,
+      });
+      setQuoteForm({ ...quoteForm, clientName: '', notes: '' });
+      onToast(t(lang, `تم إنشاء عرض السعر ${res.quote.quoteNo} بنجاح ✓`, `Quote ${res.quote.quoteNo} created ✓`));
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Error');
+    }
+  };
+
+  const handleConvertQuote = async (quoteId: string) => {
+    try {
+      const res = await api.convertQuote(quoteId, paymentMethod);
+      onFullState({
+        ...state,
+        retailProducts: res.retailProducts,
+        retailSales: res.retailSales,
+        bizflowQuotes: res.bizflowQuotes,
+        commerceAnalytics: res.commerceAnalytics,
+        metrics: res.metrics,
+      });
+      onToast(
+        t(
+          lang,
+          `تم تحويل عرض السعر إلى فاتورة ${res.sale.invoiceNo} وخصم المخزون ✓`,
+          `Quote converted to official invoice ${res.sale.invoiceNo} ✓`
+        )
+      );
+      setInvoiceModal({ sale: res.sale, format: 'a4' });
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Error');
+    }
+  };
+
+  const handleCreatePurchase = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const prod = retailProducts.find((p) => p.id === purchaseForm.productId) || retailProducts[0];
+    if (!purchaseForm.supplierName.trim() || !prod) return;
+    try {
+      const res = await api.createPurchase({
+        supplierName: purchaseForm.supplierName.trim(),
+        productId: prod.id,
+        qty: Number(purchaseForm.qty),
+        unitCostUsd: Number(purchaseForm.unitCostUsd || prod.costPriceUsd),
+        tvaPct: Number(purchaseForm.tvaPct),
+        branchId: selectedBranchId || undefined,
+      });
+      onFullState({
+        ...state,
+        retailProducts: res.retailProducts,
+        bizflowPurchases: res.bizflowPurchases,
+        commerceAnalytics: res.commerceAnalytics,
+        metrics: res.metrics,
+      });
+      setPurchaseForm({ ...purchaseForm, supplierName: '' });
+      onToast(
+        t(
+          lang,
+          `تم تسجيل فاتورة الشراء ${res.purchase.purchaseNo} وتحديث المخزون تلقائياً ✓`,
+          `Purchase ${res.purchase.purchaseNo} recorded & inventory restocked ✓`
+        )
+      );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Error');
     }
@@ -131,357 +497,902 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
 
   return (
     <div className="space-y-6">
-      <div className="vip-hero-banner p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="space-y-2 max-w-3xl">
-          <div
-            className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold border"
-            style={{ background: 'var(--accent-soft)', borderColor: 'var(--accent-border-strong)', color: 'var(--accent-bright)' }}
-          >
-            <Store className="w-3.5 h-3.5" />
-            <span>{t(lang, 'البرنامج الثاني: المحلات التجارية و POS + فاتورة حرارية 80mm و A4 جبائية', 'Vertical 2: Retail POS + 80mm Thermal Receipt & A4 Tax Invoice')}</span>
+      {/* Hero Banner — Universal Commerce & Shops */}
+      <div className="vip-hero-banner p-6 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-2 max-w-3xl">
+            <div
+              className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold border"
+              style={{ background: 'var(--accent-soft)', borderColor: 'var(--accent-border-strong)', color: 'var(--accent-bright)' }}
+            >
+              <Store className="w-3.5 h-3.5" />
+              <span>
+                {t(
+                  lang,
+                  'BizFlow Commerce & POS — المطاعم • محلات الملابس • الحلويات • الخردوات • كل أنواع التجارة والمحلات',
+                  'BizFlow Commerce & POS — Restaurants • Clothing • Pastry • Grocery • All Shops',
+                  'BizFlow Commerce & POS — Restaurants • Habillement • Pâtisserie • Épicerie • Tous Commerces'
+                )}
+              </span>
+            </div>
+            <h2 className="text-xl sm:text-2xl font-black">
+              {settings.storeNameAr || getLocalizedOrgName(auth.tenant, lang)} —{' '}
+              <span className="vip-gold-text">
+                {formatVerticalName(activeVerticalId, lang, auth.tenant.shopVerticalCustomName)}
+              </span>
+            </h2>
+            <p className="text-xs sm:text-sm" style={{ color: 'var(--text-secondary)' }}>
+              {t(lang, activePreset.descAr, activePreset.descEn, activePreset.descFr)}
+            </p>
           </div>
-          <h2 className="text-xl sm:text-2xl font-black">
-            {settings.storeNameAr || settings.brandNameAr} — {t(lang, 'نقطة البيع والفوترة الحرارية VIP', 'VIP Retail POS & Thermal / A4 Invoicing')}
-          </h2>
-          <p className="text-xs sm:text-sm" style={{ color: 'var(--text-secondary)' }}>
-            {t(
-              lang,
-              'نقطة بيع سريعة تدعم الخصم، الرسم على القيمة المضافة TVA، هوية المحل (NIF / RC)، مع طباعة فورية للفاتورة الحرارية (80mm) وللفاتورة التجارية الرسمية (A4).',
-              'Fast retail POS supporting discounts, VAT/TVA, Tax ID (NIF/RC), and instant printing of 80mm thermal receipts & official A4 commercial invoices.'
-            )}
-          </p>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              disabled={savingVertical || !canManageOrg}
+              onClick={() => handleSwitchVertical(activeVerticalId, true)}
+              className="px-3.5 py-2 rounded-xl text-xs font-bold vip-btn-primary flex items-center gap-1.5 disabled:opacity-50"
+            >
+              <PackagePlus className="w-4 h-4" />
+              <span>
+                {t(
+                  lang,
+                  `تحميل أصناف نموذجية لـ ${activePreset.labelAr}`,
+                  `Load ${activePreset.labelEn} Starter Items`,
+                  `Charger articles ${activePreset.labelFr}`
+                )}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Universal Shop / Commerce Vertical Selector Grid */}
+        <div className="pt-3 border-t space-y-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
+          <div className="flex items-center justify-between flex-wrap gap-2 text-xs">
+            <span className="font-extrabold flex items-center gap-1.5">
+              <SlidersHorizontal className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+              <span>
+                {t(
+                  lang,
+                  'اختر نوع التجارة / المحل (تتكيّف نقطة البيع والكتالوج تلقائياً):',
+                  'Choose Shop / Commerce Type (POS & Catalog adapt automatically):',
+                  'Choisissez le type de commerce (POS & catalogue adaptés automatiquement) :'
+                )}
+              </span>
+            </span>
+            <span style={{ color: 'var(--text-muted)' }}>
+              {t(lang, 'مع دعم إضافة أي نشاط تجاري آخر تريده', 'Plus custom shop type for any commercial activity', 'Avec support de toute activité commerciale personnalisée')}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+            {COMMERCE_VERTICALS.map((v) => {
+              const active = activeVerticalId === v.id;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  disabled={savingVertical}
+                  onClick={() => handleSwitchVertical(v.id, false)}
+                  className="p-2.5 rounded-xl border text-start transition-all flex items-center gap-2"
+                  style={{
+                    background: active ? 'var(--accent-soft)' : 'var(--bg-surface)',
+                    borderColor: active ? 'var(--accent-border-strong)' : 'var(--border-subtle)',
+                    color: active ? 'var(--accent-bright)' : 'var(--text-primary)',
+                  }}
+                >
+                  <span className="text-lg shrink-0">{v.emoji}</span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold truncate">
+                      {lang === 'ar' ? v.labelAr : lang === 'fr' ? v.labelFr : v.labelEn}
+                    </div>
+                    <div className="text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                      {lang === 'ar' ? v.badgeAr : lang === 'fr' ? v.badgeFr : v.badgeEn}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {activeVerticalId === 'custom_shop' && canManageOrg && (
+            <div className="p-3 rounded-xl border flex flex-col sm:flex-row items-end gap-2.5" style={{ background: 'var(--bg-surface)', borderColor: 'var(--accent-border)' }}>
+              <div className="flex-1 w-full">
+                <label className="block text-[11px] font-bold mb-1">
+                  {t(lang, 'اسم نشاطك التجاري / محلك الخاص', 'Your Custom Shop / Business Name', 'Nom de votre commerce personnalisé')}
+                </label>
+                <input
+                  value={customShopName}
+                  onChange={(e) => setCustomShopName(e.target.value)}
+                  placeholder={t(lang, 'مثال: مكتبة النور، قطع غيار السيارات، محل هدايا وزهور...', 'e.g. Bookstore, Auto Parts, Florist & Gifts...', 'ex: Librairie, Pièces Auto, Fleurs & Cadeaux...')}
+                  className="vip-input w-full px-3 py-1.5 text-xs"
+                />
+              </div>
+              <div className="flex-1 w-full">
+                <label className="block text-[11px] font-bold mb-1">
+                  {t(lang, 'تسمية الحقل المخصص للمنتجات', 'Custom Product Field Label', 'Libellé de champ produit')}
+                </label>
+                <input
+                  value={customFieldLabel}
+                  onChange={(e) => setCustomFieldLabel(e.target.value)}
+                  placeholder={t(lang, 'مثال: الموديل / رقم القطعة / المقاس', 'e.g. Model / Part No. / Spec', 'ex: Modèle / Référence')}
+                  className="vip-input w-full px-3 py-1.5 text-xs"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => handleSwitchVertical('custom_shop', false)}
+                className="px-4 py-1.5 rounded-xl text-xs font-bold vip-btn-primary shrink-0"
+              >
+                {t(lang, 'حفظ تخصيص المحل ✓', 'Save Custom Shop ✓', 'Enregistrer ✓')}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
         <div className="vip-surface-gold p-4">
-          <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'إجمالي المبيعات', 'Total POS Sales')}</div>
-          <div className="text-2xl font-black mt-1" style={{ color: 'var(--accent-bright)' }} dir="ltr">
-            {formatMoney(metrics.retailTotalSalesUsd, currency, lang)}
+          <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'إجمالي مبيعات المحل', 'Shop Revenue', 'Chiffre d’Affaires')}</div>
+          <div className="text-xl font-black mt-1" style={{ color: 'var(--accent-bright)' }} dir="ltr">
+            {formatMoney(commerceAnalytics?.totalRevenueUsd ?? metrics.retailTotalSalesUsd, currency, lang)}
           </div>
         </div>
         <div className="vip-surface-gold p-4">
-          <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'صافي الأرباح التقديري', 'Net POS Profit')}</div>
-          <div className="text-2xl font-black mt-1 theme-emerald-text" dir="ltr">
-            {formatMoney(metrics.retailTotalProfitUsd, currency, lang)}
+          <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'صافي أرباح التجارة', 'Net Margin / Profit', 'Bénéfice Net')}</div>
+          <div className="text-xl font-black mt-1 theme-emerald-text" dir="ltr">
+            {formatMoney(commerceAnalytics?.totalProfitUsd ?? metrics.retailTotalProfitUsd, currency, lang)}
           </div>
         </div>
         <div className="vip-surface-gold p-4">
-          <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'أصناف المخزون', 'Active SKUs')}</div>
-          <div className="text-2xl font-black mt-1">{retailProducts.length}</div>
+          <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'قيمة المخزون الحالية', 'Inventory Value', 'Valeur du Stock')}</div>
+          <div className="text-xl font-black mt-1" dir="ltr">
+            {formatMoney(commerceAnalytics?.inventoryRetailValueUsd ?? 0, currency, lang)}
+          </div>
         </div>
         <div className="vip-surface-gold p-4">
-          <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'تنبيهات نقص المخزون', 'Low Stock Alerts')}</div>
-          <div className="text-2xl font-black mt-1 theme-amber-text">{metrics.retailLowStockCount}</div>
+          <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'عروض أسعار ومشتريات', 'Quotes & Purchases', 'Devis & Achats')}</div>
+          <div className="text-xl font-black mt-1 font-mono">
+            {bizflowQuotes.length} / {bizflowPurchases.length}
+          </div>
+        </div>
+        <div className="vip-surface-gold p-4 col-span-2 lg:col-span-1">
+          <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'نقص المخزون / الآجل', 'Low Stock / Credit', 'Alertes / Crédit')}</div>
+          <div className="text-xl font-black mt-1 flex items-center justify-between">
+            <span className="theme-amber-text">{metrics.retailLowStockCount} ⚠️</span>
+            <span className="text-xs font-mono text-rose-400" dir="ltr">
+              {formatMoney(commerceAnalytics?.totalClientCreditUsd ?? 0, currency, lang)}
+            </span>
+          </div>
         </div>
       </div>
 
-      {/* POS Terminal + Tax ID Setup */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        <div className="xl:col-span-7 vip-surface-gold p-5 space-y-4">
-          <h3 className="text-base font-extrabold flex items-center gap-2">
-            <ShoppingCart className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-            <span>{t(lang, 'نقطة البيع السريعة — إصدار فاتورة فورية (حرارية 80mm / A4)', 'Fast POS Terminal — Instant Thermal 80mm & A4 Invoice')}</span>
-          </h3>
+      {/* 4 Commerce Sub-Tabs */}
+      <div
+        className="inline-flex flex-wrap gap-1.5 p-1.5 rounded-2xl border"
+        style={{ background: 'var(--bg-surface)', borderColor: 'var(--accent-border)' }}
+      >
+        {[
+          { id: 'pos' as const, icon: <ShoppingCart className="w-4 h-4" />, label: t(lang, 'نقطة البيع والسلة (POS)', 'POS & Multi-Item Cart', 'Caisse POS & Panier') },
+          { id: 'catalog' as const, icon: <PackagePlus className="w-4 h-4" />, label: t(lang, `الكتالوج والمخزون (${retailProducts.length})`, `Catalog & Stock (${retailProducts.length})`, `Catalogue & Stock (${retailProducts.length})`) },
+          { id: 'quotes_purchases' as const, icon: <FileText className="w-4 h-4" />, label: t(lang, `عروض الأسعار والمشتريات (${bizflowQuotes.length + bizflowPurchases.length})`, `Quotes & Purchases (${bizflowQuotes.length + bizflowPurchases.length})`, `Devis & Achats (${bizflowQuotes.length + bizflowPurchases.length})`) },
+          { id: 'analytics' as const, icon: <BarChart3 className="w-4 h-4" />, label: t(lang, 'تحليلات التجارة والأكثر مبيعاً', 'Commerce Analytics & Top Sellers', 'Analyses & Top Ventes') },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            onClick={() => setActiveSubTab(tab.id)}
+            className="px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all"
+            style={{
+              background: activeSubTab === tab.id ? 'var(--accent-gradient)' : 'transparent',
+              color: activeSubTab === tab.id ? 'var(--accent-btn-text)' : 'var(--text-secondary)',
+            }}
+          >
+            {tab.icon}
+            <span>{tab.label}</span>
+          </button>
+        ))}
+      </div>
 
-          <form onSubmit={handleCheckout} className="space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold mb-1">{t(lang, 'اختر الصنف من المخزون', 'Select Product')}</label>
-                <select
-                  value={selectedProductId}
-                  onChange={(e) => setSelectedProductId(e.target.value)}
-                  className="vip-input w-full px-3 py-2 text-xs font-bold"
-                >
-                  {retailProducts.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {lang === 'ar' ? p.nameAr : p.nameEn} — {formatMoney(p.sellPriceUsd, currency, lang)} ({t(lang, 'مخزون', 'stk')}: {p.stock})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-bold mb-1">{t(lang, 'اسم الزبون / المشتري', 'Customer Name')}</label>
-                <input
-                  required
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  className="vip-input w-full px-3 py-2 text-xs"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div>
-                <label className="block text-xs font-bold mb-1">{t(lang, 'الكمية', 'Qty')}</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={selectedProd?.stock || 99}
-                  value={qty}
-                  onChange={(e) => setQty(Math.max(1, Number(e.target.value)))}
-                  className="vip-input w-full px-3 py-2 text-xs font-mono font-bold"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold mb-1">{t(lang, 'الخصم %', 'Discount %')}</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={50}
-                  value={discountPct}
-                  onChange={(e) => setDiscountPct(Number(e.target.value))}
-                  className="vip-input w-full px-3 py-2 text-xs font-mono font-bold"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold mb-1">{t(lang, 'الرسم TVA %', 'VAT / TVA %')}</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={30}
-                  value={tvaPct}
-                  onChange={(e) => setTvaPct(Number(e.target.value))}
-                  className="vip-input w-full px-3 py-2 text-xs font-mono font-bold"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold mb-1">{t(lang, 'طريقة الدفع', 'Payment')}</label>
-                <select
-                  value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value as 'cash' | 'cib' | 'card')}
-                  className="vip-input w-full px-3 py-2 text-xs font-bold"
-                >
-                  <option value="cash">{t(lang, 'نقدي Cash', 'Cash')}</option>
-                  <option value="cib">{t(lang, 'بطاقة CIB / ذهبية', 'CIB / Edahabia')}</option>
-                  <option value="card">{t(lang, 'بطاقة بنكية', 'Bank Card')}</option>
-                </select>
-              </div>
-            </div>
-
-            <div
-              className="p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-              style={{ background: 'var(--accent-soft)', borderColor: 'var(--accent-border)' }}
-            >
-              <div className="text-xs space-y-0.5">
-                <div>
-                  {t(lang, 'المجموع الفرعي:', 'Subtotal:')}{' '}
-                  <span className="font-mono font-bold">{formatMoney(subtotalPreview, currency, lang)}</span>
-                  {discountPct > 0 && (
-                    <span className="ms-2 text-rose-400 font-mono">(-{discountPct}% = -{formatMoney(discountPreview, currency, lang)})</span>
+      {/* SUB-TAB 1: ADAPTIVE MULTI-ITEM POS TERMINAL */}
+      {activeSubTab === 'pos' && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+          {/* Left: Product Quick-Pick Grid */}
+          <div className="xl:col-span-7 vip-surface-gold p-5 space-y-4">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <h3 className="text-base font-extrabold flex items-center gap-2">
+                {renderVerticalIcon(activeVerticalId, 'w-4 h-4')}
+                <span>
+                  {t(
+                    lang,
+                    `أصناف ${formatVerticalName(activeVerticalId, lang, auth.tenant.shopVerticalCustomName)} — انقر للإضافة للسلة`,
+                    `${formatVerticalName(activeVerticalId, lang, auth.tenant.shopVerticalCustomName)} Items — Click to Add to Cart`,
+                    `Articles ${formatVerticalName(activeVerticalId, lang, auth.tenant.shopVerticalCustomName)} — Cliquez pour ajouter`
                   )}
-                </div>
-                <div>
-                  {t(lang, 'الرسم على القيمة المضافة (TVA):', 'VAT / TVA:')}{' '}
-                  <span className="font-mono font-bold">{formatMoney(tvaPreview, currency, lang)} ({tvaPct}%)</span>
-                </div>
-              </div>
-              <div className="flex items-center gap-3 justify-between sm:justify-end">
-                <div className="text-end">
-                  <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>{t(lang, 'الإجمالي النهائي', 'Grand Total')}</div>
-                  <div className="text-xl font-black font-mono" style={{ color: 'var(--accent-bright)' }} dir="ltr">
-                    {formatMoney(totalPreview, currency, lang)}
-                  </div>
-                </div>
-                <button type="submit" className="px-4 py-2.5 rounded-xl text-xs vip-btn-primary flex items-center gap-1.5 shrink-0">
-                  <Receipt className="w-4 h-4" />
-                  <span>{t(lang, 'إتمام البيع وطباعة الفاتورة', 'Checkout & Print Invoice')}</span>
-                </button>
+                </span>
+              </h3>
+              <div className="relative min-w-[210px]">
+                <Search className="w-3.5 h-3.5 absolute top-2.5 start-3 opacity-50" />
+                <input
+                  value={posSearch}
+                  onChange={(e) => setPosSearch(e.target.value)}
+                  placeholder={t(lang, 'بحث بالاسم / الباركود / المقاس...', 'Search name / barcode / size...', 'Chercher nom / code / taille...')}
+                  className="vip-input w-full ps-8 pe-3 py-1.5 text-xs"
+                />
               </div>
             </div>
-          </form>
-        </div>
 
-        {/* Store Legal Identity (NIF / RC) + Add SKU */}
-        <div className="xl:col-span-5 space-y-4">
-          <div className="vip-surface-gold p-4 space-y-3">
-            <h4 className="text-sm font-extrabold flex items-center gap-1.5">
-              <FileText className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-              <span>{t(lang, 'بيانات الفاتورة الرسمية للمحل (NIF / RC)', 'Store Invoice Identity (Tax ID / RC)')}</span>
-            </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <input
-                value={storeMeta.storeNameAr}
-                onChange={(e) => setStoreMeta({ ...storeMeta, storeNameAr: e.target.value })}
-                className="vip-input px-2.5 py-1.5 text-xs"
-                placeholder="اسم المحل"
-              />
-              <input
-                value={storeMeta.storeTaxId}
-                onChange={(e) => setStoreMeta({ ...storeMeta, storeTaxId: e.target.value })}
-                className="vip-input px-2.5 py-1.5 text-xs font-mono"
-                placeholder="NIF / الرقم الجبائي"
-                dir="ltr"
-              />
-              <input
-                value={storeMeta.storeRc}
-                onChange={(e) => setStoreMeta({ ...storeMeta, storeRc: e.target.value })}
-                className="vip-input px-2.5 py-1.5 text-xs font-mono"
-                placeholder="السجل التجاري RC"
-                dir="ltr"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[430px] overflow-y-auto pe-1">
+              {filteredProducts.map((prod) => {
+                const inCart = cart.find((l) => l.product.id === prod.id);
+                const lowStock = prod.stock <= prod.minStockAlert;
+                return (
+                  <button
+                    key={prod.id}
+                    type="button"
+                    disabled={prod.stock <= 0}
+                    onClick={() => addToCart(prod)}
+                    className="p-3.5 rounded-2xl border text-start transition-all hover:scale-[1.01] disabled:opacity-45 flex flex-col justify-between gap-2"
+                    style={{
+                      background: inCart ? 'var(--accent-soft)' : 'var(--bg-surface)',
+                      borderColor: inCart ? 'var(--accent-border-strong)' : 'var(--border-subtle)',
+                    }}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-extrabold text-xs truncate">{lang === 'ar' ? prod.nameAr : prod.nameEn}</div>
+                        <div className="text-[10px] font-mono mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                          {prod.sku} • {prod.unit || activePreset.defaultUnit}
+                        </div>
+                      </div>
+                      <span className="text-xs font-black font-mono shrink-0" style={{ color: 'var(--accent-bright)' }} dir="ltr">
+                        {formatMoney(prod.sellPriceUsd, currency, lang)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-1 flex-wrap text-[10px]">
+                      <div className="flex items-center gap-1 flex-wrap">
+                        {prod.menuSection && (
+                          <span className="px-1.5 py-0.5 rounded-md" style={{ background: 'var(--bg-surface-elevated)', color: 'var(--text-secondary)' }}>
+                            {prod.menuSection}{prod.prepMinutes ? ` (${prod.prepMinutes}د)` : ''}
+                          </span>
+                        )}
+                        {prod.variantSize && (
+                          <span className="px-1.5 py-0.5 rounded-md font-bold" style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }}>
+                            {prod.variantSize}
+                          </span>
+                        )}
+                        {prod.variantColor && (
+                          <span className="px-1.5 py-0.5 rounded-md" style={{ background: 'var(--bg-surface-elevated)', color: 'var(--text-secondary)' }}>
+                            {prod.variantColor}
+                          </span>
+                        )}
+                        {prod.wholesalePriceUsd && (
+                          <span className="px-1.5 py-0.5 rounded-md text-emerald-400 font-mono">
+                            {t(lang, 'جملة:', 'Wh:', 'Gros:')} {formatMoney(prod.wholesalePriceUsd, currency, lang)}
+                          </span>
+                        )}
+                      </div>
+                      <span className={`font-mono font-bold ${lowStock ? 'text-amber-400' : 'opacity-70'}`}>
+                        {t(lang, 'متوفر:', 'Stock:', 'Stock:')} {prod.stock}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
-            <button onClick={handleSaveStoreTax} className="px-3 py-1.5 rounded-lg text-xs font-bold vip-btn-secondary">
-              {t(lang, 'حفظ بيانات الفاتورة', 'Save Invoice Identity')}
-            </button>
           </div>
 
-          <div className="vip-surface-gold p-4 space-y-3">
-            <h4 className="text-sm font-extrabold flex items-center gap-1.5">
-              <PackagePlus className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-              <span>{t(lang, 'إضافة صنف جديد للمخزون', 'Add New SKU')}</span>
-            </h4>
-            <form onSubmit={handleAddProduct} className="grid grid-cols-2 gap-2">
-              <input
-                required
-                value={newProd.nameAr}
-                onChange={(e) => setNewProd({ ...newProd, nameAr: e.target.value })}
-                placeholder={t(lang, 'اسم الصنف', 'Item Name')}
-                className="vip-input col-span-2 px-3 py-1.5 text-xs"
-              />
-              <input
-                type="number"
-                value={newProd.sellPriceUsd}
-                onChange={(e) => setNewProd({ ...newProd, sellPriceUsd: Number(e.target.value) })}
-                placeholder={t(lang, 'سعر البيع $', 'Sell $')}
-                className="vip-input px-2.5 py-1.5 text-xs font-mono"
-              />
-              <input
-                type="number"
-                value={newProd.stock}
-                onChange={(e) => setNewProd({ ...newProd, stock: Number(e.target.value) })}
-                placeholder={t(lang, 'الكمية', 'Stock')}
-                className="vip-input px-2.5 py-1.5 text-xs font-mono"
-              />
-              <button type="submit" className="col-span-2 py-1.5 rounded-xl text-xs vip-btn-primary flex items-center justify-center gap-1">
-                <Plus className="w-3.5 h-3.5" />
-                <span>{t(lang, 'إضافة للمخزون', 'Add Product')}</span>
+          {/* Right: Adaptive POS Cart & Invoice Checkout */}
+          <div className="xl:col-span-5 vip-surface-gold p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold flex items-center gap-2">
+                <Receipt className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
+                <span>{t(lang, 'سلة نقطة البيع وإصدار الفاتورة', 'POS Cart & Checkout', 'Panier Caisse & Facture')}</span>
+              </h3>
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold" style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }}>
+                {cart.length} {t(lang, 'أصناف', 'items', 'articles')}
+              </span>
+            </div>
+
+            {/* Cart Items List */}
+            <div className="space-y-2 max-h-44 overflow-y-auto">
+              {cart.length === 0 ? (
+                <div className="p-4 rounded-xl border border-dashed text-center text-xs" style={{ borderColor: 'var(--border-strong)', color: 'var(--text-muted)' }}>
+                  {t(lang, 'السلة فارغة — اختر أصنافاً من القائمة لإضافتها للفاتورة', 'Cart is empty — click items to add to invoice', 'Panier vide — cliquez sur des articles')}
+                </div>
+              ) : (
+                cart.map((line) => (
+                  <div
+                    key={line.product.id}
+                    className="p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs"
+                    style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold truncate">{lang === 'ar' ? line.product.nameAr : line.product.nameEn}</div>
+                      <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                        {formatMoney(line.product.sellPriceUsd, currency, lang)} / {line.product.unit || 'قطعة'}
+                        {line.variantNote ? ` • ${line.variantNote}` : ''}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button type="button" onClick={() => updateCartQty(line.product.id, -1)} className="p-1 rounded-lg border" style={{ borderColor: 'var(--border-subtle)' }}>
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <span className="font-mono font-bold px-1.5">{line.qty}</span>
+                      <button type="button" onClick={() => updateCartQty(line.product.id, 1)} className="p-1 rounded-lg border" style={{ borderColor: 'var(--border-subtle)' }}>
+                        <Plus className="w-3 h-3" />
+                      </button>
+                    </div>
+                    <div className="font-mono font-black w-20 text-end" dir="ltr" style={{ color: 'var(--accent-bright)' }}>
+                      {formatMoney(line.product.sellPriceUsd * line.qty, currency, lang)}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <form onSubmit={handleCheckoutCart} className="space-y-3 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+              {/* Restaurant-specific fields: Table # & Order Mode & Kitchen Note */}
+              {activeVerticalId === 'restaurants' && (
+                <div className="p-3 rounded-xl border space-y-2" style={{ background: 'var(--accent-soft)', borderColor: 'var(--accent-border)' }}>
+                  <div className="text-[11px] font-extrabold flex items-center gap-1.5">
+                    <Utensils className="w-3.5 h-3.5" />
+                    <span>{t(lang, 'خيارات المطعم والمطبخ', 'Restaurant & Kitchen Options', 'Options Restaurant & Cuisine')}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      value={tableNumber}
+                      onChange={(e) => setTableNumber(e.target.value)}
+                      placeholder={t(lang, 'رقم الطاولة (مثال: 7)', 'Table # (e.g. 7)', 'N° Table (ex: 7)')}
+                      className="vip-input px-2.5 py-1.5 text-xs"
+                    />
+                    <select
+                      value={orderMode}
+                      onChange={(e) => setOrderMode(e.target.value as RestaurantOrderMode)}
+                      className="vip-input px-2.5 py-1.5 text-xs font-bold"
+                    >
+                      {(Object.keys(RESTAURANT_ORDER_MODE_LABELS) as RestaurantOrderMode[]).map((m) => (
+                        <option key={m} value={m}>
+                          {RESTAURANT_ORDER_MODE_LABELS[m][lang]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <input
+                    value={kitchenNote}
+                    onChange={(e) => setKitchenNote(e.target.value)}
+                    placeholder={t(lang, 'ملاحظة للمطبخ (بدون بصل، زيادة حار...)', 'Kitchen note (no onion, extra spicy...)', 'Note cuisine...')}
+                    className="vip-input w-full px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-bold mb-1">{t(lang, 'العميل / اسم الزبون', 'Customer / CRM Client', 'Client CRM')}</label>
+                  <select
+                    value={selectedClientId}
+                    onChange={(e) => {
+                      setSelectedClientId(e.target.value);
+                      const found = clients.find((c) => c.id === e.target.value);
+                      if (found) setCustomerName(found.name);
+                    }}
+                    className="vip-input w-full px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="">{t(lang, 'زبون نقدي مباشر', 'Walk-in Customer', 'Client Comptant')}</option>
+                    {clients.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} {c.creditBalanceUsd ? `(${t(lang, 'آجل:', 'Cr:', 'Crédit:')} $${c.creditBalanceUsd})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold mb-1">{t(lang, 'طريقة الدفع', 'Payment Method', 'Mode de Paiement')}</label>
+                  <select
+                    value={paymentMethod}
+                    onChange={(e) => setPaymentMethod(e.target.value as PosPaymentMethod)}
+                    className="vip-input w-full px-2.5 py-1.5 text-xs font-bold"
+                  >
+                    {(Object.keys(POS_PAYMENT_LABELS) as PosPaymentMethod[]).map((pm) => (
+                      <option key={pm} value={pm}>
+                        {POS_PAYMENT_LABELS[pm][lang]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[11px] font-bold mb-1">{t(lang, 'الخصم %', 'Disc %', 'Remise %')}</label>
+                  <input type="number" min={0} max={50} value={discountPct} onChange={(e) => setDiscountPct(Number(e.target.value))} className="vip-input w-full px-2.5 py-1.5 text-xs font-mono" />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold mb-1">{auth.tenant.taxLabel || 'TVA'} %</label>
+                  <input type="number" min={0} max={35} value={tvaPct} onChange={(e) => setTvaPct(Number(e.target.value))} className="vip-input w-full px-2.5 py-1.5 text-xs font-mono" />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold mb-1">{t(lang, 'الفرع', 'Branch', 'Agence')}</label>
+                  <select value={selectedBranchId} onChange={(e) => setSelectedBranchId(e.target.value)} className="vip-input w-full px-2 py-1.5 text-xs">
+                    {branches.map((b) => (
+                      <option key={b.id} value={b.id}>{b.nameAr}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Totals Box */}
+              <div className="p-3 rounded-xl border space-y-1 text-xs" style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--accent-border)' }}>
+                <div className="flex justify-between">
+                  <span>{t(lang, 'المجموع قبل الضريبة:', 'Subtotal:', 'Sous-total :')}</span>
+                  <span className="font-mono" dir="ltr">{formatMoney(subtotalPreview, currency, lang)}</span>
+                </div>
+                {discountPct > 0 && (
+                  <div className="flex justify-between text-amber-400">
+                    <span>{t(lang, `الخصم (${discountPct}%):`, `Discount (${discountPct}%):`)}</span>
+                    <span className="font-mono" dir="ltr">-{formatMoney(discountPreview, currency, lang)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span>{auth.tenant.taxLabel || 'TVA'} ({tvaPct}%):</span>
+                  <span className="font-mono" dir="ltr">{formatMoney(tvaPreview, currency, lang)}</span>
+                </div>
+                <div className="flex justify-between text-sm font-black pt-1 border-t" style={{ borderColor: 'var(--border-subtle)', color: 'var(--accent-bright)' }}>
+                  <span>{t(lang, 'الإجمالي للدفع:', 'Total Due:', 'Total à Payer :')}</span>
+                  <span className="font-mono" dir="ltr">{formatMoney(totalPreview, currency, lang)}</span>
+                </div>
+              </div>
+
+              <button type="submit" disabled={cart.length === 0} className="w-full py-2.5 rounded-xl text-xs sm:text-sm font-extrabold vip-btn-primary flex items-center justify-center gap-2 disabled:opacity-50">
+                <Printer className="w-4 h-4" />
+                <span>{t(lang, 'إتمام البيع وطباعة فاتورة (80mm / A4)', 'Complete Sale & Print (80mm / A4)', 'Valider & Imprimer (80mm / A4)')}</span>
               </button>
             </form>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Inventory + Recent Invoices */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        <div className="xl:col-span-6 vip-surface-gold p-5">
-          <h3 className="text-base font-extrabold mb-3">{t(lang, 'المخزون والأسعار', 'Inventory Catalog')}</h3>
-          <div className="space-y-2.5">
-            {retailProducts.map((p) => (
-              <div
-                key={p.id}
-                className="p-3 rounded-xl border flex items-center justify-between gap-2"
-                style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}
-              >
+      {/* SUB-TAB 2: SMART CATALOG & VERTICAL-SPECIFIC INVENTORY */}
+      {activeSubTab === 'catalog' && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+          {/* Add New Vertical-Adaptive Product */}
+          <div className="xl:col-span-5 vip-surface-gold p-5 space-y-4">
+            <h3 className="text-base font-extrabold flex items-center gap-2">
+              <PackagePlus className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
+              <span>
+                {t(
+                  lang,
+                  `إضافة صنف جديد (${formatVerticalName(activeVerticalId, lang, auth.tenant.shopVerticalCustomName)})`,
+                  `Add New Item (${formatVerticalName(activeVerticalId, lang, auth.tenant.shopVerticalCustomName)})`,
+                  `Nouvel Article (${formatVerticalName(activeVerticalId, lang, auth.tenant.shopVerticalCustomName)})`
+                )}
+              </span>
+            </h3>
+
+            <form onSubmit={handleAddProduct} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <div className="font-bold text-sm">{lang === 'ar' ? p.nameAr : p.nameEn}</div>
-                  <div className="text-[11px] font-mono" style={{ color: 'var(--text-muted)' }}>
-                    SKU: {p.sku} • {formatMoney(p.sellPriceUsd, currency, lang)}
-                  </div>
+                  <label className="block text-[11px] font-bold mb-1">{t(lang, 'اسم الصنف (عربي)', 'Item Name (AR)', 'Nom (AR)')}</label>
+                  <input required value={newProd.nameAr} onChange={(e) => setNewProd({ ...newProd, nameAr: e.target.value })} className="vip-input w-full px-3 py-2 text-xs" />
                 </div>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`text-xs font-mono font-bold px-2 py-0.5 rounded-full ${p.stock <= p.minStockAlert ? 'theme-amber-badge' : 'theme-pro-badge'}`}
-                  >
-                    {p.stock <= p.minStockAlert && <AlertTriangle className="w-3 h-3 inline me-1" />}
-                    {p.stock}
-                  </span>
-                  <button
-                    onClick={() => handleRestock(p.id, p.stock)}
-                    className="px-2 py-1 rounded-lg text-[11px] font-bold vip-btn-secondary"
-                  >
-                    +10
-                  </button>
-                  <button onClick={() => handleDeleteProduct(p.id)} className="p-1 text-rose-400 opacity-70 hover:opacity-100">
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                <div>
+                  <label className="block text-[11px] font-bold mb-1">{t(lang, 'الاسم (FR / EN)', 'Name (EN / FR)', 'Nom (FR / EN)')}</label>
+                  <input value={newProd.nameEn} onChange={(e) => setNewProd({ ...newProd, nameEn: e.target.value })} className="vip-input w-full px-3 py-2 text-xs" dir="ltr" />
                 </div>
               </div>
-            ))}
-          </div>
-        </div>
 
-        <div className="xl:col-span-6 vip-surface-gold p-5">
-          <h3 className="text-base font-extrabold mb-3">
-            {t(lang, 'سجل فواتير المبيعات (طباعة حرارية 80mm و A4)', 'Sales Invoices (Print Thermal 80mm & A4)')}
-          </h3>
-          <div className="space-y-2.5">
-            {retailSales.map((s) => (
-              <div
-                key={s.id}
-                className="p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-                style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}
-              >
+              <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-extrabold" style={{ color: 'var(--accent-bright)' }}>
-                      {s.invoiceNo}
-                    </span>
-                    <span className="text-xs font-bold">
-                      {lang === 'ar' ? s.itemNameAr : s.itemNameEn} × {s.qty}
-                    </span>
-                  </div>
-                  <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                    {s.customerName} • {s.createdAt} • {s.paymentMethod.toUpperCase()}
-                  </div>
+                  <label className="block text-[11px] font-bold mb-1">{t(lang, 'سعر البيع ($)', 'Sell Price ($)', 'Prix Vente ($)')}</label>
+                  <input type="number" step="0.5" min={0.5} value={newProd.sellPriceUsd} onChange={(e) => setNewProd({ ...newProd, sellPriceUsd: Number(e.target.value) })} className="vip-input w-full px-2.5 py-1.5 text-xs font-mono" />
                 </div>
-                <div className="flex items-center gap-2 flex-wrap justify-end">
-                  <span className="font-mono font-black text-xs theme-emerald-text me-1" dir="ltr">
-                    {formatMoney(s.totalUsd, currency, lang)}
-                  </span>
-                  <button
-                    onClick={() => setInvoiceModal({ sale: s, format: 'thermal' })}
-                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold vip-btn-primary flex items-center gap-1"
-                  >
-                    <Printer className="w-3 h-3" />
-                    <span>{t(lang, 'حرارية 80mm', '80mm POS')}</span>
-                  </button>
-                  <button
-                    onClick={() => setInvoiceModal({ sale: s, format: 'a4' })}
-                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold vip-btn-secondary flex items-center gap-1"
-                  >
-                    <FileText className="w-3 h-3" />
-                    <span>A4</span>
-                  </button>
+                <div>
+                  <label className="block text-[11px] font-bold mb-1">{t(lang, 'سعر التكلفة ($)', 'Cost ($)', 'Coût ($)')}</label>
+                  <input type="number" step="0.5" min={0} value={newProd.costPriceUsd} onChange={(e) => setNewProd({ ...newProd, costPriceUsd: Number(e.target.value) })} className="vip-input w-full px-2.5 py-1.5 text-xs font-mono" />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold mb-1">{t(lang, 'الوحدة', 'Unit', 'Unité')}</label>
+                  <select value={newProd.unit} onChange={(e) => setNewProd({ ...newProd, unit: e.target.value })} className="vip-input w-full px-2 py-1.5 text-xs">
+                    {activePreset.units.map((u) => (
+                      <option key={u.en} value={u.ar}>{u.ar}</option>
+                    ))}
+                  </select>
                 </div>
               </div>
-            ))}
+
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[11px] font-bold mb-1">{t(lang, 'الكمية بالمخزون', 'Stock Qty', 'Stock')}</label>
+                  <input type="number" step="0.5" min={0} value={newProd.stock} onChange={(e) => setNewProd({ ...newProd, stock: Number(e.target.value) })} className="vip-input w-full px-2.5 py-1.5 text-xs font-mono" />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold mb-1">{t(lang, 'حد التنبيه', 'Min Alert', 'Seuil Alerte')}</label>
+                  <input type="number" min={1} value={newProd.minStockAlert} onChange={(e) => setNewProd({ ...newProd, minStockAlert: Number(e.target.value) })} className="vip-input w-full px-2.5 py-1.5 text-xs font-mono" />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold mb-1">SKU</label>
+                  <input value={newProd.sku} onChange={(e) => setNewProd({ ...newProd, sku: e.target.value })} placeholder="تلقائي" className="vip-input w-full px-2.5 py-1.5 text-xs font-mono" dir="ltr" />
+                </div>
+              </div>
+
+              {/* Dynamic Vertical-Specific Fields! */}
+              <div className="p-3 rounded-xl border space-y-2.5" style={{ background: 'var(--accent-soft)', borderColor: 'var(--accent-border)' }}>
+                <div className="text-[11px] font-extrabold" style={{ color: 'var(--accent-bright)' }}>
+                  {t(lang, `حقول خاصة بـ ${activePreset.labelAr}`, `Specific fields for ${activePreset.labelEn}`)}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-bold mb-1">
+                      {activeVerticalId === 'custom_shop' && customFieldLabel ? customFieldLabel : (lang === 'ar' ? activePreset.field1.ar : activePreset.field1.en)}
+                    </label>
+                    <input
+                      value={newProd.field1Val}
+                      onChange={(e) => setNewProd({ ...newProd, field1Val: e.target.value })}
+                      placeholder={lang === 'ar' ? activePreset.field1.placeholderAr : activePreset.field1.placeholderEn}
+                      className="vip-input w-full px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold mb-1">
+                      {lang === 'ar' ? activePreset.field2.ar : activePreset.field2.en}
+                    </label>
+                    <input
+                      value={newProd.field2Val}
+                      onChange={(e) => setNewProd({ ...newProd, field2Val: e.target.value })}
+                      placeholder={lang === 'ar' ? activePreset.field2.placeholderAr : activePreset.field2.placeholderEn}
+                      className="vip-input w-full px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <button type="submit" className="w-full py-2 rounded-xl text-xs font-extrabold vip-btn-primary">
+                {t(lang, 'إضافة الصنف إلى المخزون التجاري ✓', 'Add Item to Commerce Inventory ✓', 'Ajouter au stock ✓')}
+              </button>
+            </form>
+          </div>
+
+          {/* Inventory Table */}
+          <div className="xl:col-span-7 vip-surface-gold p-5 space-y-4">
+            <h3 className="text-base font-extrabold">{t(lang, 'جدول المخزون والأسعار', 'Inventory & Pricing Table', 'Stock & Tarifs')}</h3>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b text-start" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
+                    <th className="py-2 text-start">{t(lang, 'الصنف والتفاصيل', 'Item & Details')}</th>
+                    <th className="py-2 text-center">{t(lang, 'البيع / التكلفة', 'Sell / Cost')}</th>
+                    <th className="py-2 text-center">{t(lang, 'المخزون', 'Stock')}</th>
+                    <th className="py-2 text-center">{t(lang, 'إجراءات', 'Actions')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+                  {retailProducts.map((p) => {
+                    const low = p.stock <= p.minStockAlert;
+                    return (
+                      <tr key={p.id}>
+                        <td className="py-2.5">
+                          <div className="font-bold">{lang === 'ar' ? p.nameAr : p.nameEn}</div>
+                          <div className="text-[10px] flex items-center gap-1.5 flex-wrap mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                            <span className="font-mono">{p.sku}</span>
+                            <span>• {p.unit || 'قطعة'}</span>
+                            {p.menuSection && <span>• {p.menuSection}</span>}
+                            {p.variantSize && <span className="font-bold text-amber-400">• {p.variantSize}</span>}
+                            {p.variantColor && <span>• {p.variantColor}</span>}
+                            {p.barcode && <span className="font-mono">• {p.barcode}</span>}
+                            {p.batchExpiry && <span>• {p.batchExpiry}</span>}
+                          </div>
+                        </td>
+                        <td className="py-2.5 text-center font-mono">
+                          <div className="font-bold" dir="ltr" style={{ color: 'var(--accent-bright)' }}>{formatMoney(p.sellPriceUsd, currency, lang)}</div>
+                          <div className="text-[10px] opacity-60" dir="ltr">{formatMoney(p.costPriceUsd, currency, lang)}</div>
+                        </td>
+                        <td className="py-2.5 text-center">
+                          <span className={`px-2 py-0.5 rounded-full font-mono font-bold text-[11px] ${low ? 'bg-amber-500/20 text-amber-400' : 'bg-emerald-500/15 text-emerald-400'}`}>
+                            {p.stock}
+                          </span>
+                        </td>
+                        <td className="py-2.5 text-center">
+                          <div className="flex items-center justify-center gap-1">
+                            <button onClick={() => handleRestock(p.id, p.stock)} className="px-2 py-1 rounded-lg text-[10px] font-bold vip-btn-secondary">
+                              +10
+                            </button>
+                            <button onClick={() => handleDeleteProduct(p.id)} className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/10">
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Printable 80mm Thermal Receipt & Official A4 Commercial Invoice Modal */}
+      {/* SUB-TAB 3: BIZFLOW QUOTES (DEVIS) & SUPPLIER PURCHASES (RESTOCK) */}
+      {activeSubTab === 'quotes_purchases' && (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+          {/* Quotes / Devis Section */}
+          <div className="vip-surface-gold p-5 space-y-4">
+            <h3 className="text-base font-extrabold flex items-center gap-2">
+              <ArrowRightLeft className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
+              <span>{t(lang, 'عروض الأسبار والتحويل الفوري إلى فاتورة (Devis → Facture)', 'Quotes & 1-Click Convert to Invoice', 'Devis & Conversion en Facture')}</span>
+            </h3>
+
+            <form onSubmit={handleCreateQuote} className="p-3.5 rounded-xl border space-y-2.5" style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  required
+                  value={quoteForm.clientName}
+                  onChange={(e) => setQuoteForm({ ...quoteForm, clientName: e.target.value })}
+                  placeholder={t(lang, 'اسم العميل / المؤسسة', 'Client / Company Name', 'Nom du client')}
+                  className="vip-input px-3 py-1.5 text-xs"
+                />
+                <select
+                  value={quoteForm.productId}
+                  onChange={(e) => {
+                    const p = retailProducts.find((x) => x.id === e.target.value);
+                    setQuoteForm({ ...quoteForm, productId: e.target.value, unitPriceUsd: p?.sellPriceUsd || 25 });
+                  }}
+                  className="vip-input px-2.5 py-1.5 text-xs"
+                >
+                  {retailProducts.map((p) => (
+                    <option key={p.id} value={p.id}>{p.nameAr}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <input type="number" min={0.5} step="0.5" value={quoteForm.qty} onChange={(e) => setQuoteForm({ ...quoteForm, qty: Number(e.target.value) })} placeholder="الكمية" className="vip-input px-2.5 py-1.5 text-xs font-mono" />
+                <input type="number" min={0.5} step="0.5" value={quoteForm.unitPriceUsd} onChange={(e) => setQuoteForm({ ...quoteForm, unitPriceUsd: Number(e.target.value) })} placeholder="سعر الوحدة" className="vip-input px-2.5 py-1.5 text-xs font-mono" />
+                <button type="submit" className="py-1.5 px-3 rounded-xl text-xs font-bold vip-btn-primary">
+                  {t(lang, 'إنشاء عرض سعر +', 'Create Quote +', 'Créer Devis +')}
+                </button>
+              </div>
+            </form>
+
+            <div className="space-y-2.5 max-h-72 overflow-y-auto">
+              {bizflowQuotes.map((q) => (
+                <div key={q.id} className="p-3.5 rounded-xl border space-y-2 text-xs" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <span className="font-mono font-bold" style={{ color: 'var(--accent-bright)' }}>{q.quoteNo}</span>
+                      <span className="mx-2 font-extrabold">{q.clientName}</span>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${q.status === 'converted' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-300'}`}>
+                      {q.status}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span style={{ color: 'var(--text-secondary)' }}>
+                      {q.items.map((it) => `${it.nameAr} ×${it.qty}`).join(' • ')}
+                    </span>
+                    <span className="font-mono font-black" dir="ltr">{formatMoney(q.totalUsd, currency, lang)}</span>
+                  </div>
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                      {q.convertedInvoiceNo ? `${t(lang, 'رقم الفاتورة:', 'Invoice:', 'Facture:')} ${q.convertedInvoiceNo}` : `${t(lang, 'صالح حتى:', 'Valid until:', 'Valable:')} ${q.validUntil}`}
+                    </span>
+                    {q.status !== 'converted' && (
+                      <button
+                        onClick={() => handleConvertQuote(q.id)}
+                        className="px-3 py-1 rounded-lg text-[11px] font-bold vip-btn-primary flex items-center gap-1"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>{t(lang, 'تحويل لفاتورة فورية', 'Convert to Invoice', 'Convertir en Facture')}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Supplier Purchases / Restocking */}
+          <div className="vip-surface-gold p-5 space-y-4">
+            <h3 className="text-base font-extrabold flex items-center gap-2">
+              <Truck className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
+              <span>{t(lang, 'فواتير المشتريات والتزويد التلقائي للمخزون', 'Supplier Purchases & Auto-Restock', 'Achats Fournisseurs & Réapprovisionnement')}</span>
+            </h3>
+
+            <form onSubmit={handleCreatePurchase} className="p-3.5 rounded-xl border space-y-2.5" style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  required
+                  value={purchaseForm.supplierName}
+                  onChange={(e) => setPurchaseForm({ ...purchaseForm, supplierName: e.target.value })}
+                  placeholder={t(lang, 'اسم المورد / الشركة الموردة', 'Supplier Name', 'Nom du fournisseur')}
+                  className="vip-input px-3 py-1.5 text-xs"
+                />
+                <select
+                  value={purchaseForm.productId}
+                  onChange={(e) => {
+                    const p = retailProducts.find((x) => x.id === e.target.value);
+                    setPurchaseForm({ ...purchaseForm, productId: e.target.value, unitCostUsd: p?.costPriceUsd || 12 });
+                  }}
+                  className="vip-input px-2.5 py-1.5 text-xs"
+                >
+                  {retailProducts.map((p) => (
+                    <option key={p.id} value={p.id}>{p.nameAr} ({t(lang, 'مخزون:', 'Stock:')} {p.stock})</option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <input type="number" min={1} value={purchaseForm.qty} onChange={(e) => setPurchaseForm({ ...purchaseForm, qty: Number(e.target.value) })} placeholder="الكمية الواردة" className="vip-input px-2.5 py-1.5 text-xs font-mono" />
+                <input type="number" min={0.1} step="0.5" value={purchaseForm.unitCostUsd} onChange={(e) => setPurchaseForm({ ...purchaseForm, unitCostUsd: Number(e.target.value) })} placeholder="سعر الشراء" className="vip-input px-2.5 py-1.5 text-xs font-mono" />
+                <button type="submit" className="py-1.5 px-3 rounded-xl text-xs font-bold vip-btn-primary">
+                  {t(lang, 'إدخال للمخزون +', 'Receive Stock +', 'Réceptionner +')}
+                </button>
+              </div>
+            </form>
+
+            <div className="space-y-2.5 max-h-72 overflow-y-auto">
+              {bizflowPurchases.map((pur) => (
+                <div key={pur.id} className="p-3.5 rounded-xl border flex items-center justify-between gap-2 text-xs" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+                  <div>
+                    <div className="font-bold">
+                      <span className="font-mono me-2" style={{ color: 'var(--accent-bright)' }}>{pur.purchaseNo}</span>
+                      <span>{pur.supplierName}</span>
+                    </div>
+                    <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                      {pur.productNameAr} × {pur.qty} • {pur.createdAt}
+                    </div>
+                  </div>
+                  <div className="font-mono font-black text-end" dir="ltr">
+                    <div className="text-emerald-400">+{formatMoney(pur.totalCostUsd, currency, lang)}</div>
+                    <div className="text-[10px] opacity-60">{t(lang, 'تمت التزويد ✓', 'Restocked ✓')}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUB-TAB 4: COMMERCE ANALYTICS, RECENT INVOICES & STORE LEGAL ID */}
+      {activeSubTab === 'analytics' && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+          <div className="xl:col-span-7 space-y-5">
+            {/* Top Selling Products & Payment Breakdown */}
+            <div className="vip-surface-gold p-5 space-y-4">
+              <h3 className="text-base font-extrabold flex items-center gap-2">
+                <TrendingUp className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
+                <span>{t(lang, 'الأصناف الأكثر مبيعاً وتوزيع طرق الدفع', 'Top Selling Products & Payment Mix', 'Top Ventes & Modes de Paiement')}</span>
+              </h3>
+
+              <div className="space-y-2.5">
+                {(commerceAnalytics?.topProducts || []).map((tp, idx) => {
+                  const maxRev = commerceAnalytics.topProducts[0]?.revenueUsd || 1;
+                  const pct = Math.max(8, Math.round((tp.revenueUsd / maxRev) * 100));
+                  return (
+                    <div key={idx} className="space-y-1 text-xs">
+                      <div className="flex justify-between font-bold">
+                        <span>{lang === 'ar' ? tp.nameAr : tp.nameEn} (×{tp.qtySold})</span>
+                        <span className="font-mono" dir="ltr" style={{ color: 'var(--accent-bright)' }}>{formatMoney(tp.revenueUsd, currency, lang)}</span>
+                      </div>
+                      <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--bg-surface-elevated)' }}>
+                        <div className="h-full rounded-full" style={{ width: `${pct}%`, background: 'var(--accent-gradient)' }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="pt-3 border-t grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs" style={{ borderColor: 'var(--border-subtle)' }}>
+                {Object.entries(commerceAnalytics?.paymentBreakdown || {}).map(([pm, val]) => (
+                  <div key={pm} className="p-3 rounded-xl border" style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}>
+                    <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                      {POS_PAYMENT_LABELS[pm as PosPaymentMethod]?.[lang] || pm}
+                    </div>
+                    <div className="font-black font-mono mt-0.5" dir="ltr">{formatMoney(val.totalUsd, currency, lang)}</div>
+                    <div className="text-[10px] opacity-70">{val.count} {t(lang, 'عمليات', 'txns')}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Recent Invoices Table */}
+            <div className="vip-surface-gold p-5 space-y-3">
+              <h3 className="text-base font-extrabold">{t(lang, 'سجل الفواتير الأخيرة (قابلة للطباعة 80mm / A4)', 'Recent Invoices (Printable 80mm / A4)', 'Dernières Factures')}</h3>
+              <div className="space-y-2 max-h-72 overflow-y-auto">
+                {retailSales.map((sale) => (
+                  <div key={sale.id} className="p-3 rounded-xl border flex items-center justify-between gap-2 text-xs" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+                    <div className="min-w-0">
+                      <div className="font-bold flex items-center gap-1.5 flex-wrap">
+                        <span className="font-mono" style={{ color: 'var(--accent-bright)' }}>{sale.invoiceNo}</span>
+                        <span>{sale.customerName}</span>
+                        {sale.tableNumber && <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px]">🍽️ {t(lang, 'طاولة', 'Table', 'Table')} {sale.tableNumber}</span>}
+                        <span className="px-1.5 py-0.5 rounded text-[10px]" style={{ background: 'var(--bg-surface-elevated)' }}>
+                          {POS_PAYMENT_LABELS[sale.paymentMethod]?.[lang] || sale.paymentMethod}
+                        </span>
+                      </div>
+                      <div className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                        {lang === 'ar' ? sale.itemNameAr : sale.itemNameEn} • {sale.createdAt}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-mono font-black" dir="ltr">{formatMoney(sale.totalUsd, currency, lang)}</span>
+                      <button onClick={() => setInvoiceModal({ sale, format: 'thermal' })} className="px-2 py-1 rounded-lg text-[10px] font-bold vip-btn-secondary">
+                        80mm
+                      </button>
+                      <button onClick={() => setInvoiceModal({ sale, format: 'a4' })} className="px-2 py-1 rounded-lg text-[10px] font-bold vip-btn-secondary">
+                        A4
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Store Legal Tax Header Settings */}
+          <div className="xl:col-span-5 vip-surface-gold p-5 space-y-4">
+            <h3 className="text-base font-extrabold flex items-center gap-2">
+              <FileText className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
+              <span>{t(lang, 'ترويسة الفاتورة الرسمية (NIF / RC)', 'Official Invoice Header (NIF / RC)', 'En-tête Facture (NIF / RC)')}</span>
+            </h3>
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold mb-1">{t(lang, 'اسم المحل / المطعم على الفاتورة', 'Store / Restaurant Name on Invoice', 'Nom sur la facture')}</label>
+                <input value={storeMeta.storeNameAr} onChange={(e) => setStoreMeta({ ...storeMeta, storeNameAr: e.target.value })} className="vip-input w-full px-3 py-2" />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">{t(lang, 'الرقم الجبائي NIF', 'Tax ID (NIF)', 'NIF')}</label>
+                <input value={storeMeta.storeTaxId} onChange={(e) => setStoreMeta({ ...storeMeta, storeTaxId: e.target.value })} className="vip-input w-full px-3 py-2 font-mono" dir="ltr" />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">{t(lang, 'السجل التجاري RC', 'Commercial Register (RC)', 'RC')}</label>
+                <input value={storeMeta.storeRc} onChange={(e) => setStoreMeta({ ...storeMeta, storeRc: e.target.value })} className="vip-input w-full px-3 py-2 font-mono" dir="ltr" />
+              </div>
+              <button onClick={handleSaveStoreTax} className="w-full py-2 rounded-xl font-extrabold vip-btn-primary">
+                {t(lang, 'حفظ ترويسة الفواتير ✓', 'Save Invoice Header ✓', 'Enregistrer l’en-tête ✓')}
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-xl border text-xs space-y-1.5" style={{ background: 'var(--accent-soft)', borderColor: 'var(--accent-border)' }}>
+              <div className="font-extrabold flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+                <span>{t(lang, 'ميزة الفاتورة متعددة الأصناف والمحلات', 'Universal Commerce Advantage', 'Avantage Commerce Universel')}</span>
+              </div>
+              <p style={{ color: 'var(--text-secondary)' }}>
+                {t(
+                  lang,
+                  'تدعم الفواتير الآن تعدد الأصناف في نفس العملية، ورقم الطاولة ونوع الطلب للمطاعم، والمقاس واللون للملابس، والوزن كغ للحلويات والخردوات، والدفع بـ CIB والذهبية والآجل.',
+                  'Invoices now support multi-item carts, restaurant table & order mode, clothing size/color, pastry/grocery weights, and Cash/CIB/Edahabia/Credit.',
+                  'Factures multi-articles avec table restaurant, taille/couleur, poids kg et paiement Espèces/CIB/Edahabia/Crédit.'
+                )}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PRINTABLE 80MM THERMAL & A4 TAX INVOICE MODAL */}
       {invoiceModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overflow-y-auto">
-          <div className="w-full max-w-3xl rounded-2xl border p-6 my-auto" style={{ background: 'var(--bg-surface)', borderColor: 'var(--accent-border-strong)' }}>
-            <div className="no-print flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md overflow-y-auto">
+          <div className="w-full max-w-2xl rounded-2xl border p-6 space-y-4 my-auto" style={{ background: 'var(--bg-surface)', borderColor: 'var(--accent-border-strong)' }}>
+            <div className="flex items-center justify-between no-print">
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => setInvoiceModal({ ...invoiceModal, format: 'thermal' })}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold"
-                  style={{
-                    background: invoiceModal.format === 'thermal' ? 'var(--accent-gradient)' : 'var(--bg-surface-elevated)',
-                    color: invoiceModal.format === 'thermal' ? 'var(--accent-btn-text)' : 'var(--text-primary)',
-                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold ${invoiceModal.format === 'thermal' ? 'vip-btn-primary' : 'vip-btn-secondary'}`}
                 >
-                  🧾 {t(lang, 'فاتورة حرارية (80mm POS)', '80mm Thermal Receipt')}
+                  {t(lang, 'حراري 80mm (POS / مطعم)', '80mm Thermal Receipt', 'Ticket 80mm')}
                 </button>
                 <button
                   onClick={() => setInvoiceModal({ ...invoiceModal, format: 'a4' })}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold"
-                  style={{
-                    background: invoiceModal.format === 'a4' ? 'var(--accent-gradient)' : 'var(--bg-surface-elevated)',
-                    color: invoiceModal.format === 'a4' ? 'var(--accent-btn-text)' : 'var(--text-primary)',
-                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold ${invoiceModal.format === 'a4' ? 'vip-btn-primary' : 'vip-btn-secondary'}`}
                 >
-                  📄 {t(lang, 'فاتورة تجارية رسمية (A4 مع TVA)', 'Official A4 Tax Invoice')}
+                  {t(lang, 'فاتورة تجارية رسمية A4', 'Official A4 Tax Invoice', 'Facture Officielle A4')}
                 </button>
               </div>
               <div className="flex items-center gap-2">
-                <button onClick={() => window.print()} className="px-4 py-1.5 rounded-xl text-xs vip-btn-primary flex items-center gap-1.5">
-                  <Printer className="w-4 h-4" />
-                  <span>{t(lang, 'طباعة الفاتورة الآن', 'Print Invoice Now')}</span>
+                <button onClick={() => window.print()} className="px-3.5 py-1.5 rounded-xl text-xs font-bold vip-btn-primary flex items-center gap-1">
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{t(lang, 'طباعة / PDF', 'Print / PDF', 'Imprimer')}</span>
                 </button>
                 <button onClick={() => setInvoiceModal(null)} className="p-1.5 rounded-lg opacity-75 hover:opacity-100">
                   <X className="w-5 h-5" />
@@ -489,169 +1400,112 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
               </div>
             </div>
 
-            {invoiceModal.format === 'thermal' ? (
-              /* 80mm THERMAL POS RECEIPT */
-              <div
-                id="printable-document"
-                className="bg-white text-black rounded-lg p-5 mx-auto font-mono text-xs border border-slate-300 shadow-xl"
-                style={{ maxWidth: '340px' }}
-                dir={lang === 'ar' ? 'rtl' : 'ltr'}
-              >
-                <div className="text-center border-b border-dashed border-black pb-3 space-y-1">
-                  <div className="text-base font-black">{invoiceModal.sale.storeNameAr || settings.storeNameAr || settings.brandNameAr}</div>
-                  <div className="text-[11px]">NIF: {invoiceModal.sale.storeTaxId || settings.storeTaxId || '001916100000042'}</div>
-                  <div className="text-[11px]">RC: {invoiceModal.sale.storeRc || settings.storeRc || '16/00-1234567B26'}</div>
-                  <div className="font-bold pt-1">*** {t(lang, 'فاتورة بيع حرارية', 'POS SALES RECEIPT')} ***</div>
-                </div>
-
-                <div className="py-2.5 border-b border-dashed border-black space-y-1 text-[11px]">
-                  <div className="flex justify-between">
-                    <span>{t(lang, 'رقم الفاتورة:', 'Invoice:')}</span>
-                    <span className="font-bold">{invoiceModal.sale.invoiceNo}</span>
+            <div className="printable-doc-area bg-white text-slate-900 rounded-xl p-6">
+              {invoiceModal.format === 'thermal' ? (
+                <div className="max-w-[300px] mx-auto font-mono text-xs space-y-2 border border-dashed border-slate-400 p-4">
+                  <div className="text-center border-b pb-2 border-slate-300">
+                    <div className="font-black text-sm">{invoiceModal.sale.storeNameAr || storeMeta.storeNameAr}</div>
+                    <div className="text-[10px] mt-0.5">
+                      {formatVerticalName(invoiceModal.sale.verticalType, lang, auth.tenant.shopVerticalCustomName)}
+                    </div>
+                    <div className="text-[10px]">NIF: {invoiceModal.sale.storeTaxId || storeMeta.storeTaxId}</div>
+                    <div className="text-[10px]">RC: {invoiceModal.sale.storeRc || storeMeta.storeRc}</div>
+                    {invoiceModal.sale.tableNumber && (
+                      <div className="mt-1 font-black text-xs border border-slate-800 py-0.5">
+                        🍽️ {t(lang, 'طاولة:', 'TABLE:', 'TABLE :')} {invoiceModal.sale.tableNumber}{' '}
+                        {invoiceModal.sale.orderMode ? `(${RESTAURANT_ORDER_MODE_LABELS[invoiceModal.sale.orderMode]?.[lang] || invoiceModal.sale.orderMode})` : ''}
+                      </div>
+                    )}
                   </div>
-                  <div className="flex justify-between">
-                    <span>{t(lang, 'التاريخ:', 'Date:')}</span>
+                  <div className="flex justify-between text-[10px]">
+                    <span>{invoiceModal.sale.invoiceNo}</span>
                     <span>{invoiceModal.sale.createdAt}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span>{t(lang, 'الزبون:', 'Customer:')}</span>
-                    <span>{invoiceModal.sale.customerName}</span>
+                  <div className="text-[10px]">{t(lang, 'الزبون:', 'Client:', 'Client:')} {invoiceModal.sale.customerName}</div>
+                  <div className="border-y py-1.5 border-slate-300 space-y-1">
+                    {(invoiceModal.sale.items?.length
+                      ? invoiceModal.sale.items
+                      : [{ nameAr: invoiceModal.sale.itemNameAr, qty: invoiceModal.sale.qty, unitPriceUsd: invoiceModal.sale.unitPriceUsd || invoiceModal.sale.totalUsd, lineTotalUsd: invoiceModal.sale.totalUsd }]
+                    ).map((ln, i) => (
+                      <div key={i} className="flex justify-between gap-2">
+                        <span>{ln.nameAr} ×{ln.qty}</span>
+                        <span>${ln.lineTotalUsd}</span>
+                      </div>
+                    ))}
                   </div>
-                  <div className="flex justify-between">
-                    <span>{t(lang, 'الدفع:', 'Payment:')}</span>
-                    <span>{invoiceModal.sale.paymentMethod.toUpperCase()}</span>
-                  </div>
-                </div>
-
-                <div className="py-2.5 border-b border-dashed border-black">
-                  <div className="flex justify-between font-bold mb-1">
-                    <span>{t(lang, 'المنتج × الكمية', 'Item × Qty')}</span>
-                    <span>{t(lang, 'المبلغ', 'Total')}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>
-                      {lang === 'ar' ? invoiceModal.sale.itemNameAr : invoiceModal.sale.itemNameEn} × {invoiceModal.sale.qty}
-                    </span>
-                    <span>{formatMoney(invoiceModal.sale.subtotalUsd ?? invoiceModal.sale.totalUsd, currency, lang)}</span>
-                  </div>
-                </div>
-
-                <div className="py-2.5 border-b border-dashed border-black space-y-1">
-                  <div className="flex justify-between">
-                    <span>{t(lang, 'المجموع الفرعي:', 'Subtotal:')}</span>
-                    <span>{formatMoney(invoiceModal.sale.subtotalUsd ?? invoiceModal.sale.totalUsd, currency, lang)}</span>
-                  </div>
-                  {(invoiceModal.sale.discountPct || 0) > 0 && (
-                    <div className="flex justify-between">
-                      <span>{t(lang, 'الخصم:', 'Discount:')} ({invoiceModal.sale.discountPct}%)</span>
-                      <span>-{formatMoney((invoiceModal.sale.subtotalUsd || 0) * ((invoiceModal.sale.discountPct || 0) / 100), currency, lang)}</span>
+                  <div className="space-y-0.5 text-[11px]">
+                    <div className="flex justify-between"><span>TVA ({invoiceModal.sale.tvaPct ?? 19}%)</span><span>${invoiceModal.sale.tvaAmountUsd ?? 0}</span></div>
+                    <div className="flex justify-between font-black text-sm pt-1 border-t border-slate-800">
+                      <span>TOTAL</span>
+                      <span>${invoiceModal.sale.totalUsd}</span>
                     </div>
-                  )}
-                  <div className="flex justify-between">
-                    <span>{t(lang, 'الرسم TVA:', 'VAT/TVA:')} ({invoiceModal.sale.tvaPct ?? 19}%)</span>
-                    <span>{formatMoney(invoiceModal.sale.tvaAmountUsd || 0, currency, lang)}</span>
-                  </div>
-                  <div className="flex justify-between text-sm font-black pt-1 border-t border-black">
-                    <span>{t(lang, 'الإجمالي للدفع:', 'TOTAL DUE:')}</span>
-                    <span>{formatMoney(invoiceModal.sale.totalUsd, currency, lang)}</span>
-                  </div>
-                </div>
-
-                <div className="text-center pt-3 space-y-1">
-                  <div className="tracking-widest font-black">|||| || ||||| || |||| |||||</div>
-                  <div className="font-bold">{t(lang, 'شكراً لزيارتكم — نرحب بكم دائماً', 'Thank you for shopping with us!')}</div>
-                  <div className="text-[10px]">{settings.brandNameEn} POS Engine</div>
-                </div>
-              </div>
-            ) : (
-              /* OFFICIAL A4 COMMERCIAL TAX INVOICE */
-              <div
-                id="printable-document"
-                className="bg-white text-slate-900 rounded-xl p-8 border border-slate-300 shadow-xl space-y-5"
-                dir={lang === 'ar' ? 'rtl' : 'ltr'}
-              >
-                <div className="flex justify-between items-start border-b-2 border-amber-600 pb-4">
-                  <div>
-                    <h1 className="text-2xl font-black text-slate-900">
-                      {lang === 'ar' ? invoiceModal.sale.storeNameAr || settings.storeNameAr || settings.brandNameAr : invoiceModal.sale.storeNameEn || settings.storeNameEn || settings.brandNameEn}
-                    </h1>
-                    <div className="text-xs text-slate-600 mt-1 space-y-0.5">
-                      <div>{settings.storeAddressAr || 'الجزائر — الفرع الرئيسي VIP'}</div>
-                      <div className="font-mono">NIF: {invoiceModal.sale.storeTaxId || settings.storeTaxId || '001916100000042'} • RC: {invoiceModal.sale.storeRc || settings.storeRc || '16/00-1234567B26'}</div>
+                    <div className="text-[10px] text-center pt-1">
+                      {POS_PAYMENT_LABELS[invoiceModal.sale.paymentMethod]?.[lang] || invoiceModal.sale.paymentMethod}
                     </div>
                   </div>
-                  <div className="text-end bg-amber-50 border border-amber-400 rounded-xl p-3">
-                    <div className="text-sm font-black text-amber-800">
-                      {t(lang, 'فاتورة تجارية رسمية', 'OFFICIAL TAX INVOICE')}
-                    </div>
-                    <div className="font-mono text-base font-black mt-0.5">{invoiceModal.sale.invoiceNo}</div>
-                    <div className="text-xs text-slate-600 mt-1">{invoiceModal.sale.createdAt}</div>
-                  </div>
+                  <div className="text-center text-[10px] pt-2 border-t border-slate-300">شكراً لزيارتكم • EL GOLEA CLOUD</div>
                 </div>
-
-                <div className="grid grid-cols-2 gap-4 bg-slate-50 p-3.5 rounded-lg border border-slate-200 text-xs">
-                  <div>
-                    <strong>{t(lang, 'بيانات الزبون:', 'Billed To:')}</strong> {invoiceModal.sale.customerName}
-                  </div>
-                  <div>
-                    <strong>{t(lang, 'طريقة السداد:', 'Payment Method:')}</strong> {invoiceModal.sale.paymentMethod.toUpperCase()}
-                  </div>
-                </div>
-
-                <table className="w-full text-sm border-collapse border border-slate-300">
-                  <thead>
-                    <tr className="bg-slate-100">
-                      <th className="border border-slate-300 p-2 text-start">{t(lang, 'البيان / السلعة', 'Description')}</th>
-                      <th className="border border-slate-300 p-2 text-center">{t(lang, 'الكمية', 'Qty')}</th>
-                      <th className="border border-slate-300 p-2 text-end">{t(lang, 'سعر الوحدة', 'Unit Price')}</th>
-                      <th className="border border-slate-300 p-2 text-end">{t(lang, 'المجموع HT', 'Total HT')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td className="border border-slate-300 p-2 font-bold">
-                        {lang === 'ar' ? invoiceModal.sale.itemNameAr : invoiceModal.sale.itemNameEn}
-                      </td>
-                      <td className="border border-slate-300 p-2 text-center font-mono">{invoiceModal.sale.qty}</td>
-                      <td className="border border-slate-300 p-2 text-end font-mono">
-                        {formatMoney(invoiceModal.sale.unitPriceUsd ?? invoiceModal.sale.totalUsd / invoiceModal.sale.qty, currency, lang)}
-                      </td>
-                      <td className="border border-slate-300 p-2 text-end font-mono font-bold">
-                        {formatMoney(invoiceModal.sale.subtotalUsd ?? invoiceModal.sale.totalUsd, currency, lang)}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-
-                <div className="flex justify-between items-end pt-2">
-                  <div className="flex items-center gap-2 text-xs text-slate-600 border p-2 rounded-lg">
-                    <QrCode className="w-9 h-9 text-slate-800" />
+              ) : (
+                <div className="space-y-4 text-xs">
+                  <div className="flex justify-between items-start border-b-2 border-slate-800 pb-3">
                     <div>
-                      <div className="font-bold">{t(lang, 'فاتورة إلكترونية موثقة VIP', 'Verified VIP E-Invoice')}</div>
-                      <div className="font-mono text-[10px]">{invoiceModal.sale.invoiceNo}</div>
+                      <h2 className="text-lg font-black">{invoiceModal.sale.storeNameAr || storeMeta.storeNameAr}</h2>
+                      <div className="text-slate-600">NIF: {invoiceModal.sale.storeTaxId || storeMeta.storeTaxId} • RC: {invoiceModal.sale.storeRc || storeMeta.storeRc}</div>
+                      <div className="text-slate-600">{invoiceModal.sale.storeAddressAr || 'الجزائر'}</div>
+                    </div>
+                    <div className="text-end">
+                      <div className="text-base font-black text-amber-700">FACTURE / فاتورة تجارية</div>
+                      <div className="font-mono font-bold">{invoiceModal.sale.invoiceNo}</div>
+                      <div className="text-slate-600">{invoiceModal.sale.createdAt}</div>
                     </div>
                   </div>
-                  <div className="w-64 space-y-1.5 text-sm border p-4 rounded-xl bg-slate-50">
-                    <div className="flex justify-between">
-                      <span>{t(lang, 'المجموع قبل الرسم:', 'Subtotal:')}</span>
-                      <span className="font-mono">{formatMoney(invoiceModal.sale.subtotalUsd ?? invoiceModal.sale.totalUsd, currency, lang)}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>{t(lang, 'الخصم:', 'Discount:')} ({invoiceModal.sale.discountPct || 0}%)</span>
-                      <span className="font-mono">-{formatMoney((invoiceModal.sale.subtotalUsd || 0) * ((invoiceModal.sale.discountPct || 0) / 100), currency, lang)}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>{t(lang, 'الرسم TVA:', 'VAT / TVA:')} ({invoiceModal.sale.tvaPct ?? 19}%)</span>
-                      <span className="font-mono">{formatMoney(invoiceModal.sale.tvaAmountUsd || 0, currency, lang)}</span>
-                    </div>
-                    <div className="flex justify-between font-black text-base border-t-2 border-amber-600 pt-2 text-amber-800">
-                      <span>{t(lang, 'الصافي للدفع:', 'Total TTC:')}</span>
-                      <span className="font-mono">{formatMoney(invoiceModal.sale.totalUsd, currency, lang)}</span>
+
+                  <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded-lg border border-slate-200">
+                    <div><strong>العميل / Client:</strong> {invoiceModal.sale.customerName}</div>
+                    <div><strong>طريقة الدفع / Paiement:</strong> {POS_PAYMENT_LABELS[invoiceModal.sale.paymentMethod]?.[lang] || invoiceModal.sale.paymentMethod}</div>
+                    {invoiceModal.sale.tableNumber && <div><strong>الطاولة / Table:</strong> {invoiceModal.sale.tableNumber}</div>}
+                  </div>
+
+                  <table className="w-full border border-slate-300">
+                    <thead className="bg-slate-100">
+                      <tr>
+                        <th className="p-2 text-start border-b border-slate-300">الصنف / Désignation</th>
+                        <th className="p-2 text-center border-b border-slate-300">الكمية</th>
+                        <th className="p-2 text-end border-b border-slate-300">سعر الوحدة</th>
+                        <th className="p-2 text-end border-b border-slate-300">الإجمالي</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(invoiceModal.sale.items?.length
+                        ? invoiceModal.sale.items
+                        : [{ nameAr: invoiceModal.sale.itemNameAr, qty: invoiceModal.sale.qty, unit: 'قطعة', unitPriceUsd: invoiceModal.sale.unitPriceUsd || invoiceModal.sale.totalUsd, lineTotalUsd: invoiceModal.sale.totalUsd, variantNote: '' }]
+                      ).map((ln, idx) => (
+                        <tr key={idx} className="border-b border-slate-200">
+                          <td className="p-2">
+                            <div className="font-bold">{ln.nameAr}</div>
+                            {ln.variantNote && <div className="text-[10px] text-slate-500">{ln.variantNote}</div>}
+                          </td>
+                          <td className="p-2 text-center font-mono">{ln.qty} {ln.unit || ''}</td>
+                          <td className="p-2 text-end font-mono">${ln.unitPriceUsd}</td>
+                          <td className="p-2 text-end font-mono font-bold">${ln.lineTotalUsd}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+
+                  <div className="flex justify-end">
+                    <div className="w-64 space-y-1 border border-slate-300 p-3 rounded-lg bg-slate-50">
+                      <div className="flex justify-between"><span>Sous-total / المجموع:</span><span className="font-mono">${invoiceModal.sale.subtotalUsd ?? invoiceModal.sale.totalUsd}</span></div>
+                      <div className="flex justify-between"><span>TVA / الضريبة ({invoiceModal.sale.tvaPct ?? 19}%):</span><span className="font-mono">${invoiceModal.sale.tvaAmountUsd ?? 0}</span></div>
+                      <div className="flex justify-between font-black text-sm border-t border-slate-800 pt-1">
+                        <span>TOTAL TTC:</span>
+                        <span className="font-mono">${invoiceModal.sale.totalUsd}</span>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       )}

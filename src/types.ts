@@ -17,6 +17,9 @@ export type NavTab =
   | 'roadmap'
   | 'studio';
 
+import type { CommerceVerticalId, PosPaymentMethod, RestaurantOrderMode } from './lib/commerceVerticals';
+
+export type { CommerceVerticalId, PosPaymentMethod, RestaurantOrderMode };
 export type OrgRole = 'founder' | 'owner' | 'admin' | 'accountant' | 'sales' | 'stock_mgr' | 'viewer';
 export type ClientTier = 'DIAMOND' | 'PLATINUM' | 'GOLD' | 'PRO';
 export type ClientStatus = 'vip_concierge' | 'active' | 'trial';
@@ -145,6 +148,9 @@ export interface Tenant {
   defaultLocale?: Language;
   phone?: string;
   address?: string;
+  shopVertical?: CommerceVerticalId | 'all_commerce';
+  shopVerticalCustomName?: string;
+  shopCustomFieldLabel?: string;
   createdAt: string;
 }
 
@@ -323,6 +329,12 @@ export interface VipClient {
   contact: string;
   contactEn: string;
   email: string;
+  phone?: string;
+  nif?: string;
+  rc?: string;
+  shopVertical?: CommerceVerticalId;
+  creditBalanceUsd?: number;
+  notes?: string;
   countryAr: string;
   countryEn: string;
   sector: string;
@@ -450,6 +462,7 @@ export interface SchoolStudent {
 export interface RetailProduct {
   id: string;
   nameAr: string;
+  nameFr?: string;
   nameEn: string;
   sku: string;
   categoryAr: string;
@@ -458,6 +471,28 @@ export interface RetailProduct {
   costPriceUsd: number;
   stock: number;
   minStockAlert: number;
+  verticalType?: CommerceVerticalId;
+  unit?: string;
+  variantSize?: string;
+  variantColor?: string;
+  menuSection?: string;
+  prepMinutes?: number;
+  wholesalePriceUsd?: number;
+  barcode?: string;
+  batchExpiry?: string;
+}
+
+export interface RetailSaleItemLine {
+  productId: string;
+  sku?: string;
+  nameAr: string;
+  nameEn: string;
+  qty: number;
+  unit?: string;
+  unitPriceUsd: number;
+  costPriceUsd: number;
+  lineTotalUsd: number;
+  variantNote?: string;
 }
 
 export interface RetailSale {
@@ -466,6 +501,7 @@ export interface RetailSale {
   sku?: string;
   itemNameAr: string;
   itemNameEn: string;
+  items?: RetailSaleItemLine[];
   qty: number;
   unitPriceUsd?: number;
   subtotalUsd?: number;
@@ -475,13 +511,70 @@ export interface RetailSale {
   totalUsd: number;
   profitUsd: number;
   customerName: string;
-  paymentMethod: 'cash' | 'cib' | 'card';
+  clientId?: string;
+  paymentMethod: PosPaymentMethod;
+  verticalType?: CommerceVerticalId;
+  tableNumber?: string;
+  orderMode?: RestaurantOrderMode;
+  kitchenNote?: string;
+  branchId?: string;
   storeNameAr?: string;
   storeNameEn?: string;
   storeTaxId?: string;
   storeRc?: string;
   storeAddressAr?: string;
   createdAt: string;
+}
+
+export interface BizFlowQuote {
+  id: string;
+  organizationId: string;
+  quoteNo: string;
+  clientId?: string;
+  clientName: string;
+  verticalType?: CommerceVerticalId;
+  items: { productId?: string; nameAr: string; nameEn: string; qty: number; unitPriceUsd: number; lineTotalUsd: number }[];
+  subtotalUsd: number;
+  tvaPct: number;
+  totalUsd: number;
+  status: 'draft' | 'sent' | 'accepted' | 'converted' | 'rejected';
+  validUntil: string;
+  convertedInvoiceNo?: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface BizFlowPurchase {
+  id: string;
+  organizationId: string;
+  purchaseNo: string;
+  supplierName: string;
+  productId: string;
+  productNameAr: string;
+  productNameEn: string;
+  qty: number;
+  unitCostUsd: number;
+  totalCostUsd: number;
+  tvaPct: number;
+  verticalType?: CommerceVerticalId;
+  branchId?: string;
+  createdAt: string;
+}
+
+export interface CommerceAnalytics {
+  activeVertical: CommerceVerticalId | 'all_commerce';
+  totalRevenueUsd: number;
+  totalProfitUsd: number;
+  inventoryCostValueUsd: number;
+  inventoryRetailValueUsd: number;
+  lowStockItemsCount: number;
+  openQuotesCount: number;
+  convertedQuotesCount: number;
+  totalPurchasesCostUsd: number;
+  topProducts: { nameAr: string; nameEn: string; qtySold: number; revenueUsd: number; verticalType?: string }[];
+  paymentBreakdown: Record<string, { count: number; totalUsd: number }>;
+  verticalsBreakdown: Record<string, { count: number; totalUsd: number }>;
+  totalClientCreditUsd: number;
 }
 
 export interface AccountingEntry {
@@ -641,6 +734,9 @@ export interface AppState {
   schoolStudents: SchoolStudent[];
   retailProducts: RetailProduct[];
   retailSales: RetailSale[];
+  bizflowQuotes: BizFlowQuote[];
+  bizflowPurchases: BizFlowPurchase[];
+  commerceAnalytics: CommerceAnalytics;
   accountingEntries: AccountingEntry[];
   accountantFilings: AccountantFiling[];
   accountingBudgets: AccountingBudget[];

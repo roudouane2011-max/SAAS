@@ -18,9 +18,10 @@ import {
   Plus,
   Repeat,
 } from 'lucide-react';
-import type { AppState, Language, TenantIndustry } from '../types';
+import type { AppState, CommerceVerticalId, Language, TenantIndustry } from '../types';
 import { t, getLocalizedOrgName } from '../lib/i18n';
 import { api, setAuthCredentials } from '../lib/api';
+import { COMMERCE_VERTICALS } from '../lib/commerceVerticals';
 
 interface VipAuthModalProps {
   open: boolean;
@@ -55,6 +56,8 @@ export const VipAuthModal: React.FC<VipAuthModalProps> = ({
     email: '',
     password: '',
     industry: 'business' as TenantIndustry,
+    shopVertical: 'grocery' as CommerceVerticalId,
+    shopVerticalCustomName: '',
     paymentProvider: 'chargily' as 'chargily' | 'stripe',
   });
 
@@ -180,6 +183,8 @@ export const VipAuthModal: React.FC<VipAuthModalProps> = ({
         orgNameFr: regForm.orgNameFr,
         orgNameEn: regForm.orgNameEn,
         industry: regForm.industry,
+        shopVertical: regForm.shopVertical,
+        shopVerticalCustomName: regForm.shopVerticalCustomName,
         paymentProvider: regForm.paymentProvider,
       });
       setAuthCredentials(res.token, res.tenant.id);
@@ -499,6 +504,48 @@ export const VipAuthModal: React.FC<VipAuthModalProps> = ({
                 </select>
               </div>
             </div>
+
+            {(regForm.industry === 'retail' || regForm.industry === 'business' || regForm.industry === 'all-in-one') && (
+              <div className="p-3 rounded-xl border space-y-2" style={{ background: 'var(--accent-soft)', borderColor: 'var(--accent-border)' }}>
+                <div className="text-xs font-extrabold" style={{ color: 'var(--accent-bright)' }}>
+                  {t(
+                    lang,
+                    '🏪 نوع التجارة أو المحل (المطاعم، الملابس، الحلويات، الخردوات، أو أي محل آخر):',
+                    '🏪 Shop / Commerce Type (Restaurants, Clothing, Pastry, Grocery, or Any Shop):',
+                    '🏪 Type de Commerce (Restaurants, Habillement, Pâtisserie, Épicerie, Tous Commerces) :'
+                  )}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  {COMMERCE_VERTICALS.map((v) => {
+                    const selected = regForm.shopVertical === v.id;
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => setRegForm({ ...regForm, shopVertical: v.id })}
+                        className="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold flex items-center gap-1.5"
+                        style={{
+                          background: selected ? 'var(--accent-gradient)' : 'var(--bg-surface)',
+                          color: selected ? 'var(--accent-btn-text)' : 'var(--text-primary)',
+                          borderColor: selected ? 'transparent' : 'var(--border-subtle)',
+                        }}
+                      >
+                        <span>{v.emoji}</span>
+                        <span className="truncate">{lang === 'ar' ? v.labelAr : lang === 'fr' ? v.labelFr : v.labelEn}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {regForm.shopVertical === 'custom_shop' && (
+                  <input
+                    value={regForm.shopVerticalCustomName}
+                    onChange={(e) => setRegForm({ ...regForm, shopVerticalCustomName: e.target.value })}
+                    placeholder={t(lang, 'اكتب اسم نشاطك التجاري (مثال: مكتبة، قطع غيار، محل هدايا...)', 'Enter your custom shop name...', 'Nom de votre commerce...')}
+                    className="vip-input w-full px-3 py-1.5 text-xs"
+                  />
+                )}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>

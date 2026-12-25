@@ -22,15 +22,17 @@ import {
   HardDrive,
   Activity,
 } from 'lucide-react';
-import type { AppState, IsolationTier, NavTab, NoCodeCustomField } from '../types';
+import type { AppState, CommerceVerticalId, IsolationTier, NavTab, NoCodeCustomField } from '../types';
 import { t, getLocalizedOrgName } from '../lib/i18n';
 import { formatMoney } from '../lib/format';
 import { api, setAuthCredentials } from '../lib/api';
+import { COMMERCE_VERTICALS } from '../lib/commerceVerticals';
 
 interface MarketplacePortalProps {
   state: AppState;
   onFullState: (next: AppState) => void;
   onNavigate: (tab: NavTab) => void;
+  onOpenShopVertical?: (verticalId: CommerceVerticalId, createDedicatedOrg?: boolean) => void;
   onToast: (msg: string) => void;
 }
 
@@ -38,6 +40,7 @@ export const MarketplacePortalView: React.FC<MarketplacePortalProps> = ({
   state,
   onFullState,
   onNavigate,
+  onOpenShopVertical,
   onToast,
 }) => {
   const lang = state.settings.language;
@@ -349,6 +352,37 @@ export const MarketplacePortalView: React.FC<MarketplacePortalProps> = ({
                   'Les applications partagent l’infrastructure avec isolation stricte par organisation (Shared RLS) ou espace dédié.'
                 )}
               </p>
+            </div>
+          </div>
+
+          {/* Universal Commerce & Shops 1-Click Launch Bar */}
+          <div className="p-4 rounded-2xl border space-y-3" style={{ background: 'var(--accent-soft)', borderColor: 'var(--accent-border)' }}>
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div className="text-xs font-extrabold" style={{ color: 'var(--accent-bright)' }}>
+                {t(
+                  lang,
+                  '🏪 تفعيل فوري لمحل تجاري أو مطعم أو متجر — اختر نوع التجارة بضغطة زر:',
+                  '🏪 1-Click Shop & Commerce Launch — Pick Your Business Vertical:',
+                  '🏪 Lancement Rapide Commerce — Choisissez votre Activité :'
+                )}
+              </div>
+              <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                {t(lang, 'المطاعم • الملابس • الحلويات • الخردوات • كل التجارة', 'Restaurants • Clothing • Pastry • Grocery • All Commerce')}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              {COMMERCE_VERTICALS.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => (onOpenShopVertical ? onOpenShopVertical(v.id, false) : onNavigate('retail'))}
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-all hover:scale-[1.02]"
+                  style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+                >
+                  <span>{v.emoji}</span>
+                  <span>{lang === 'ar' ? v.labelAr : lang === 'fr' ? v.labelFr : v.labelEn}</span>
+                </button>
+              ))}
             </div>
           </div>
 

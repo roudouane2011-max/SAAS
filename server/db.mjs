@@ -88,6 +88,12 @@ function migrateAndHydrate(raw) {
     timezone: 'Africa/Algiers',
     taxLabel: 'TVA',
     isolationTier: 'shared_rls',
+    shopVertical:
+      t.industry === 'retail'
+        ? 'grocery'
+        : t.industry === 'all-in-one'
+          ? 'all_commerce'
+          : 'custom_shop',
     ...(tenantById.get(t.id) || t),
   }));
 
@@ -123,6 +129,23 @@ function migrateAndHydrate(raw) {
       });
     }
   }
+
+  // Additive merge of BizFlow Quotes & Purchases (v4 -> v5)
+  const quoteIds = new Set((merged.bizflowQuotes || []).map((q) => q.id));
+  for (const sq of seed.bizflowQuotes || []) {
+    if (!quoteIds.has(sq.id)) merged.bizflowQuotes.push(sq);
+  }
+  const purchaseIds = new Set((merged.bizflowPurchases || []).map((p) => p.id));
+  for (const sp of seed.bizflowPurchases || []) {
+    if (!purchaseIds.has(sp.id)) merged.bizflowPurchases.push(sp);
+  }
+
+  // Ensure every retailProduct has universal commerce defaults without wiping custom fields
+  merged.retailProducts = (merged.retailProducts || []).map((p) => ({
+    verticalType: 'grocery',
+    unit: 'قطعة',
+    ...p,
+  }));
 
   // Ensure multi-org consultant demo user exists additively
   const userEmails = new Set((merged.users || []).map((u) => String(u.email || '').toLowerCase()));

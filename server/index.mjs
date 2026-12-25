@@ -32,6 +32,12 @@ import {
 import { recordAudit, getOrgAuditLogs } from './audit.mjs';
 import { getDatabaseStatus, initPostgresConnection, syncStoreToPostgres } from './pg-store.mjs';
 import {
+  VALID_SHOP_VERTICALS,
+  SHOP_VERTICAL_META,
+  createStarterProductsForVertical,
+  computeCommerceAnalytics,
+} from './commerce.mjs';
+import {
   getGatewayConfig,
   verifyHmacSignature,
   createChargilyCheckout,
@@ -230,7 +236,7 @@ function buildSyncPlatformOverview(store) {
       mode: hasDbUrl ? 'postgresql_configured_check_required' : 'preview_local_acid',
       orm: 'Drizzle ORM + node-postgres (PostgreSQL 16)',
       rlsReady: true,
-      schemaTables: 12,
+      schemaTables: 14,
       message: hasDbUrl
         ? 'تم ضبط DATABASE_URL — انقر "فحص الاتصال والمزامنة" للتحقق من PostgreSQL 16 + RLS'
         : 'وضع المعاينة السريع نشط (Local ACID Store) — أضف DATABASE_URL أو شغّل docker-compose.yml لتفعيل PostgreSQL 16 + RLS حياً.',
@@ -303,6 +309,9 @@ function buildHydratedResponse(store, authCtx, req) {
   const fixedAssets = filterByTenant(store.fixedAssets, tenantId);
   const clinicAppointments = filterByTenant(store.clinicAppointments, tenantId);
   const customSectors = filterByTenant(store.customSectors, tenantId);
+  const bizflowQuotes = filterByTenant(store.bizflowQuotes, tenantId);
+  const bizflowPurchases = filterByTenant(store.bizflowPurchases, tenantId);
+  const commerceAnalytics = computeCommerceAnalytics(store, tenantId);
   const paymentTransactions = isHq
     ? store.paymentTransactions || []
     : filterByTenant(store.paymentTransactions, tenantId);
@@ -342,6 +351,7 @@ function buildHydratedResponse(store, authCtx, req) {
     appsCatalog: store.appsCatalog || [],
     tenantApps: getOrgApps(store, tenantId),
     platformOverview: buildSyncPlatformOverview(store),
+    database: buildSyncPlatformOverview(store).database,
     clients,
     plans,
     tasks,
@@ -359,12 +369,15 @@ function buildHydratedResponse(store, authCtx, req) {
     fixedAssets,
     clinicAppointments,
     customSectors,
+    bizflowQuotes,
+    bizflowPurchases,
+    commerceAnalytics,
     paymentTransactions,
     metrics: computeSummaryMetrics(store, tenantId),
   };
 }
 
-function provisionNewOrganization(store, { orgNameAr, orgNameFr, orgNameEn, industry, paymentProvider, user, planCode }) {
+function provisionNewOrganization(store, { orgNameAr, orgNameFr, orgNameEn, industry, paymentProvider, user, planCode, shopVertical, shopVerticalCustomName }) {
   const tenantId = `tnt-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`;
   const slug = `org-${Math.floor(1000 + Math.random() * 8999)}`;
   const nowIso = new Date().toISOString();
@@ -373,6 +386,13 @@ function provisionNewOrganization(store, { orgNameAr, orgNameFr, orgNameEn, indu
   const resolvedIndustry = ['schools', 'retail', 'accounting', 'clinics', 'business', 'all-in-one'].includes(industry)
     ? industry
     : 'business';
+  const resolvedShopVertical = VALID_SHOP_VERTICALS.includes(shopVertical)
+    ? shopVertical
+    : resolvedIndustry === 'retail'
+      ? 'grocery'
+      : resolvedIndustry === 'all-in-one'
+        ? 'all_commerce'
+        : 'custom_shop';
 
   const resolvedPlan =
     planCode ||
@@ -400,6 +420,8 @@ function provisionNewOrganization(store, { orgNameAr, orgNameFr, orgNameEn, indu
     timezone: 'Africa/Algiers',
     taxLabel: 'TVA',
     isolationTier: 'shared_rls',
+    shopVertical: resolvedShopVertical,
+    shopVerticalCustomName: String(shopVerticalCustomName || '').trim(),
     nif: '',
     rc: '',
     nis: '',
@@ -498,20 +520,14 @@ function provisionNewOrganization(store, { orgNameAr, orgNameFr, orgNameEn, indu
       room: 'VIP-01',
       monthlyFeeUsd: 50,
     });
-  } else if (resolvedIndustry === 'retail') {
-    store.retailProducts.push({
-      id: `prd-${Date.now()}`,
+  } else if (resolvedIndustry === 'retail' || (shopVertical && VALID_SHOP_VERTICALS.includes(shopVertical))) {
+    const verticalToSeed = resolvedShopVertical === 'all_commerce' ? 'grocery' : resolvedShopVertical;
+    const starters = createStarterProductsForVertical(
+      verticalToSeed,
       tenantId,
-      nameAr: 'منتج تجريبي أولي — ترحيب BizFlow VIP',
-      nameEn: 'Starter VIP Product',
-      sku: 'NEW-VIP-01',
-      categoryAr: 'بضاعة عامة',
-      categoryEn: 'General',
-      sellPriceUsd: 45,
-      costPriceUsd: 25,
-      stock: 20,
-      minStockAlert: 5,
-    });
+      shopVerticalCustomName || SHOP_VERTICAL_META[verticalToSeed]?.labelAr || ''
+    );
+    store.retailProducts.unshift(...starters);
   } else if (resolvedIndustry === 'accounting') {
     store.accountingBudgets.push({
       id: `bdg-${Date.now()}`,
@@ -654,6 +670,8 @@ app.post('/api/auth/register', (req, res) => {
     password,
     industry = 'business',
     paymentProvider = 'chargily',
+    shopVertical,
+    shopVerticalCustomName,
   } = req.body;
 
   const cleanEmail = String(email || '').trim().toLowerCase();
@@ -691,6 +709,8 @@ app.post('/api/auth/register', (req, res) => {
     industry,
     paymentProvider,
     user: newUser,
+    shopVertical,
+    shopVerticalCustomName,
   });
 
   newUser.tenantId = newTenant.id;
@@ -740,6 +760,8 @@ app.post('/api/organizations/create', (req, res) => {
     orgNameEn: req.body.orgNameEn,
     industry: req.body.industry || 'business',
     paymentProvider: req.body.paymentProvider || 'chargily',
+    shopVertical: req.body.shopVertical,
+    shopVerticalCustomName: req.body.shopVerticalCustomName,
     user: authCtx.user,
   });
 
@@ -898,6 +920,9 @@ app.put('/api/org/profile', (req, res) => {
     'timezone',
     'taxLabel',
     'isolationTier',
+    'shopVertical',
+    'shopVerticalCustomName',
+    'shopCustomFieldLabel',
     'customDomain',
     'defaultCurrency',
     'defaultLocale',
@@ -914,6 +939,9 @@ app.put('/api/org/profile', (req, res) => {
       } else if (f === 'isolationTier') {
         const tier = String(req.body[f]).trim();
         if (['shared_rls', 'dedicated_db'].includes(tier)) org[f] = tier;
+      } else if (f === 'shopVertical') {
+        const sv = String(req.body[f]).trim();
+        if (VALID_SHOP_VERTICALS.includes(sv)) org[f] = sv;
       } else {
         org[f] = String(req.body[f]).trim();
       }
@@ -1428,8 +1456,10 @@ app.post('/api/marketplace/provision', (req, res) => {
       orgNameAr: defaultNameAr,
       orgNameFr: req.body.orgNameFr || `${appDef.nameFr.split('—')[0].trim()} — ${authCtx.user.fullName}`,
       orgNameEn: req.body.orgNameEn || `${appDef.nameEn.split('—')[0].trim()} — ${authCtx.user.fullNameEn}`,
-      industry: industryMap[appDef.id] || 'business',
+      industry: req.body.industry || industryMap[appDef.id] || 'business',
       paymentProvider: authCtx.tenant.paymentProvider || 'chargily',
+      shopVertical: req.body.shopVertical,
+      shopVerticalCustomName: req.body.shopVerticalCustomName,
       user: authCtx.user,
       planCode: `ELGOLEA_${appDef.slug.toUpperCase()}`,
     });
@@ -1839,6 +1869,12 @@ app.post('/api/clients', (req, res) => {
     tier = 'GOLD',
     mrrUsd = 120,
     status = 'active',
+    phone = '',
+    nif = '',
+    rc = '',
+    shopVertical,
+    creditBalanceUsd = 0,
+    notes = '',
   } = req.body;
 
   if (!name || !String(name).trim()) return res.status(400).json({ error: 'اسم العميل مطلوب' });
@@ -1851,6 +1887,12 @@ app.post('/api/clients', (req, res) => {
     contact: String(contact || '').trim() || 'مدير الحساب',
     contactEn: String(contactEn || contact || 'Account Director').trim(),
     email: String(email || 'vip@client.com').trim(),
+    phone: String(phone || '').trim(),
+    nif: String(nif || '').trim(),
+    rc: String(rc || '').trim(),
+    shopVertical: VALID_SHOP_VERTICALS.includes(shopVertical) ? shopVertical : undefined,
+    creditBalanceUsd: Math.max(0, Number(creditBalanceUsd) || 0),
+    notes: String(notes || '').trim(),
     countryAr: String(countryAr || 'الجزائر — غرداية').trim(),
     countryEn: String(countryEn || 'Algeria — Ghardaia').trim(),
     sector: String(sector || 'business'),
@@ -2082,26 +2124,68 @@ app.post('/api/retail/products', (req, res) => {
   if (!authCtx) return;
   if (!assertAppProvisioned(req, res, store, authCtx, 'app-pos-saas')) return;
   const { tenant } = authCtx;
-  const { nameAr, nameEn, sku, categoryAr = 'منتجات عامة', categoryEn = 'General', sellPriceUsd = 40, costPriceUsd = 22, stock = 15, minStockAlert = 5 } = req.body;
+  const activeVertical =
+    req.body.verticalType && VALID_SHOP_VERTICALS.includes(req.body.verticalType) && req.body.verticalType !== 'all_commerce'
+      ? req.body.verticalType
+      : tenant.shopVertical && tenant.shopVertical !== 'all_commerce'
+        ? tenant.shopVertical
+        : 'grocery';
+  const vMeta = SHOP_VERTICAL_META[activeVertical] || SHOP_VERTICAL_META.grocery;
 
-  if (!nameAr && !nameEn) return res.status(400).json({ error: 'اسم المنتج مطلوب' });
+  const {
+    nameAr,
+    nameFr,
+    nameEn,
+    sku,
+    categoryAr,
+    categoryEn,
+    sellPriceUsd = 40,
+    costPriceUsd = 22,
+    stock = 15,
+    minStockAlert = 5,
+    unit,
+    variantSize = '',
+    variantColor = '',
+    menuSection = '',
+    prepMinutes,
+    wholesalePriceUsd,
+    barcode = '',
+    batchExpiry = '',
+  } = req.body;
+
+  if (!nameAr && !nameEn) return res.status(400).json({ error: 'اسم المنتج / الصنف مطلوب' });
 
   const product = {
-    id: `prd-${Date.now()}`,
+    id: `prd-${Date.now()}-${Math.floor(10 + Math.random() * 89)}`,
     tenantId: tenant.id,
+    verticalType: activeVertical,
     nameAr: String(nameAr || nameEn).trim(),
+    nameFr: String(nameFr || nameEn || nameAr).trim(),
     nameEn: String(nameEn || nameAr).trim(),
-    sku: String(sku || `SKU-${Math.floor(100 + Math.random() * 899)}`).toUpperCase().trim(),
-    categoryAr: String(categoryAr).trim(),
-    categoryEn: String(categoryEn || categoryAr).trim(),
-    sellPriceUsd: Math.max(1, Number(sellPriceUsd) || 40),
+    sku: String(sku || `${activeVertical.slice(0, 3).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`).toUpperCase().trim(),
+    categoryAr: String(categoryAr || menuSection || vMeta.categoryAr).trim(),
+    categoryEn: String(categoryEn || vMeta.categoryEn).trim(),
+    sellPriceUsd: Math.max(0.5, Number(sellPriceUsd) || 40),
     costPriceUsd: Math.max(0, Number(costPriceUsd) || 20),
+    wholesalePriceUsd: wholesalePriceUsd !== undefined && wholesalePriceUsd !== '' ? Math.max(0, Number(wholesalePriceUsd)) : undefined,
     stock: Math.max(0, Number(stock) || 10),
     minStockAlert: Math.max(1, Number(minStockAlert) || 5),
+    unit: String(unit || vMeta.defaultUnit).trim(),
+    variantSize: String(variantSize || '').trim(),
+    variantColor: String(variantColor || '').trim(),
+    menuSection: String(menuSection || '').trim(),
+    prepMinutes: prepMinutes !== undefined && prepMinutes !== '' ? Math.max(1, Number(prepMinutes)) : undefined,
+    barcode: String(barcode || '').trim(),
+    batchExpiry: String(batchExpiry || '').trim(),
   };
   store.retailProducts.unshift(product);
   writeStore(store);
-  res.status(201).json({ product, retailProducts: filterByTenant(store.retailProducts, tenant.id), metrics: computeSummaryMetrics(store, tenant.id) });
+  res.status(201).json({
+    product,
+    retailProducts: filterByTenant(store.retailProducts, tenant.id),
+    commerceAnalytics: computeCommerceAnalytics(store, tenant.id),
+    metrics: computeSummaryMetrics(store, tenant.id),
+  });
 });
 
 app.patch('/api/retail/products/:id', (req, res) => {
@@ -2113,9 +2197,19 @@ app.patch('/api/retail/products/:id', (req, res) => {
   if (!assertSameTenantOrHq(req, res, authCtx, product)) return;
   if (req.body.restockBy) product.stock += Math.max(1, Number(req.body.restockBy));
   if (req.body.sellPriceUsd !== undefined) product.sellPriceUsd = Number(req.body.sellPriceUsd);
+  if (req.body.wholesalePriceUsd !== undefined) product.wholesalePriceUsd = Math.max(0, Number(req.body.wholesalePriceUsd));
   if (req.body.stock !== undefined) product.stock = Math.max(0, Number(req.body.stock));
+  if (req.body.variantSize !== undefined) product.variantSize = String(req.body.variantSize).trim();
+  if (req.body.variantColor !== undefined) product.variantColor = String(req.body.variantColor).trim();
+  if (req.body.menuSection !== undefined) product.menuSection = String(req.body.menuSection).trim();
+  if (req.body.unit !== undefined) product.unit = String(req.body.unit).trim();
   writeStore(store);
-  res.json({ product, retailProducts: filterByTenant(store.retailProducts, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
+  res.json({
+    product,
+    retailProducts: filterByTenant(store.retailProducts, authCtx.tenant.id),
+    commerceAnalytics: computeCommerceAnalytics(store, authCtx.tenant.id),
+    metrics: computeSummaryMetrics(store, authCtx.tenant.id),
+  });
 });
 
 app.delete('/api/retail/products/:id', (req, res) => {
@@ -2127,9 +2221,18 @@ app.delete('/api/retail/products/:id', (req, res) => {
   if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
   store.retailProducts = store.retailProducts.filter((p) => p.id !== req.params.id);
   writeStore(store);
-  res.json({ retailProducts: filterByTenant(store.retailProducts, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
+  res.json({
+    retailProducts: filterByTenant(store.retailProducts, authCtx.tenant.id),
+    commerceAnalytics: computeCommerceAnalytics(store, authCtx.tenant.id),
+    metrics: computeSummaryMetrics(store, authCtx.tenant.id),
+  });
 });
 
+/**
+ * Adaptive Multi-Item POS Sale (Supports Single-Item Legacy + Multi-Item Cart,
+ * Restaurants Table/OrderMode, Clothing Variants, Pastry Fractional Weight,
+ * Grocery Barcode/Wholesale, and CRM Credit Balance Sync!)
+ */
 app.post('/api/retail/sale', (req, res) => {
   const store = readStore();
   req._store = store;
@@ -2138,47 +2241,126 @@ app.post('/api/retail/sale', (req, res) => {
   if (!assertAppProvisioned(req, res, store, authCtx, 'app-pos-saas')) return;
   const { tenant } = authCtx;
   const settings = getTenantSettings(store, tenant.id);
-  const { productId, qty = 1, customerName = 'زبون نقدي', paymentMethod = 'cash', discountPct = 0, tvaPct = 19 } = req.body;
 
-  const product = store.retailProducts.find((p) => p.id === productId);
-  if (!assertSameTenantOrHq(req, res, authCtx, product)) return;
+  const {
+    productId,
+    qty = 1,
+    items,
+    customerName = 'زبون نقدي',
+    clientId,
+    paymentMethod = 'cash',
+    discountPct = 0,
+    tvaPct = tenant.tvaRate !== undefined ? tenant.tvaRate : 19,
+    tableNumber = '',
+    orderMode,
+    kitchenNote = '',
+    verticalType,
+    branchId,
+  } = req.body;
 
-  const quantity = Math.max(1, Number(qty) || 1);
-  if (product.stock < quantity) {
-    return res.status(400).json({ error: 'الكمية المطلوبة أكبر من المخزون المتوفر!' });
+  // Normalize incoming cart items (supports multi-item cart OR single productId)
+  const rawLines =
+    Array.isArray(items) && items.length
+      ? items
+      : productId
+        ? [{ productId, qty }]
+        : [];
+
+  if (!rawLines.length) {
+    return res.status(400).json({ error: 'يرجى اختيار منتج واحد على الأقل في سلة نقطة البيع' });
   }
 
-  product.stock -= quantity;
-  const unitPriceUsd = Number(product.sellPriceUsd);
-  const rawSubtotal = unitPriceUsd * quantity;
+  const resolvedLines = [];
+  for (const ln of rawLines) {
+    const prod = store.retailProducts.find((p) => p.id === ln.productId);
+    if (!assertSameTenantOrHq(req, res, authCtx, prod)) return;
+    const lineQty = Math.max(0.1, Number(ln.qty) || 1);
+    if (Number(prod.stock) < lineQty) {
+      return res.status(400).json({ error: `الكمية المطلوبة للصنف "${prod.nameAr}" أكبر من المخزون المتاح (${prod.stock})` });
+    }
+    const unitPriceUsd = ln.unitPriceUsd !== undefined ? Math.max(0, Number(ln.unitPriceUsd)) : Number(prod.sellPriceUsd);
+    resolvedLines.push({ prod, qty: lineQty, unitPriceUsd, variantNote: String(ln.variantNote || '').trim() });
+  }
+
+  // Deduct inventory atomically
+  let rawSubtotal = 0;
+  let rawCostTotal = 0;
+  let totalQty = 0;
+  const saleItems = resolvedLines.map(({ prod, qty: lineQty, unitPriceUsd, variantNote }) => {
+    prod.stock = Math.max(0, Math.round((Number(prod.stock) - lineQty) * 1000) / 1000);
+    const lineTotalUsd = Math.round(unitPriceUsd * lineQty * 100) / 100;
+    rawSubtotal += lineTotalUsd;
+    rawCostTotal += Number(prod.costPriceUsd || 0) * lineQty;
+    totalQty += lineQty;
+    return {
+      productId: prod.id,
+      sku: prod.sku,
+      nameAr: prod.nameAr,
+      nameEn: prod.nameEn,
+      qty: lineQty,
+      unit: prod.unit || 'قطعة',
+      unitPriceUsd,
+      costPriceUsd: Number(prod.costPriceUsd || 0),
+      lineTotalUsd,
+      variantNote: variantNote || [prod.variantSize, prod.variantColor].filter(Boolean).join(' / '),
+    };
+  });
+
   const safeDiscountPct = Math.min(50, Math.max(0, Number(discountPct) || 0));
-  const subtotalUsd = Math.round(rawSubtotal * (1 - safeDiscountPct / 100));
-  const safeTvaPct = Math.min(30, Math.max(0, Number(tvaPct) || 0));
-  const tvaAmountUsd = Math.round(subtotalUsd * (safeTvaPct / 100));
-  const totalUsd = subtotalUsd + tvaAmountUsd;
-  const profitUsd = Math.round(subtotalUsd - Number(product.costPriceUsd) * quantity);
+  const subtotalUsd = Math.round(rawSubtotal * (1 - safeDiscountPct / 100) * 100) / 100;
+  const safeTvaPct = Math.min(35, Math.max(0, Number(tvaPct) || 0));
+  const tvaAmountUsd = Math.round(subtotalUsd * (safeTvaPct / 100) * 100) / 100;
+  const totalUsd = Math.round((subtotalUsd + tvaAmountUsd) * 100) / 100;
+  const profitUsd = Math.round((subtotalUsd - rawCostTotal) * 100) / 100;
+
+  const validPaymentMethods = ['cash', 'cib', 'edahabia', 'card', 'credit'];
+  const resolvedPayment = validPaymentMethods.includes(paymentMethod) ? paymentMethod : 'cash';
+
+  let linkedClient = null;
+  if (clientId) {
+    linkedClient = store.clients.find((c) => c.id === clientId);
+    if (linkedClient && !assertSameTenantOrHq(req, res, authCtx, linkedClient)) return;
+  }
+  if (resolvedPayment === 'credit' && linkedClient) {
+    linkedClient.creditBalanceUsd = Math.round((Number(linkedClient.creditBalanceUsd || 0) + totalUsd) * 100) / 100;
+  }
+
+  const resolvedVertical =
+    verticalType && VALID_SHOP_VERTICALS.includes(verticalType) && verticalType !== 'all_commerce'
+      ? verticalType
+      : resolvedLines[0]?.prod?.verticalType || (tenant.shopVertical !== 'all_commerce' ? tenant.shopVertical : 'grocery') || 'grocery';
 
   const invoiceNo = `POS-${Math.floor(1043 + Math.random() * 900)}`;
   const now = new Date();
   const createdAt = `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 5)}`;
 
+  const itemNameAr = saleItems.length === 1 ? saleItems[0].nameAr : `${saleItems[0].nameAr} + ${saleItems.length - 1} أصناف أخرى`;
+  const itemNameEn = saleItems.length === 1 ? saleItems[0].nameEn : `${saleItems[0].nameEn} + ${saleItems.length - 1} more items`;
+
   const sale = {
     id: `sal-${Date.now()}`,
     tenantId: tenant.id,
+    branchId: branchId || undefined,
+    clientId: linkedClient?.id || undefined,
+    verticalType: resolvedVertical,
+    tableNumber: String(tableNumber || '').trim() || undefined,
+    orderMode: ['dine_in', 'takeaway', 'delivery'].includes(orderMode) ? orderMode : undefined,
+    kitchenNote: String(kitchenNote || '').trim() || undefined,
     invoiceNo,
-    sku: product.sku,
-    itemNameAr: product.nameAr,
-    itemNameEn: product.nameEn,
-    qty: quantity,
-    unitPriceUsd,
+    sku: saleItems.length === 1 ? saleItems[0].sku : 'MULTI',
+    itemNameAr,
+    itemNameEn,
+    items: saleItems,
+    qty: totalQty,
+    unitPriceUsd: saleItems.length === 1 ? saleItems[0].unitPriceUsd : subtotalUsd,
     subtotalUsd,
     discountPct: safeDiscountPct,
     tvaPct: safeTvaPct,
     tvaAmountUsd,
     totalUsd,
     profitUsd,
-    customerName: String(customerName || 'زبون نقدي').trim(),
-    paymentMethod: ['cash', 'cib', 'card'].includes(paymentMethod) ? paymentMethod : 'cash',
+    customerName: String(customerName || linkedClient?.name || (resolvedVertical === 'restaurants' && tableNumber ? `طاولة ${tableNumber}` : 'زبون نقدي')).trim(),
+    paymentMethod: resolvedPayment,
     storeNameAr: settings.storeNameAr || settings.brandNameAr,
     storeNameEn: settings.storeNameEn || settings.brandNameEn,
     storeTaxId: tenant.nif || settings.storeTaxId || 'NIF 001916100234891',
@@ -2188,16 +2370,22 @@ app.post('/api/retail/sale', (req, res) => {
   };
 
   store.retailSales.unshift(sale);
-  pushActivity(store, tenant.id, 'retail', `إصدار فاتورة مبيعات (${invoiceNo}): ${product.nameAr} × ${quantity} — الإجمالي ${totalUsd}$ (TVA ${safeTvaPct}%)`, `Retail POS invoice (${invoiceNo}): ${product.nameEn} × ${quantity} — $${totalUsd} (TVA ${safeTvaPct}%)`);
+  pushActivity(
+    store,
+    tenant.id,
+    'retail',
+    `إصدار فاتورة مبيعات (${invoiceNo}) [${SHOP_VERTICAL_META[resolvedVertical]?.labelAr || resolvedVertical}]: ${itemNameAr} — الإجمالي ${totalUsd}$`,
+    `POS invoice (${invoiceNo}) [${SHOP_VERTICAL_META[resolvedVertical]?.labelEn || resolvedVertical}]: ${itemNameEn} — $${totalUsd}`
+  );
   recordAudit(store, {
     organizationId: tenant.id,
     user: authCtx.user,
     action: 'retail.sale_created',
     entity: 'invoice',
     entityId: sale.id,
-    summaryAr: `إصدار فاتورة مبيعات (${invoiceNo}) بقيمة ${totalUsd}$`,
-    summaryFr: `Facture POS émise (${invoiceNo}) — ${totalUsd}$`,
-    summaryEn: `Issued retail POS invoice (${invoiceNo}) — $${totalUsd}`,
+    summaryAr: `إصدار فاتورة مبيعات (${invoiceNo}) بقيمة ${totalUsd}$ (${resolvedPayment})`,
+    summaryFr: `Facture POS émise (${invoiceNo}) — ${totalUsd}$ (${resolvedPayment})`,
+    summaryEn: `Issued POS invoice (${invoiceNo}) — $${totalUsd} (${resolvedPayment})`,
     ip: getClientIp(req),
   });
   writeStore(store);
@@ -2205,9 +2393,364 @@ app.post('/api/retail/sale', (req, res) => {
     sale,
     retailProducts: filterByTenant(store.retailProducts, tenant.id),
     retailSales: filterByTenant(store.retailSales, tenant.id),
+    clients: filterByTenant(store.clients, tenant.id),
+    commerceAnalytics: computeCommerceAnalytics(store, tenant.id),
     activity: filterByTenant(store.activity, tenant.id),
     metrics: computeSummaryMetrics(store, tenant.id),
   });
+});
+
+// ========================
+// BIZFLOW COMMERCIAL ERP & UNIVERSAL COMMERCE API
+// ========================
+
+app.patch('/api/bizflow/shop-vertical', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+
+  const nextVertical = String(req.body.shopVertical || '').trim();
+  if (!VALID_SHOP_VERTICALS.includes(nextVertical)) {
+    return res.status(400).json({ error: 'نوع التجارة / المحل غير مدعوم' });
+  }
+
+  const org = (store.tenants || []).find((t) => t.id === authCtx.tenant.id);
+  if (!org) return res.status(404).json({ error: 'المؤسسة غير موجودة' });
+
+  org.shopVertical = nextVertical;
+  if (req.body.shopVerticalCustomName !== undefined) {
+    org.shopVerticalCustomName = String(req.body.shopVerticalCustomName).trim();
+  }
+  if (req.body.shopCustomFieldLabel !== undefined) {
+    org.shopCustomFieldLabel = String(req.body.shopCustomFieldLabel).trim();
+  }
+
+  let addedProductsCount = 0;
+  if (req.body.seedStarterCatalog === true && nextVertical !== 'all_commerce') {
+    const starters = createStarterProductsForVertical(
+      nextVertical,
+      org.id,
+      org.shopVerticalCustomName || SHOP_VERTICAL_META[nextVertical]?.labelAr || ''
+    );
+    store.retailProducts.unshift(...starters);
+    addedProductsCount = starters.length;
+  }
+
+  const vLabel = org.shopVertical === 'custom_shop' && org.shopVerticalCustomName
+    ? org.shopVerticalCustomName
+    : SHOP_VERTICAL_META[nextVertical]?.labelAr || nextVertical;
+
+  recordAudit(store, {
+    organizationId: org.id,
+    user: authCtx.user,
+    action: 'commerce.vertical_updated',
+    entity: 'organization',
+    entityId: nextVertical,
+    summaryAr: `تحديث نشاط التجارة والمحل إلى "${vLabel}"${addedProductsCount ? ` + تحميل ${addedProductsCount} أصناف نموذجية` : ''}`,
+    summaryFr: `Activité commerciale mise à jour vers "${vLabel}"`,
+    summaryEn: `Updated commerce vertical to "${nextVertical}"${addedProductsCount ? ` (+${addedProductsCount} starter items)` : ''}`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.json({
+    ok: true,
+    tenant: org,
+    addedProductsCount,
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+app.get('/api/bizflow/commerce-summary', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  res.json({
+    ok: true,
+    analytics: computeCommerceAnalytics(store, authCtx.tenant.id),
+    quotes: filterByTenant(store.bizflowQuotes, authCtx.tenant.id),
+    purchases: filterByTenant(store.bizflowPurchases, authCtx.tenant.id),
+  });
+});
+
+// Quotes / Devis CRUD + 1-Click Convert to Official POS/Commercial Invoice
+app.post('/api/bizflow/quotes', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+
+  const clientName = String(req.body.clientName || '').trim();
+  if (!clientName) return res.status(400).json({ error: 'اسم العميل / المؤسسة مطلوب لعرض السعر' });
+
+  const rawItems = Array.isArray(req.body.items) ? req.body.items : [];
+  if (!rawItems.length) return res.status(400).json({ error: 'أضف بنداً واحداً على الأقل في عرض السعر' });
+
+  let subtotalUsd = 0;
+  const items = rawItems.map((it) => {
+    const qty = Math.max(0.5, Number(it.qty) || 1);
+    const unitPriceUsd = Math.max(0.5, Number(it.unitPriceUsd) || 10);
+    const lineTotalUsd = Math.round(qty * unitPriceUsd * 100) / 100;
+    subtotalUsd += lineTotalUsd;
+    return {
+      productId: it.productId || undefined,
+      nameAr: String(it.nameAr || it.nameEn || 'صنف').trim(),
+      nameEn: String(it.nameEn || it.nameAr || 'Item').trim(),
+      qty,
+      unitPriceUsd,
+      lineTotalUsd,
+    };
+  });
+
+  const tvaPct = Math.min(35, Math.max(0, Number(req.body.tvaPct ?? tenant.tvaRate ?? 19)));
+  const totalUsd = Math.round(subtotalUsd * (1 + tvaPct / 100) * 100) / 100;
+  const validUntil =
+    String(req.body.validUntil || '').trim() ||
+    new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10);
+
+  const quote = {
+    id: `qte-${Date.now()}`,
+    organizationId: tenant.id,
+    tenantId: tenant.id,
+    quoteNo: `DEV-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 899)}`,
+    clientId: req.body.clientId || undefined,
+    clientName,
+    verticalType: VALID_SHOP_VERTICALS.includes(req.body.verticalType) ? req.body.verticalType : tenant.shopVertical || 'grocery',
+    items,
+    subtotalUsd: Math.round(subtotalUsd * 100) / 100,
+    tvaPct,
+    totalUsd,
+    status: ['draft', 'sent', 'accepted', 'rejected'].includes(req.body.status) ? req.body.status : 'draft',
+    validUntil,
+    notes: String(req.body.notes || '').trim(),
+    createdAt: new Date().toISOString().slice(0, 10),
+  };
+
+  store.bizflowQuotes = store.bizflowQuotes || [];
+  store.bizflowQuotes.unshift(quote);
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'bizflow.quote_created',
+    entity: 'quote',
+    entityId: quote.id,
+    summaryAr: `إنشاء عرض سعر (${quote.quoteNo}) للعميل "${quote.clientName}" بقيمة ${quote.totalUsd}$`,
+    summaryFr: `Devis créé (${quote.quoteNo}) pour "${quote.clientName}" — ${quote.totalUsd}$`,
+    summaryEn: `Created quote (${quote.quoteNo}) for "${quote.clientName}" — $${quote.totalUsd}`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({
+    ok: true,
+    quote,
+    bizflowQuotes: filterByTenant(store.bizflowQuotes, tenant.id),
+    commerceAnalytics: computeCommerceAnalytics(store, tenant.id),
+  });
+});
+
+app.patch('/api/bizflow/quotes/:id', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const quote = (store.bizflowQuotes || []).find((q) => q.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, quote)) return;
+  if (req.body.status && ['draft', 'sent', 'accepted', 'rejected'].includes(req.body.status)) {
+    quote.status = req.body.status;
+  }
+  if (req.body.notes !== undefined) quote.notes = String(req.body.notes).trim();
+  writeStore(store);
+  res.json({ ok: true, quote, bizflowQuotes: filterByTenant(store.bizflowQuotes, authCtx.tenant.id) });
+});
+
+app.post('/api/bizflow/quotes/:id/convert', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+  const settings = getTenantSettings(store, tenant.id);
+  const quote = (store.bizflowQuotes || []).find((q) => q.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, quote)) return;
+  if (quote.status === 'converted') {
+    return res.status(400).json({ error: 'تم تحويل عرض السعر هذا مسبقاً إلى فاتورة ✓' });
+  }
+
+  // Deduct stock where matching product exists
+  const saleItems = quote.items.map((it) => {
+    const prod = it.productId ? store.retailProducts.find((p) => p.id === it.productId && p.tenantId === tenant.id) : null;
+    if (prod) {
+      prod.stock = Math.max(0, Math.round((Number(prod.stock) - Number(it.qty)) * 1000) / 1000);
+    }
+    return {
+      productId: prod?.id || it.productId || 'custom',
+      sku: prod?.sku || 'DEV-QTE',
+      nameAr: it.nameAr,
+      nameEn: it.nameEn,
+      qty: it.qty,
+      unit: prod?.unit || 'قطعة',
+      unitPriceUsd: it.unitPriceUsd,
+      costPriceUsd: prod ? Number(prod.costPriceUsd || 0) : Math.round(it.unitPriceUsd * 0.6),
+      lineTotalUsd: it.lineTotalUsd,
+      variantNote: prod ? [prod.variantSize, prod.variantColor].filter(Boolean).join(' / ') : '',
+    };
+  });
+
+  const invoiceNo = `FAC-${Math.floor(2000 + Math.random() * 7999)}`;
+  const now = new Date();
+  const createdAt = `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 5)}`;
+  const totalCost = saleItems.reduce((acc, l) => acc + l.costPriceUsd * l.qty, 0);
+  const qtyTotal = saleItems.reduce((acc, l) => acc + l.qty, 0);
+  const paymentMethod = ['cash', 'cib', 'edahabia', 'card', 'credit'].includes(req.body.paymentMethod)
+    ? req.body.paymentMethod
+    : 'cash';
+
+  const sale = {
+    id: `sal-${Date.now()}`,
+    tenantId: tenant.id,
+    clientId: quote.clientId || undefined,
+    verticalType: quote.verticalType || tenant.shopVertical || 'grocery',
+    invoiceNo,
+    sku: saleItems.length === 1 ? saleItems[0].sku : 'DEV-MULTI',
+    itemNameAr: saleItems.length === 1 ? saleItems[0].nameAr : `${saleItems[0].nameAr} + ${saleItems.length - 1} أصناف`,
+    itemNameEn: saleItems.length === 1 ? saleItems[0].nameEn : `${saleItems[0].nameEn} + ${saleItems.length - 1} items`,
+    items: saleItems,
+    qty: qtyTotal,
+    subtotalUsd: quote.subtotalUsd,
+    discountPct: 0,
+    tvaPct: quote.tvaPct,
+    tvaAmountUsd: Math.round((quote.totalUsd - quote.subtotalUsd) * 100) / 100,
+    totalUsd: quote.totalUsd,
+    profitUsd: Math.round((quote.subtotalUsd - totalCost) * 100) / 100,
+    customerName: quote.clientName,
+    paymentMethod,
+    storeNameAr: settings.storeNameAr || settings.brandNameAr,
+    storeNameEn: settings.storeNameEn || settings.brandNameEn,
+    storeTaxId: tenant.nif || settings.storeTaxId || 'NIF 001916100234891',
+    storeRc: tenant.rc || settings.storeRc || 'RC 16/00-9924315B26',
+    storeAddressAr: tenant.address || settings.storeAddressAr || 'الجزائر',
+    createdAt,
+  };
+
+  store.retailSales.unshift(sale);
+  quote.status = 'converted';
+  quote.convertedInvoiceNo = invoiceNo;
+
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'bizflow.quote_converted',
+    entity: 'invoice',
+    entityId: sale.id,
+    summaryAr: `تحويل عرض السعر (${quote.quoteNo}) إلى فاتورة رسمية (${invoiceNo}) بقيمة ${sale.totalUsd}$`,
+    summaryFr: `Devis (${quote.quoteNo}) converti en facture (${invoiceNo}) — ${sale.totalUsd}$`,
+    summaryEn: `Converted quote (${quote.quoteNo}) to invoice (${invoiceNo}) — $${sale.totalUsd}`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({
+    ok: true,
+    sale,
+    quote,
+    retailProducts: filterByTenant(store.retailProducts, tenant.id),
+    retailSales: filterByTenant(store.retailSales, tenant.id),
+    bizflowQuotes: filterByTenant(store.bizflowQuotes, tenant.id),
+    commerceAnalytics: computeCommerceAnalytics(store, tenant.id),
+    metrics: computeSummaryMetrics(store, tenant.id),
+  });
+});
+
+app.delete('/api/bizflow/quotes/:id', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const existing = (store.bizflowQuotes || []).find((q) => q.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
+  store.bizflowQuotes = store.bizflowQuotes.filter((q) => q.id !== req.params.id);
+  writeStore(store);
+  res.json({ ok: true, bizflowQuotes: filterByTenant(store.bizflowQuotes, authCtx.tenant.id) });
+});
+
+// Supplier Purchases / Goods Receipt -> Automatically Restocks Inventory!
+app.post('/api/bizflow/purchases', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+
+  const supplierName = String(req.body.supplierName || '').trim();
+  const productId = String(req.body.productId || '').trim();
+  const qty = Math.max(1, Number(req.body.qty) || 1);
+  if (!supplierName || !productId) {
+    return res.status(400).json({ error: 'اسم المورد والمنتج مطلوبان لتسجيل فاتورة الشراء' });
+  }
+
+  const prod = store.retailProducts.find((p) => p.id === productId);
+  if (!assertSameTenantOrHq(req, res, authCtx, prod)) return;
+
+  const unitCostUsd = Math.max(0.1, Number(req.body.unitCostUsd) || Number(prod.costPriceUsd) || 10);
+  const totalCostUsd = Math.round(unitCostUsd * qty * 100) / 100;
+  const tvaPct = Math.min(35, Math.max(0, Number(req.body.tvaPct ?? 19)));
+
+  // Restock inventory & update latest unit cost
+  prod.stock = Math.round((Number(prod.stock || 0) + qty) * 1000) / 1000;
+  prod.costPriceUsd = unitCostUsd;
+
+  const purchase = {
+    id: `pur-${Date.now()}`,
+    organizationId: tenant.id,
+    tenantId: tenant.id,
+    branchId: req.body.branchId || undefined,
+    purchaseNo: `ACH-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 899)}`,
+    supplierName,
+    productId: prod.id,
+    productNameAr: prod.nameAr,
+    productNameEn: prod.nameEn,
+    qty,
+    unitCostUsd,
+    totalCostUsd,
+    tvaPct,
+    verticalType: prod.verticalType || tenant.shopVertical || 'grocery',
+    createdAt: new Date().toISOString().slice(0, 10),
+  };
+
+  store.bizflowPurchases = store.bizflowPurchases || [];
+  store.bizflowPurchases.unshift(purchase);
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'bizflow.purchase_received',
+    entity: 'purchase',
+    entityId: purchase.id,
+    summaryAr: `استلام فاتورة شراء (${purchase.purchaseNo}) من "${supplierName}": +${qty} ${prod.unit || 'وحدة'} إلى مخزون "${prod.nameAr}"`,
+    summaryFr: `Réception achat (${purchase.purchaseNo}) de "${supplierName}" : +${qty} en stock`,
+    summaryEn: `Received purchase (${purchase.purchaseNo}) from "${supplierName}": +${qty} restocked`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({
+    ok: true,
+    purchase,
+    retailProducts: filterByTenant(store.retailProducts, tenant.id),
+    bizflowPurchases: filterByTenant(store.bizflowPurchases, tenant.id),
+    commerceAnalytics: computeCommerceAnalytics(store, tenant.id),
+    metrics: computeSummaryMetrics(store, tenant.id),
+  });
+});
+
+app.delete('/api/bizflow/purchases/:id', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const existing = (store.bizflowPurchases || []).find((p) => p.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
+  store.bizflowPurchases = store.bizflowPurchases.filter((p) => p.id !== req.params.id);
+  writeStore(store);
+  res.json({ ok: true, bizflowPurchases: filterByTenant(store.bizflowPurchases, authCtx.tenant.id) });
 });
 
 // ========================

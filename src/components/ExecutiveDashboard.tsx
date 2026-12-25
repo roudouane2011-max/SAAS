@@ -143,12 +143,12 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
     },
     {
       tab: 'retail',
-      titleAr: 'المحلات التجارية و POS',
-      titleEn: 'Retail Stores & POS',
+      titleAr: 'التجارة والمحلات (مطاعم، ملابس، حلويات، خردوات)',
+      titleEn: 'Commerce & Shops (Dining, Fashion, Pastry, Retail)',
       statAr: formatMoney(metrics.retailTotalSalesUsd, currency, lang),
       statEn: formatMoney(metrics.retailTotalSalesUsd, currency, lang),
-      subAr: `أرباح: ${formatMoney(metrics.retailTotalProfitUsd, currency, lang)}`,
-      subEn: `Profit: ${formatMoney(metrics.retailTotalProfitUsd, currency, lang)}`,
+      subAr: `أرباح: ${formatMoney(metrics.retailTotalProfitUsd, currency, lang)} • ${state.bizflowQuotes?.length || 0} عروض`,
+      subEn: `Profit: ${formatMoney(metrics.retailTotalProfitUsd, currency, lang)} • ${state.bizflowQuotes?.length || 0} Quotes`,
       icon: <Store className="w-5 h-5" />,
     },
     {
@@ -247,7 +247,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
                 className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm vip-btn-secondary"
               >
                 <Store className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-                <span>{t(lang, 'المحلات و POS', 'Retail POS')}</span>
+                <span>{t(lang, 'التجارة والمحلات (POS)', 'Commerce & Shops POS')}</span>
               </button>
               <button
                 onClick={() => onNavigate('accounting')}

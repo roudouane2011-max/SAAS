@@ -17,14 +17,16 @@ import {
   TrendingUp,
   Crown,
 } from 'lucide-react';
-import type { AppState, NavTab } from '../types';
+import type { AppState, CommerceVerticalId, NavTab } from '../types';
 import { formatMoney } from '../lib/format';
 import { t } from '../lib/i18n';
 import { api } from '../lib/api';
+import { COMMERCE_VERTICALS } from '../lib/commerceVerticals';
 
 interface HubProps {
   state: AppState;
   onNavigate: (tab: NavTab) => void;
+  onOpenShopVertical?: (verticalId: CommerceVerticalId, createDedicatedOrg?: boolean) => void;
   onStatePatch: (patch: Partial<AppState>) => void;
   onToast: (msg: string) => void;
 }
@@ -32,6 +34,7 @@ interface HubProps {
 export const MultiSectorHubView: React.FC<HubProps> = ({
   state,
   onNavigate,
+  onOpenShopVertical,
   onStatePatch,
   onToast,
 }) => {
@@ -80,16 +83,16 @@ export const MultiSectorHubView: React.FC<HubProps> = ({
     },
     {
       tab: 'retail',
-      titleAr: 'برنامج المحلات التجارية و POS',
-      titleEn: 'Retail Stores & POS VIP',
-      descAr: 'نقطة بيع بالخصم والرسم TVA، إدارة المخزون، وطباعة فاتورة حرارية 80mm وفاتورة تجارية A4',
-      descEn: 'POS checkout with discount & TVA, inventory alerts, 80mm thermal & A4 tax invoices',
-      metricLabelAr: 'مبيعات مسجلة',
-      metricLabelEn: 'POS Sales',
+      titleAr: 'التجارة والمحلات و POS الشامل (مطاعم، ملابس، حلويات، خردوات...)',
+      titleEn: 'Universal Commerce & POS (Restaurants, Clothing, Pastry, Grocery...)',
+      descAr: 'نقطة بيع متكيفة لكل أنواع التجارة والمحلات، عروض أسعار ومشتريات موردين، وطباعة حرارية 80mm وفاتورة A4 جبائية',
+      descEn: 'Adaptive POS for all shops & commerce verticals, quotes, supplier restock, 80mm & A4 tax invoices',
+      metricLabelAr: 'مبيعات التجارة',
+      metricLabelEn: 'Commerce Sales',
       metricValue: formatMoney(metrics.retailTotalSalesUsd, currency, lang),
       icon: <Store className="w-6 h-6" />,
-      badgeAr: 'حراري 80mm + A4',
-      badgeEn: 'Thermal + A4',
+      badgeAr: 'كل أنواع المحلات',
+      badgeEn: 'All Shops & POS',
     },
     {
       tab: 'accounting',
@@ -307,6 +310,80 @@ export const MultiSectorHubView: React.FC<HubProps> = ({
             </div>
           </div>
         ))}
+      </div>
+
+      {/* UNIVERSAL COMMERCE & SHOPS VERTICALS SHOWCASE (Phase 3 BizFlow Commercial Core) */}
+      <div className="vip-surface-gold p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="text-lg font-extrabold flex items-center gap-2">
+              <Store className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
+              <span>
+                {t(
+                  lang,
+                  'منظومة التجارة والمحلات الشاملة — اختر نشاطك وافتح نقطة البيع فوراً',
+                  'Universal Commerce & Shops Suite — Pick Your Shop & Launch POS Instantly',
+                  'Suite Universelle Commerce & Magasins — Lancez votre Caisse en 1 clic'
+                )}
+              </span>
+            </h3>
+            <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
+              {t(
+                lang,
+                'المطاعم والمقاهي، محلات الملابس والأزياء، محلات الحلويات والمخابز، الخردوات والبقالة، مواد البناء، الإلكترونيات، العطور، الجملة، وأي محل تجاري تريده — بكتالوج ونقطة بيع متكيفة تلقائياً.',
+                'Restaurants & cafés, clothing & fashion stores, pastry & bakeries, grocery & hardware, electronics, cosmetics, wholesale, and any custom shop — adaptive catalog & POS built in.'
+              )}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {COMMERCE_VERTICALS.map((v) => (
+            <div
+              key={v.id}
+              className="p-4 rounded-2xl border flex flex-col justify-between gap-3 transition-all hover:scale-[1.01]"
+              style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}
+            >
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-2xl">{v.emoji}</span>
+                    <span className="font-extrabold text-sm">
+                      {lang === 'ar' ? v.labelAr : lang === 'fr' ? v.labelFr : v.labelEn}
+                    </span>
+                  </div>
+                  <span
+                    className="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0"
+                    style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }}
+                  >
+                    {lang === 'ar' ? v.badgeAr : lang === 'fr' ? v.badgeFr : v.badgeEn}
+                  </span>
+                </div>
+                <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                  {t(lang, v.descAr, v.descEn, v.descFr)}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                <button
+                  type="button"
+                  onClick={() => (onOpenShopVertical ? onOpenShopVertical(v.id, false) : onNavigate('retail'))}
+                  className="flex-1 py-1.5 px-2.5 rounded-xl text-[11px] font-extrabold vip-btn-primary flex items-center justify-center gap-1"
+                >
+                  <span>{t(lang, 'تفعيل بالمحل الحالي', 'Open in Current Shop', 'Activer ici')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => (onOpenShopVertical ? onOpenShopVertical(v.id, true) : onNavigate('retail'))}
+                  className="py-1.5 px-2.5 rounded-xl text-[11px] font-bold vip-btn-secondary flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{t(lang, 'مساحة معزولة', 'New Workspace', 'Espace Dédié')}</span>
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* Extra & Expandable Sectors ("وغيرها") + Custom Sector Builder */}

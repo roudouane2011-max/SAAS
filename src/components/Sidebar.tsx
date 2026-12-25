@@ -113,11 +113,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         },
         {
           id: 'retail',
-          labelAr: 'المحلات وفواتير POS',
+          labelAr: 'التجارة والمحلات و POS',
           labelFr: 'Commerce & POS',
-          labelEn: 'Retail & POS Invoices',
+          labelEn: 'Commerce & Shops POS',
           icon: <Store className="w-[17px] h-[17px]" />,
-          badge: metrics.retailLowStockCount > 0 ? `!${metrics.retailLowStockCount}` : undefined,
+          badge: metrics.retailLowStockCount > 0 ? `!${metrics.retailLowStockCount}` : `${state.retailProducts?.length || 0}`,
         },
         {
           id: 'accounting',

@@ -247,6 +247,45 @@ CREATE TABLE IF NOT EXISTS finance_transactions (
 );
 CREATE INDEX IF NOT EXISTS idx_finance_org ON finance_transactions(organization_id, txn_date DESC);
 
+CREATE TABLE IF NOT EXISTS bizflow_quotes (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  quote_no TEXT NOT NULL,
+  contact_id TEXT REFERENCES crm_contacts(id) ON DELETE SET NULL,
+  client_name TEXT NOT NULL,
+  vertical_type TEXT NOT NULL DEFAULT 'grocery',
+  items JSONB NOT NULL DEFAULT '[]'::jsonb,
+  subtotal_usd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  tva_pct NUMERIC(5,2) NOT NULL DEFAULT 19.00,
+  total_usd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'sent', 'accepted', 'converted', 'rejected')),
+  valid_until DATE,
+  converted_invoice_no TEXT,
+  notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, quote_no)
+);
+CREATE INDEX IF NOT EXISTS idx_quotes_org ON bizflow_quotes(organization_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS bizflow_purchases (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  branch_id TEXT REFERENCES branches(id) ON DELETE SET NULL,
+  purchase_no TEXT NOT NULL,
+  supplier_name TEXT NOT NULL,
+  product_id TEXT REFERENCES catalog_items(id) ON DELETE SET NULL,
+  product_name_ar TEXT NOT NULL,
+  product_name_en TEXT NOT NULL,
+  qty NUMERIC(12,3) NOT NULL DEFAULT 1,
+  unit_cost_usd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  total_cost_usd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  tva_pct NUMERIC(5,2) NOT NULL DEFAULT 19.00,
+  vertical_type TEXT NOT NULL DEFAULT 'grocery',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, purchase_no)
+);
+CREATE INDEX IF NOT EXISTS idx_purchases_org ON bizflow_purchases(organization_id, created_at DESC);
+
 -- ============================================================================
 -- 4. ROW LEVEL SECURITY (RLS) — STRICT TENANT ISOLATION AT DATABASE ENGINE LEVEL
 -- ============================================================================
@@ -260,6 +299,8 @@ ALTER TABLE crm_contacts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE catalog_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sales_documents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE finance_transactions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bizflow_quotes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bizflow_purchases ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS tenant_isolation_branches ON branches;
 CREATE POLICY tenant_isolation_branches ON branches
@@ -303,5 +344,25 @@ CREATE POLICY tenant_isolation_sales ON sales_documents
 
 DROP POLICY IF EXISTS tenant_isolation_finance ON finance_transactions;
 CREATE POLICY tenant_isolation_finance ON finance_transactions
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_quotes ON bizflow_quotes;
+CREATE POLICY tenant_isolation_quotes ON bizflow_quotes
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_purchases ON bizflow_purchases;
+CREATE POLICY tenant_isolation_purchases ON bizflow_purchases
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_quotes ON bizflow_quotes;
+CREATE POLICY tenant_isolation_quotes ON bizflow_quotes
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_purchases ON bizflow_purchases;
+CREATE POLICY tenant_isolation_purchases ON bizflow_purchases
   USING (organization_id = current_org_id())
   WITH CHECK (organization_id = current_org_id());

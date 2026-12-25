@@ -2,11 +2,16 @@ import type {
   AiAdvisorResponse,
   AppState,
   AuditLogEntry,
+  BizFlowPurchase,
+  BizFlowQuote,
   Branch,
+  CommerceAnalytics,
+  CommerceVerticalId,
   MarketplaceAppItem,
   NoCodeCustomField,
   OrgMember,
   PlatformOverview,
+  RetailSale,
   SaasSettings,
   SubscriptionLifecycle,
   Tenant,
@@ -106,6 +111,8 @@ export const api = {
     orgNameFr?: string;
     orgNameEn?: string;
     industry: string;
+    shopVertical?: CommerceVerticalId | 'all_commerce';
+    shopVerticalCustomName?: string;
     paymentProvider: 'chargily' | 'stripe';
   }) =>
     reqJson<{
@@ -241,40 +248,104 @@ export const api = {
   addSchoolClass: (payload: Record<string, unknown>) =>
     reqJson<{ schoolClasses: AppState['schoolClasses'] }>('/api/schools/classes', payload),
 
-  // Retail POS
+  // Retail POS & Universal Commerce (All Shops: Restaurants, Clothing, Pastry, Grocery, Hardware, Electronics, Cosmetics, Wholesale, Custom)
   addRetailProduct: (payload: Record<string, unknown>) =>
-    reqJson<{ retailProducts: AppState['retailProducts']; metrics: AppState['metrics'] }>(
-      '/api/retail/products',
-      payload
-    ),
+    reqJson<{
+      product: AppState['retailProducts'][number];
+      retailProducts: AppState['retailProducts'];
+      commerceAnalytics?: CommerceAnalytics;
+      metrics: AppState['metrics'];
+    }>('/api/retail/products', payload),
 
   updateRetailProduct: (id: string, patch: Record<string, unknown>) =>
-    reqJson<{ retailProducts: AppState['retailProducts']; metrics: AppState['metrics'] }>(
-      `/api/retail/products/${id}`,
-      patch,
-      'PATCH'
-    ),
+    reqJson<{
+      product: AppState['retailProducts'][number];
+      retailProducts: AppState['retailProducts'];
+      commerceAnalytics?: CommerceAnalytics;
+      metrics: AppState['metrics'];
+    }>(`/api/retail/products/${id}`, patch, 'PATCH'),
 
   deleteRetailProduct: (id: string) =>
     fetch(`/api/retail/products/${id}`, { method: 'DELETE', headers: buildHeaders() }).then((r) =>
-      handleJson<{ retailProducts: AppState['retailProducts']; metrics: AppState['metrics'] }>(r)
+      handleJson<{
+        retailProducts: AppState['retailProducts'];
+        commerceAnalytics?: CommerceAnalytics;
+        metrics: AppState['metrics'];
+      }>(r)
     ),
 
-  executeRetailSale: (payload: {
-    productId: string;
-    qty: number;
-    customerName: string;
-    paymentMethod: 'cash' | 'cib' | 'card';
-    discountPct?: number;
-    tvaPct?: number;
-  }) =>
+  executeRetailSale: (payload: Record<string, unknown>) =>
     reqJson<{
-      sale: AppState['retailSales'][number];
+      sale: RetailSale;
       retailProducts: AppState['retailProducts'];
       retailSales: AppState['retailSales'];
+      clients?: AppState['clients'];
+      commerceAnalytics?: CommerceAnalytics;
       activity: AppState['activity'];
       metrics: AppState['metrics'];
     }>('/api/retail/sale', payload),
+
+  // BizFlow Commercial ERP & Universal Commerce Verticals
+  updateShopVertical: (payload: {
+    shopVertical: CommerceVerticalId | 'all_commerce';
+    shopVerticalCustomName?: string;
+    shopCustomFieldLabel?: string;
+    seedStarterCatalog?: boolean;
+  }) =>
+    reqJson<{
+      ok: boolean;
+      tenant: Tenant;
+      addedProductsCount: number;
+      state: AppState;
+    }>('/api/bizflow/shop-vertical', payload, 'PATCH'),
+
+  getCommerceSummary: () =>
+    fetch('/api/bizflow/commerce-summary', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; analytics: CommerceAnalytics; quotes: BizFlowQuote[]; purchases: BizFlowPurchase[] }>(r)
+    ),
+
+  createQuote: (payload: Record<string, unknown>) =>
+    reqJson<{
+      ok: boolean;
+      quote: BizFlowQuote;
+      bizflowQuotes: BizFlowQuote[];
+      commerceAnalytics: CommerceAnalytics;
+    }>('/api/bizflow/quotes', payload),
+
+  updateQuote: (id: string, patch: Record<string, unknown>) =>
+    reqJson<{ ok: boolean; quote: BizFlowQuote; bizflowQuotes: BizFlowQuote[] }>(`/api/bizflow/quotes/${id}`, patch, 'PATCH'),
+
+  convertQuote: (id: string, paymentMethod = 'cash') =>
+    reqJson<{
+      ok: boolean;
+      sale: RetailSale;
+      quote: BizFlowQuote;
+      retailProducts: AppState['retailProducts'];
+      retailSales: AppState['retailSales'];
+      bizflowQuotes: BizFlowQuote[];
+      commerceAnalytics: CommerceAnalytics;
+      metrics: AppState['metrics'];
+    }>(`/api/bizflow/quotes/${id}/convert`, { paymentMethod }),
+
+  deleteQuote: (id: string) =>
+    fetch(`/api/bizflow/quotes/${id}`, { method: 'DELETE', headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; bizflowQuotes: BizFlowQuote[] }>(r)
+    ),
+
+  createPurchase: (payload: Record<string, unknown>) =>
+    reqJson<{
+      ok: boolean;
+      purchase: BizFlowPurchase;
+      retailProducts: AppState['retailProducts'];
+      bizflowPurchases: BizFlowPurchase[];
+      commerceAnalytics: CommerceAnalytics;
+      metrics: AppState['metrics'];
+    }>('/api/bizflow/purchases', payload),
+
+  deletePurchase: (id: string) =>
+    fetch(`/api/bizflow/purchases/${id}`, { method: 'DELETE', headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; bizflowPurchases: BizFlowPurchase[] }>(r)
+    ),
 
   // Accounting, Budgets & Fixed Assets
   addAccountingEntry: (payload: Record<string, unknown>) =>
@@ -453,7 +524,13 @@ export const api = {
       handleJson<{ ok: boolean; apps: MarketplaceAppItem[]; organizationId: string }>(r)
     ),
 
-  provisionAppTrial: (payload: { appId: string; createDedicatedOrg?: boolean; orgNameAr?: string }) =>
+  provisionAppTrial: (payload: {
+    appId: string;
+    createDedicatedOrg?: boolean;
+    orgNameAr?: string;
+    shopVertical?: CommerceVerticalId | 'all_commerce';
+    shopVerticalCustomName?: string;
+  }) =>
     reqJson<{
       ok: boolean;
       provisionedForNewOrg: boolean;
