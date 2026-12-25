@@ -223,3 +223,157 @@ export function transferLicenseDevice(store, { licenseId, tenantId, deviceLabel 
   license.lastTransferredAt = license.deviceBoundAt;
   return license;
 }
+
+/* ---------------- Wave 9C — owner licensing console (HQ) ---------------- */
+
+export function updateStoreProgram(store, programId, patch = {}) {
+  ensureStorefrontStore(store);
+  const program = store.storePrograms.find((p) => p.id === programId);
+  if (!program) throw new StorefrontError('program_not_found', `Unknown program: ${programId}`);
+  if (patch.priceDzd !== undefined) {
+    const price = Number(patch.priceDzd);
+    if (!Number.isFinite(price) || price <= 0) throw new StorefrontError('invalid_price', 'priceDzd must be a positive number');
+    program.priceDzd = Math.round(price);
+    program.sample = false; // an owner-set price is a final price, not a sample
+  }
+  if (patch.version !== undefined) {
+    const version = String(patch.version).trim();
+    if (!version || version.length > 30) throw new StorefrontError('invalid_version', 'version must be a short non-empty string');
+    program.version = version;
+  }
+  program.updatedAt = new Date().toISOString();
+  return program;
+}
+
+/**
+ * Manual license issuance for cash-on-install sales (the owner installs the
+ * program in the shop and gets paid in person — activation must not wait
+ * for 9E online payments). Converts a live trial in place, extends a live
+ * active license, otherwise creates a fresh active record.
+ * Returns { license, mode: 'created' | 'converted' | 'extended' }.
+ */
+export function issueManualLicense(store, { programId, tenantId, userEmail = '', months = 12, deviceLabel = null } = {}) {
+  ensureStorefrontStore(store);
+  const program = store.storePrograms.find((p) => p.id === programId && p.status !== 'archived');
+  if (!program) throw new StorefrontError('program_not_found', `Unknown program: ${programId}`);
+  if (!tenantId) throw new StorefrontError('tenant_required', 'tenantId is required');
+  const spanMonths = Number.isFinite(Number(months)) ? Math.min(Math.max(Math.round(Number(months)), 1), 36) : 12;
+  const now = Date.now();
+  const spanMs = spanMonths * 30 * 86400000;
+  const mine = store.programLicenses.filter((l) => l.programId === programId && l.tenantId === tenantId);
+  const liveActive = mine.find((l) => l.status === 'active' && Date.parse(l.endsAt) > now);
+  if (liveActive) {
+    liveActive.endsAt = new Date(Date.parse(liveActive.endsAt) + spanMs).toISOString();
+    liveActive.source = 'owner-issued-cash';
+    return { license: liveActive, mode: 'extended' };
+  }
+  const liveTrial = mine.find((l) => l.status === 'trial');
+  if (liveTrial) {
+    liveTrial.status = 'active';
+    liveTrial.source = 'owner-issued-cash';
+    liveTrial.startedAt = new Date(now).toISOString();
+    liveTrial.endsAt = new Date(now + spanMs).toISOString();
+    if (deviceLabel && !liveTrial.deviceLabel) {
+      liveTrial.deviceLabel = String(deviceLabel).trim() || null;
+      if (liveTrial.deviceLabel) liveTrial.deviceBoundAt = new Date(now).toISOString();
+    }
+    return { license: liveTrial, mode: 'converted' };
+  }
+  const license = {
+    id: `lic-${now}-${Math.floor(100 + Math.random() * 899)}`,
+    programId,
+    tenantId,
+    userEmail,
+    status: 'active',
+    source: 'owner-issued-cash',
+    startedAt: new Date(now).toISOString(),
+    endsAt: new Date(now + spanMs).toISOString(),
+    deviceLabel: deviceLabel ? String(deviceLabel).trim() || null : null,
+    deviceBoundAt: deviceLabel ? new Date(now).toISOString() : null,
+    transferCount: 0,
+    lastTransferredAt: null,
+    createdAt: new Date(now).toISOString(),
+  };
+  store.programLicenses.unshift(license);
+  return { license, mode: 'created' };
+}
+
+function parseTxDate(s) {
+  if (!s) return NaN;
+  return Date.parse(String(s).replace(' ', 'T'));
+}
+
+/**
+ * Owner dashboard aggregation over the SAME records the storefront and
+ * customer account use (programLicenses + storePrograms) plus the billing
+ * ledger (paymentTransactions, paid DZD). KPI "customers" counts license
+ * rows exactly like the approved model (one row per customer+program).
+ */
+export function summarizeOwnerLicensing(store) {
+  ensureStorefrontStore(store);
+  const now = Date.now();
+  const programsById = new Map(store.storePrograms.map((p) => [p.id, p]));
+  const tenantsById = new Map((Array.isArray(store.tenants) ? store.tenants : []).map((t) => [t.id, t]));
+  const orgOf = (id) => tenantsById.get(id)?.orgNameAr || tenantsById.get(id)?.orgNameEn || id;
+
+  const rows = store.programLicenses.map((l) => ({
+    licenseId: l.id,
+    programId: l.programId,
+    programName: programsById.get(l.programId)?.name || l.programId,
+    tenantId: l.tenantId,
+    orgName: orgOf(l.tenantId),
+    userEmail: l.userEmail || '',
+    status: l.status,
+    effectiveStatus: effectiveLicenseStatus(l, now),
+    daysRemaining: licenseDaysRemaining(l, now),
+    startedAt: l.startedAt,
+    endsAt: l.endsAt,
+    deviceLabel: l.deviceLabel || null,
+    transferCount: Number(l.transferCount || 0),
+    source: l.source,
+  }));
+  rows.sort((a, b) => Date.parse(b.startedAt || 0) - Date.parse(a.startedAt || 0));
+
+  const trials = rows.filter((r) => r.effectiveStatus === 'trial');
+  const actives = rows.filter((r) => r.effectiveStatus === 'active');
+  const expiringTrials = trials
+    .filter((r) => r.daysRemaining <= 3)
+    .sort((a, b) => a.daysRemaining - b.daysRemaining);
+
+  const monthStart = new Date(now);
+  monthStart.setDate(1);
+  monthStart.setHours(0, 0, 0, 0);
+  const paidDzd = (Array.isArray(store.paymentTransactions) ? store.paymentTransactions : [])
+    .filter((tx) => tx.status === 'paid' && tx.currency === 'DZD' && Number(tx.amountDzd) > 0);
+  const thisMonth = paidDzd.filter((tx) => {
+    const t = parseTxDate(tx.createdAt);
+    return Number.isFinite(t) && t >= monthStart.getTime();
+  });
+  const monthSalesDzd = thisMonth.reduce((s, tx) => s + Number(tx.amountDzd || 0), 0);
+  const recentPayments = paidDzd.slice(0, 8).map((tx) => ({
+    id: tx.id,
+    tenantId: tx.tenantId,
+    orgName: tx.orgNameAr || tx.orgNameEn || orgOf(tx.tenantId),
+    invoiceNo: tx.invoiceNo || null,
+    planCode: tx.planCode || null,
+    gateway: tx.gateway || null,
+    amountDzd: Number(tx.amountDzd || 0),
+    date: tx.createdAt || null,
+  }));
+
+  return {
+    generatedAt: new Date(now).toISOString(),
+    kpis: {
+      customers: rows.length,
+      activeTrials: trials.length,
+      activeLicenses: actives.length,
+      expiredLicenses: rows.filter((r) => r.effectiveStatus === 'expired').length,
+      monthSalesDzd,
+      monthSalesCount: thisMonth.length,
+    },
+    expiringTrials,
+    customers: rows,
+    recentPayments,
+    programs: listStorefrontPrograms(store),
+  };
+}

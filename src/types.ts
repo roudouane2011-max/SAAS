@@ -26,6 +26,7 @@ export type NavTab =
   | 'ai_engineering'
   | 'dev_store'
   | 'my_programs'
+  | 'owner_licensing'
   | 'portal'
   | 'auto_parts'
   | 'roadmap'
@@ -1804,6 +1805,43 @@ export interface MyProgramLicense extends ProgramLicense {
   deviceBoundAt?: string | null;
   transferCount?: number;
   lastTransferredAt?: string | null;
+}
+
+export interface OwnerLicenseRow {
+  licenseId: string;
+  programId: string;
+  programName: string;
+  tenantId: string;
+  orgName: string;
+  userEmail: string;
+  status: string;
+  effectiveStatus: string;
+  daysRemaining: number;
+  startedAt: string;
+  endsAt: string;
+  deviceLabel: string | null;
+  transferCount: number;
+  source: string;
+}
+
+export interface OwnerPaymentRow {
+  id: string;
+  tenantId: string;
+  orgName: string;
+  invoiceNo: string | null;
+  planCode: string | null;
+  gateway: string | null;
+  amountDzd: number;
+  date: string | null;
+}
+
+export interface OwnerLicensingOverview {
+  generatedAt: string;
+  kpis: { customers: number; activeTrials: number; activeLicenses: number; expiredLicenses: number; monthSalesDzd: number; monthSalesCount: number };
+  expiringTrials: OwnerLicenseRow[];
+  customers: OwnerLicenseRow[];
+  recentPayments: OwnerPaymentRow[];
+  programs: StoreProgram[];
 }
 
 export interface AiFinding {
