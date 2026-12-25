@@ -2,6 +2,7 @@ import React from 'react';
 import {
   LayoutDashboard,
   Store,
+  KeyRound,
   Building2,
   Grid2x2,
   GraduationCap,
@@ -214,6 +215,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           labelEn: 'Program Store — EL GOLEA DEV',
           icon: <Store className="w-[17px] h-[17px]" />,
           badge: '9A',
+        },
+        {
+          id: 'my_programs',
+          labelAr: 'حسابي — برامجي وتراخيصي',
+          labelFr: 'Mon compte — programmes & licences',
+          labelEn: 'My Account — Programs & Licenses',
+          icon: <KeyRound className="w-[17px] h-[17px]" />,
+          badge: '9B',
         },
         {
           id: 'portal',
