@@ -1,0 +1,294 @@
+export type VipTheme = 'gold' | 'emerald' | 'sapphire' | 'ivory';
+export type Language = 'ar' | 'en';
+export type Currency = 'DZD' | 'USD' | 'EUR';
+export type NavTab =
+  | 'dashboard'
+  | 'hub'
+  | 'schools'
+  | 'retail'
+  | 'accounting'
+  | 'clinics'
+  | 'clients'
+  | 'billing'
+  | 'operations'
+  | 'roadmap'
+  | 'studio';
+
+export type ClientTier = 'DIAMOND' | 'PLATINUM' | 'GOLD' | 'PRO';
+export type ClientStatus = 'vip_concierge' | 'active' | 'trial';
+export type TaskStage = 'todo' | 'in_progress' | 'done';
+export type TaskPriority = 'vip' | 'high' | 'medium';
+
+export interface SaasSettings {
+  brandNameAr: string;
+  brandNameEn: string;
+  taglineAr: string;
+  taglineEn: string;
+  founderName: string;
+  founderNameEn: string;
+  founderEmail: string;
+  theme: VipTheme;
+  language: Language;
+  currency: Currency;
+  ambientGlow: boolean;
+  glassEffect: boolean;
+  founderTier: string;
+}
+
+export interface VipClient {
+  id: string;
+  name: string;
+  nameEn: string;
+  contact: string;
+  contactEn: string;
+  email: string;
+  countryAr: string;
+  countryEn: string;
+  sector: string;
+  tier: ClientTier;
+  mrrUsd: number;
+  status: ClientStatus;
+  joinedAt: string;
+}
+
+export interface SaasPlan {
+  id: string;
+  code: string;
+  nameAr: string;
+  nameEn: string;
+  badgeAr: string;
+  badgeEn: string;
+  sectorTagAr: string;
+  sectorTagEn: string;
+  priceMonthlyUsd: number;
+  priceYearlyUsd: number;
+  priceMonthlyDzd: number;
+  popular: boolean;
+  vip: boolean;
+  subscribers: number;
+  featuresAr: string[];
+  featuresEn: string[];
+}
+
+export interface LaunchTask {
+  id: string;
+  titleAr: string;
+  titleEn: string;
+  categoryAr: string;
+  categoryEn: string;
+  priority: TaskPriority;
+  stage: TaskStage;
+}
+
+export interface RoadmapStep {
+  id: string;
+  labelAr: string;
+  labelEn: string;
+  done: boolean;
+}
+
+export interface RoadmapPhase {
+  id: string;
+  number: number;
+  titleAr: string;
+  titleEn: string;
+  subtitleAr: string;
+  subtitleEn: string;
+  durationAr: string;
+  durationEn: string;
+  budgetAr: string;
+  budgetEn: string;
+  goalAr: string;
+  goalEn: string;
+  tools: string[];
+  steps: RoadmapStep[];
+}
+
+export interface ConciergeTicket {
+  id: string;
+  code: string;
+  subjectAr: string;
+  subjectEn: string;
+  priority: string;
+  status: 'in_progress' | 'completed';
+  createdAt: string;
+}
+
+export interface ActivityEvent {
+  id: string;
+  type: 'client' | 'vip' | 'billing' | 'roadmap' | 'school' | 'retail' | 'accounting' | 'clinic';
+  textAr: string;
+  textEn: string;
+  timeAr: string;
+  timeEn: string;
+}
+
+export interface MonthlyPoint {
+  monthAr: string;
+  monthEn: string;
+  mrrUsd: number;
+  vipClients: number;
+}
+
+// 1. Schools Module Types
+export interface SchoolClass {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  teacherAr: string;
+  teacherEn: string;
+  room: string;
+  monthlyFeeUsd: number;
+}
+
+export interface SchoolStudent {
+  id: string;
+  name: string;
+  nameEn: string;
+  classId: string;
+  classNameAr: string;
+  classNameEn: string;
+  guardianName: string;
+  guardianPhone: string;
+  feeTotalUsd: number;
+  feePaidUsd: number;
+  attendance: 'present' | 'absent' | 'late';
+  enrolledAt: string;
+}
+
+// 2. Retail Stores & POS Module Types
+export interface RetailProduct {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  sku: string;
+  categoryAr: string;
+  categoryEn: string;
+  sellPriceUsd: number;
+  costPriceUsd: number;
+  stock: number;
+  minStockAlert: number;
+}
+
+export interface RetailSale {
+  id: string;
+  invoiceNo: string;
+  itemNameAr: string;
+  itemNameEn: string;
+  qty: number;
+  totalUsd: number;
+  profitUsd: number;
+  customerName: string;
+  paymentMethod: 'cash' | 'cib' | 'card';
+  createdAt: string;
+}
+
+// 3. Accountants & Financial Ledger Module Types
+export interface AccountingEntry {
+  id: string;
+  type: 'income' | 'expense';
+  categoryAr: string;
+  categoryEn: string;
+  labelAr: string;
+  labelEn: string;
+  amountUsd: number;
+  date: string;
+  reference: string;
+}
+
+export interface AccountantFiling {
+  id: string;
+  clientName: string;
+  filingTypeAr: string;
+  filingTypeEn: string;
+  dueDate: string;
+  feeUsd: number;
+  status: 'completed' | 'in_progress' | 'pending';
+}
+
+// 4. Clinics & Appointments Module Types
+export interface ClinicAppointment {
+  id: string;
+  patientName: string;
+  doctorAr: string;
+  doctorEn: string;
+  specialtyAr: string;
+  specialtyEn: string;
+  time: string;
+  feeUsd: number;
+  status: 'confirmed' | 'waiting' | 'completed' | 'cancelled';
+}
+
+// 5. Custom & Extra Sectors ("وغيرها") Module Types
+export interface CustomSector {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  descAr: string;
+  descEn: string;
+  iconKey: string;
+  monthlyRevUsd: number;
+  activeAccounts: number;
+  growthPct: number;
+  status: 'active' | 'vip_concierge';
+}
+
+export interface SummaryMetrics {
+  mrrUsd: number;
+  arrUsd: number;
+  activeClientsCount: number;
+  vipClientsCount: number;
+  totalSubscribers: number;
+  retentionRate: number;
+  churnRate: number;
+  growthRate: number;
+  uptime: number;
+  roadmapPercent: number;
+  completedSteps: number;
+  totalSteps: number;
+  launchReadiness: number;
+  monthlyHistory: MonthlyPoint[];
+  // Multi-Industry Aggregated Metrics
+  sectorsCount: number;
+  schoolStudentsCount: number;
+  schoolCollectedUsd: number;
+  schoolRemainingUsd: number;
+  schoolAttendanceRate: number;
+  retailTotalSalesUsd: number;
+  retailTotalProfitUsd: number;
+  retailLowStockCount: number;
+  accountingIncomeUsd: number;
+  accountingExpenseUsd: number;
+  accountingNetProfitUsd: number;
+  clinicAppointmentsCount: number;
+  clinicRevenueUsd: number;
+  customSectorsRevUsd: number;
+}
+
+export interface AppState {
+  settings: SaasSettings;
+  clients: VipClient[];
+  plans: SaasPlan[];
+  tasks: LaunchTask[];
+  roadmap: RoadmapPhase[];
+  conciergeTickets: ConciergeTicket[];
+  activity: ActivityEvent[];
+  monthlyHistory: MonthlyPoint[];
+  // Multi-Industry Modules
+  schoolClasses: SchoolClass[];
+  schoolStudents: SchoolStudent[];
+  retailProducts: RetailProduct[];
+  retailSales: RetailSale[];
+  accountingEntries: AccountingEntry[];
+  accountantFilings: AccountantFiling[];
+  clinicAppointments: ClinicAppointment[];
+  customSectors: CustomSector[];
+  metrics: SummaryMetrics;
+}
+
+export interface AiAdvisorResponse {
+  readinessScore: number;
+  generatedAt: string;
+  recommendationsAr: { title: string; detail: string; impact: string }[];
+  recommendationsEn: { title: string; detail: string; impact: string }[];
+}

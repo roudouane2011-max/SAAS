@@ -1,0 +1,302 @@
+import React, { useEffect, useState } from 'react';
+import { Crown, CheckCircle2, AlertCircle } from 'lucide-react';
+import type { AppState, NavTab, SaasSettings } from './types';
+import { api } from './lib/api';
+import { t } from './lib/i18n';
+import { Sidebar } from './components/Sidebar';
+import { Header } from './components/Header';
+import { ExecutiveDashboard } from './components/ExecutiveDashboard';
+import { MultiSectorHubView } from './components/MultiSectorHubView';
+import { SchoolsSuiteView } from './components/SchoolsSuiteView';
+import { RetailPosSuiteView } from './components/RetailPosSuiteView';
+import { AccountingSuiteView } from './components/AccountingSuiteView';
+import { ClinicsSuiteView } from './components/ClinicsSuiteView';
+import { VipClientsView } from './components/VipClientsView';
+import { VipBillingView } from './components/VipBillingView';
+import { VipOperationsView } from './components/VipOperationsView';
+import { SaasRoadmapView } from './components/SaasRoadmapView';
+import { VipBrandStudioView } from './components/VipBrandStudioView';
+import { VipMemberModal } from './components/VipMemberModal';
+
+export default function App() {
+  const [state, setState] = useState<AppState | null>(null);
+  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [memberModalOpen, setMemberModalOpen] = useState(false);
+  const [openAddClientOnMount, setOpenAddClientOnMount] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+  };
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 3400);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    api
+      .getState()
+      .then((data) => {
+        setState(data);
+        setLoading(false);
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : 'Failed to load VIP workspace');
+        setLoading(false);
+      });
+  }, []);
+
+  useEffect(() => {
+    if (!state) return;
+    const html = document.documentElement;
+    html.setAttribute('data-theme', state.settings.theme);
+    html.setAttribute('dir', state.settings.language === 'ar' ? 'rtl' : 'ltr');
+    html.setAttribute('lang', state.settings.language);
+  }, [state?.settings.theme, state?.settings.language]);
+
+  const handleStatePatch = (patch: Partial<AppState>) => {
+    setState((prev) => (prev ? { ...prev, ...patch } : prev));
+  };
+
+  const handleUpdateSettings = async (patch: Partial<SaasSettings>) => {
+    if (!state) return;
+    setState((prev) => (prev ? { ...prev, settings: { ...prev.settings, ...patch } } : prev));
+    try {
+      const res = await api.updateSettings(patch);
+      setState((prev) => (prev ? { ...prev, settings: res.settings, metrics: res.metrics } : prev));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error saving settings');
+    }
+  };
+
+  const handleResetDemo = async () => {
+    try {
+      const fresh = await api.resetDemo();
+      setState(fresh);
+      showToast(t(fresh.settings.language, 'تمت استعادة بيانات المنظومة الشاملة VIP بنجاح ✓', 'All-in-One VIP workspace restored ✓'));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error');
+    }
+  };
+
+  const handleQuickAddClient = () => {
+    setActiveTab('clients');
+    setOpenAddClientOnMount(true);
+  };
+
+  const handleQuickConcierge = () => {
+    setActiveTab('clients');
+    showToast(
+      t(
+        state?.settings.language || 'ar',
+        'يمكنك إرسال طلب كونسيرج VIP جديد من صندوق الكونسيرج أدناه',
+        'Submit a new VIP Concierge request in the Concierge Desk below'
+      )
+    );
+  };
+
+  if (loading) {
+    return (
+      <div
+        className="min-h-screen flex flex-col items-center justify-center gap-4 p-6"
+        style={{ background: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
+      >
+        <div
+          className="w-16 h-16 rounded-2xl flex items-center justify-center animate-pulse"
+          style={{ background: 'var(--accent-gradient)', color: 'var(--accent-btn-text)' }}
+        >
+          <Crown className="w-8 h-8" />
+        </div>
+        <div className="text-lg font-extrabold tracking-wide">
+          جاري تشغيل منظومة نُخبة الشاملة VIP (المدارس • المحلات • المحاسبة • العيادات)...
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !state) {
+    return (
+      <div
+        className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center"
+        style={{ background: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
+      >
+        <AlertCircle className="w-10 h-10 text-rose-400" />
+        <div className="text-lg font-bold">{error || 'تعذر تحميل المنصة'}</div>
+        <button onClick={() => window.location.reload()} className="px-5 py-2.5 rounded-xl text-sm vip-btn-primary">
+          إعادة المحاولة
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="min-h-screen relative flex w-full"
+      style={{ background: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
+    >
+      {state.settings.ambientGlow && (
+        <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
+          <div
+            className="absolute -top-32 end-[-6rem] w-[460px] h-[460px] rounded-full blur-[120px]"
+            style={{ background: 'var(--ambient-1)' }}
+          />
+          <div
+            className="absolute bottom-[-10rem] start-[18%] w-[420px] h-[420px] rounded-full blur-[130px]"
+            style={{ background: 'var(--ambient-2)' }}
+          />
+        </div>
+      )}
+
+      <div className="relative z-20">
+        <Sidebar
+          state={state}
+          activeTab={activeTab}
+          onSelectTab={(tab) => {
+            setActiveTab(tab);
+            setOpenAddClientOnMount(false);
+          }}
+          onOpenMemberModal={() => setMemberModalOpen(true)}
+          onQuickConcierge={handleQuickConcierge}
+          mobileOpen={mobileMenuOpen}
+          onCloseMobile={() => setMobileMenuOpen(false)}
+        />
+      </div>
+
+      <div className="relative z-10 flex-1 flex flex-col min-w-0">
+        <Header
+          state={state}
+          activeTab={activeTab}
+          onNavigate={setActiveTab}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          onUpdateSettings={handleUpdateSettings}
+          onQuickAddClient={handleQuickAddClient}
+          onOpenMemberModal={() => setMemberModalOpen(true)}
+        />
+
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6">
+          <div className="max-w-[1440px] mx-auto">
+            {activeTab === 'dashboard' && (
+              <ExecutiveDashboard
+                state={state}
+                onNavigate={setActiveTab}
+                onOpenConcierge={handleQuickConcierge}
+              />
+            )}
+
+            {activeTab === 'hub' && (
+              <MultiSectorHubView
+                state={state}
+                onNavigate={setActiveTab}
+                onStatePatch={handleStatePatch}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'schools' && (
+              <SchoolsSuiteView
+                state={state}
+                onStatePatch={handleStatePatch}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'retail' && (
+              <RetailPosSuiteView
+                state={state}
+                onStatePatch={handleStatePatch}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'accounting' && (
+              <AccountingSuiteView
+                state={state}
+                onStatePatch={handleStatePatch}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'clinics' && (
+              <ClinicsSuiteView
+                state={state}
+                onStatePatch={handleStatePatch}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'clients' && (
+              <VipClientsView
+                state={state}
+                openAddModalInitially={openAddClientOnMount}
+                onCloseInitialModal={() => setOpenAddClientOnMount(false)}
+                onStatePatch={handleStatePatch}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'billing' && (
+              <VipBillingView
+                state={state}
+                onStatePatch={handleStatePatch}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'operations' && (
+              <VipOperationsView
+                state={state}
+                onStatePatch={handleStatePatch}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'roadmap' && (
+              <SaasRoadmapView
+                state={state}
+                onStatePatch={handleStatePatch}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'studio' && (
+              <VipBrandStudioView
+                state={state}
+                onUpdateSettings={handleUpdateSettings}
+                onResetDemo={handleResetDemo}
+                onToast={showToast}
+              />
+            )}
+          </div>
+        </main>
+      </div>
+
+      <VipMemberModal
+        open={memberModalOpen}
+        onClose={() => setMemberModalOpen(false)}
+        state={state}
+      />
+
+      {toast && (
+        <div className="fixed bottom-5 end-5 z-50 max-w-md animate-floatSlow">
+          <div
+            className="px-4 py-3 rounded-2xl border shadow-2xl flex items-center gap-2.5 text-xs sm:text-sm font-bold"
+            style={{
+              background: 'var(--bg-surface-elevated)',
+              borderColor: 'var(--accent-border-strong)',
+              color: 'var(--text-primary)',
+              boxShadow: '0 20px 40px -12px rgba(0,0,0,0.65)',
+            }}
+          >
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+            <span>{toast}</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
