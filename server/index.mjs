@@ -118,6 +118,17 @@ import {
   buildAcerDiagnostics,
   buildTenantBackupSnapshot,
 } from './opsLaunch.mjs';
+import {
+  ensureLaunchStore,
+  buildLaunchReadiness,
+  buildAcerCapacity,
+  pilotSummary,
+  getPilotsForView,
+  createLaunchPilot,
+  updateLaunchPilot,
+  runLaunchPreflight,
+  VALID_PILOT_SECTORS,
+} from './launchCenter.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -426,6 +437,8 @@ function buildHydratedResponse(store, authCtx, req) {
   const schoolTuitionFees = filterByTenant(store.schoolTuitionFees, tenantId).slice(0, 80);
   const aiSupplierInvoices = filterByTenant(store.aiSupplierInvoices, tenantId).slice(0, 60);
   const supplierProductAliases = filterByTenant(store.supplierProductAliases, tenantId).slice(0, 100);
+  ensureLaunchStore(store);
+  const launchPilots = getPilotsForView(store, tenantId, authCtx.user?.role, Boolean(authCtx.token));
   const commerceAnalytics = computeCommerceAnalytics(store, tenantId);
   const paymentTransactions = isHq
     ? store.paymentTransactions || []
@@ -515,6 +528,7 @@ function buildHydratedResponse(store, authCtx, req) {
     schoolTuitionFees,
     aiSupplierInvoices,
     supplierProductAliases,
+    launchPilots,
     commerceAnalytics,
     paymentTransactions,
     metrics: computeSummaryMetrics(store, tenantId),
@@ -700,7 +714,7 @@ app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'bizflow-vip-saas',
-    phase: 'Phase 6 — Waves 6A+6B+6C+6D+6E + Bookstore & Supermarket Pro (41 Tables, 38 RLS Policies)',
+    phase: 'Phase 6 — Waves 6A+6B+6C+6D+6E + Bookstore & Supermarket Pro (41 Tables, 38 RLS Policies) + Phase 7 Field Launch Center',
     time: new Date().toISOString(),
   });
 });
@@ -2442,6 +2456,121 @@ app.get('/api/onboarding/checklist', (req, res) => {
   if (!authCtx) return;
   const checklist = computeOnboardingChecklistScore(store, authCtx.tenant.id);
   res.json({ ok: true, checklist });
+});
+
+// 4b) Phase 7 Wave 7A — Field Launch Center (Go-Live Readiness, Acer Capacity, 15-Pilot Program)
+app.get('/api/platform/launch-center', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'Launch Center requires an authenticated session (401).' });
+  ensureLaunchStore(store);
+  const readiness = buildLaunchReadiness(store, authCtx.tenant.id);
+  const isHqPilotViewer = authCtx.tenant.id === 'tnt-founder' && (authCtx.user.role === 'founder' || authCtx.user.role === 'owner');
+  const pilots = isHqPilotViewer ? store.launchPilots : getPilotsForView(store, authCtx.tenant.id, authCtx.user.role, true);
+  res.json({ ok: true, readiness, pilots, pilotSummary: pilotSummary(store.launchPilots), isHqPilotViewer });
+});
+
+app.get('/api/platform/launch-pilots', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'Pilot program requires an authenticated session (401).' });
+  ensureLaunchStore(store);
+  const isHqPilotViewer = authCtx.tenant.id === 'tnt-founder' && (authCtx.user.role === 'founder' || authCtx.user.role === 'owner');
+  if (!isHqPilotViewer) {
+    return res.status(403).json({ error: 'Pilot contacts are HQ-only. Tenant users receive masked summaries via /api/platform/launch-center.' });
+  }
+  res.json({ ok: true, pilots: store.launchPilots, pilotSummary: pilotSummary(store.launchPilots) });
+});
+
+app.post('/api/platform/launch-pilots', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'Pilot program requires an authenticated session (401).' });
+
+  if (authCtx.tenant.id !== 'tnt-founder') {
+    return res.status(403).json({ error: 'Pilot program management is HQ-only.' });
+  }
+  const { errors, pilot, duplicateId } = createLaunchPilot(store, req.body || {}, authCtx.user);
+  if (errors.includes('duplicate_pilot_contact')) {
+    return res.status(409).json({ error: 'A pilot with the same email or phone already exists.', duplicateId });
+  }
+  if (errors.includes('pilot_program_full')) {
+    return res.status(409).json({ error: 'Pilot program is full (15 active slots). Convert or pause a pilot first.' });
+  }
+  if (errors.length || !pilot) {
+    return res.status(400).json({ error: `Invalid pilot payload: ${errors.join('; ')}`, errors });
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'launch.pilot_created',
+    entity: 'launch_pilot',
+    entityId: pilot.id,
+    summaryAr: `إضافة مؤسسة تجريبية جديدة «${pilot.orgNameAr}» (${pilot.sector} · ${pilot.wilaya || pilot.city})`,
+    summaryFr: `Nouvelle organisation pilote «${pilot.orgNameEn}» (${pilot.sector})`,
+    summaryEn: `Created field pilot «${pilot.orgNameEn}» (${pilot.sector} · ${pilot.wilaya || pilot.city})`,
+    details: { pilotId: pilot.id, sector: pilot.sector, status: pilot.status },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  const state = buildHydratedResponse(store, authCtx, req);
+  res.status(201).json({ ok: true, pilot, pilotSummary: pilotSummary(store.launchPilots), state });
+});
+
+app.patch('/api/platform/launch-pilots/:id', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'Pilot program requires an authenticated session (401).' });
+
+  if (authCtx.tenant.id !== 'tnt-founder') {
+    return res.status(403).json({ error: 'Pilot program management is HQ-only.' });
+  }
+  const { error, pilot } = updateLaunchPilot(store, req.params.id, req.body || {});
+  if (error === 'not_found') return res.status(404).json({ error: 'Pilot not found.' });
+  if (error === 'pilot_program_full') return res.status(409).json({ error: 'Pilot program is full (15 active slots).' });
+  if (error) return res.status(400).json({ error: `Invalid pilot update: ${error}` });
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'launch.pilot_updated',
+    entity: 'launch_pilot',
+    entityId: pilot.id,
+    summaryAr: `تحديث مؤسسة تجريبية «${pilot.orgNameAr}» — الحالة: ${pilot.status}`,
+    summaryFr: `Pilote mis à jour «${pilot.orgNameEn}» — ${pilot.status}`,
+    summaryEn: `Updated field pilot «${pilot.orgNameEn}» — status ${pilot.status}`,
+    details: { pilotId: pilot.id, status: pilot.status, checklist: pilot.checklist },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  const state = buildHydratedResponse(store, authCtx, req);
+  res.json({ ok: true, pilot, pilotSummary: pilotSummary(store.launchPilots), state });
+});
+
+app.post('/api/platform/launch-preflight', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'Launch preflight requires an authenticated session (401).' });
+  ensureLaunchStore(store);
+  const preflight = runLaunchPreflight(store, authCtx.tenant.id);
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'launch.preflight_run',
+    entity: 'launch_preflight',
+    entityId: preflight.preflightId,
+    summaryAr: `تشغيل فحص الجاهزية للإطلاق — الدرجة ${preflight.scorePct}% · الحكم: ${preflight.verdict} · كل الفحوص: ${preflight.allChecksPassed ? 'ناجحة' : 'تحذيرات'}`,
+    summaryFr: `Préflight lancement — ${preflight.scorePct}% · ${preflight.verdict}`,
+    summaryEn: `Launch preflight run — score ${preflight.scorePct}% · verdict ${preflight.verdict} · allChecksPassed=${preflight.allChecksPassed}`,
+    details: { preflightId: preflight.preflightId, scorePct: preflight.scorePct, verdict: preflight.verdict, counts: preflight.counts },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, preflight });
 });
 
 // 5) AI Builder Track 2 — Sandboxed Change Proposal & Human Approval Queue

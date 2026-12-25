@@ -19,6 +19,8 @@
 
 - **البنية التحتية للبيانات**: **41 جدولاً** (`Drizzle / PostgreSQL 16`) + **38 سياسة `Row Level Security`** (`RLS`) + ترحيل إضافي غير متلف (`v2 → v11`).
 - **الاختبارات المؤتمتة**: **282 / 282 ناجحة** (`verify-market-school-6e`, `verify-phase6cd-clinic-delivery`, `verify-phase6-commerce-pro`, `verify-phase1`, `verify-elgolea-cloud`, `verify-bizflow-commerce`, `verify-phase4-ai-builder`, `verify-phase5-ops-sandbox`).
+| **Phase 7 (Wave 7A)** | **مركز الإطلاق الميداني (`Field Launch Center`)**: بوابة Go-Live مبنية على أدلة حية (16 فحصاً مرجّحاً: قاعدة البيانات/RLS، أسرار الجلسة، بوابات Chargily/Stripe وويب هوك HMAC، حزمة Docker+Caddy، النسخ الاحتياطي، حماية Ollama على 8GB، عزل EL NAJAH SCHOOL، رابط HTTPS، تهيئة المؤسسة) بدرجة وحكم (`GO` / `GO_WITH_WARNINGS` / `NO_GO`) دون عرض أي سرّ؛ ميزانية سعة Acer صريحة (PG16 ‏512MB + App ‏768MB + Caddy ‏128MB + احتياطي نظام — هامش حر يكفي 15 مؤسسة تجريبية)؛ برنامج المؤسسات التجريبية الـ15 (HQ فقط، جهات اتصال مقنّعة للمستأجرين، تطبيع هواتف `05/06/07`، منع التكرار 409، دورة حياة حتى التحويل لعميل دائم)؛ وفحص ما قبل الإطلاق مع اختبار ذاتي لتوقيع HMAC ورفض التزوير — إضافة إلى إصلاح سكربت النسخ الاحتياطي (`elgolea-postgres/elgolea_cloud`) ودليل تشغيل ميداني كامل (`docs/PHASE7-LAUNCH-RUNBOOK.md`) | ✅ منجز (`wave-7a`) | `ADR-007` |
+- **الاختبارات المؤتمتة (محدثة)**: **338 / 338 ناجحة (0 فشل)** عبر 9 حزم (+ `verify-phase7-launch`: 56/56).
 
 ---
 
@@ -39,3 +41,8 @@
 1. تشغيل `database/schema.sql` على PostgreSQL 16 / Supabase وتفعيل النسخ اليومي التلقائي.
 2. النشر الفعلي على خادم **Acer (`8GB RAM / 128GB SSD`)** عبر `docker-compose.yml` و `Caddyfile` (`*.elgoleacloud.dz`) مع إبقاء خادم `EL NAJAH SCHOOL` القديم معزولاً تماماً.
 3. تفعيل مفاتيح **Chargily Pay v2 (CIB / الذهبية)** و **Stripe** الحقيقية وتجربة أول **15 مؤسسة تجريبية ميدانية** في الجزائر.
+
+#### Wave 7A — مركز الإطلاق الميداني: ✅ منجز برمجياً (Sandbox جاهز للنشر)
+- بوابة Go-Live + سعة Acer + برنامج 15 مؤسسة تجريبية + فحص HMAC قبل الإطلاق (`ADR-007` + `docs/PHASE7-LAUNCH-RUNBOOK.md`).
+- **المتبقي ميدانياً على Acer فقط**: تعبئة `.env` بالأسرار الحقيقية (Postgres/SESSION_SECRET/Chargily/Stripe) ثم `docker compose up -d --build` — يظهر التقدم لحظياً في تبويب «مركز الإطلاق الميداني Phase 7» حتى بلوغ حكم `GO`.
+- الخطوة التالية المقترحة (Wave 7B): ترقية `launch_pilots` إلى جدول PG ‏(`Schema v12`) عند الحاجة لمزامنة متعددة العقد، + لوحة متابعة ميدانية للمؤسسات الـ15 (صحة الاستخدام/الدعم) — تُبنى عند توفر الخادم الفعلي.

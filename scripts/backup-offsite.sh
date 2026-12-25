@@ -17,9 +17,16 @@ chmod 700 "${TARGET_DIR}"
 echo "📦 [EL GOLEA CLOUD] Starting backup at ${STAMP} -> ${TARGET_DIR}"
 
 # 1. PostgreSQL 16 custom-format compressed dump (if running in Docker)
-if docker ps --format '{{.Names}}' | grep -q '^bizflow-postgres$'; then
-  echo "  -> Dumping PostgreSQL 16 database..."
-  docker exec bizflow-postgres pg_dump -U "${POSTGRES_USER:-bizflow}" -Fc "${POSTGRES_DB:-bizflow_vip}" > "${TARGET_DIR}/postgres.dump"
+# Container name per docker-compose.yml is elgolea-postgres (legacy bizflow-postgres kept as fallback).
+PG_CONTAINER=""
+if docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^elgolea-postgres$'; then
+  PG_CONTAINER="elgolea-postgres"
+elif docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^bizflow-postgres$'; then
+  PG_CONTAINER="bizflow-postgres"
+fi
+if [ -n "${PG_CONTAINER}" ]; then
+  echo "  -> Dumping PostgreSQL 16 database from ${PG_CONTAINER}..."
+  docker exec "${PG_CONTAINER}" pg_dump -U "${POSTGRES_USER:-elgolea}" -d "${POSTGRES_DB:-elgolea_cloud}" -Fc > "${TARGET_DIR}/postgres.dump"
 else
   echo "  -> PostgreSQL container not active; skipping pg_dump."
 fi
