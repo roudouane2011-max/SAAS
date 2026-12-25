@@ -130,8 +130,10 @@ export const Header: React.FC<HeaderProps> = ({
     <header
       className="sticky top-0 z-30 border-b px-4 sm:px-6 lg:px-8 py-3 backdrop-blur-xl no-print"
       style={{
-        background: 'color-mix(in srgb, var(--bg-canvas) 86%, transparent)',
-        borderColor: 'var(--border-subtle)',
+        background: 'var(--glass-bg-strong)',
+        backdropFilter: 'blur(22px) saturate(170%)',
+        WebkitBackdropFilter: 'blur(22px) saturate(170%)',
+        borderColor: 'var(--glass-border-soft)',
       }}
     >
       <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-3 flex-wrap">

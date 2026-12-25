@@ -506,3 +506,127 @@ h4 {
 [data-mode='light'] .vip-membership-card .text-amber-300 { color: #fcd34d; }
 [data-mode='light'] .vip-membership-card .text-slate-300 { color: #cbd5e1; }
 [data-mode='light'] .vip-membership-card .text-slate-400 { color: #94a3b8; }
+
+/* ================= Wave 9A.1 — Liquid Glass theme layer =================
+   Additive glass ABOVE the contrast-guaranteed core variables (the 8S suite
+   locks all 22 vars per theme x mode: text/surface >= 7:1). Text-bearing
+   surfaces keep opaque --bg-surface values; glass lives in the ambient
+   morphing backdrop + chrome/controls (sidebar, header, sheets, buttons,
+   inputs) — translucent material, specular edge light, content crisp. */
+:root {
+  --glass-bg: color-mix(in srgb, var(--bg-surface) 66%, transparent);
+  --glass-bg-strong: color-mix(in srgb, var(--bg-surface) 82%, transparent);
+  --glass-bg-soft: color-mix(in srgb, var(--bg-surface) 58%, transparent);
+  --glass-border: color-mix(in srgb, var(--accent-primary) 32%, transparent);
+  --glass-border-soft: color-mix(in srgb, var(--text-primary) 13%, transparent);
+  --glass-highlight: rgba(255, 255, 255, 0.5);
+  --glass-shadow: 0 14px 44px rgba(2, 6, 17, 0.16);
+  --glass-blur: blur(22px) saturate(165%);
+}
+[data-mode='dark'] {
+  --glass-highlight: rgba(255, 255, 255, 0.11);
+  --glass-shadow: 0 14px 44px rgba(0, 0, 0, 0.5);
+}
+
+/* Ambient morphing orbs — fixed, behind content, above the canvas color */
+body::before,
+body::after {
+  content: '';
+  position: fixed;
+  z-index: -1;
+  pointer-events: none;
+  filter: blur(64px);
+  opacity: 0.4;
+  will-change: transform, border-radius;
+}
+body::before {
+  width: 54vmax;
+  height: 54vmax;
+  top: -18vmax;
+  inset-inline-start: -12vmax;
+  background: radial-gradient(circle at 35% 35%, color-mix(in srgb, var(--accent-primary) 60%, transparent), transparent 68%);
+  border-radius: 42% 58% 63% 37% / 45% 42% 58% 55%;
+  animation: glass-morph-a 26s ease-in-out infinite alternate;
+}
+body::after {
+  width: 48vmax;
+  height: 48vmax;
+  bottom: -20vmax;
+  inset-inline-end: -14vmax;
+  background: radial-gradient(circle at 65% 65%, color-mix(in srgb, var(--accent-bright) 46%, transparent), transparent 68%);
+  border-radius: 58% 42% 37% 63% / 55% 58% 42% 45%;
+  animation: glass-morph-b 32s ease-in-out infinite alternate;
+}
+[data-mode='dark'] body::before,
+[data-mode='dark'] body::after {
+  opacity: 0.55;
+}
+@keyframes glass-morph-a {
+  from { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); border-radius: 42% 58% 63% 37% / 45% 42% 58% 55%; }
+  to { transform: translate3d(6vmax, 4vmax, 0) rotate(24deg) scale(1.12); border-radius: 63% 37% 42% 58% / 37% 58% 42% 63%; }
+}
+@keyframes glass-morph-b {
+  from { transform: translate3d(0, 0, 0) rotate(0deg) scale(1.05); border-radius: 58% 42% 37% 63% / 55% 58% 42% 45%; }
+  to { transform: translate3d(-5vmax, -4vmax, 0) rotate(-20deg) scale(0.94); border-radius: 37% 63% 58% 42% / 63% 37% 55% 45%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body::before,
+  body::after {
+    animation: none;
+  }
+}
+
+/* Glass utilities (for sheets, bars, cards, chips) */
+.glass-surface {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border-soft);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
+}
+.glass-panel {
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
+}
+.glass-card {
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
+}
+.glass-chip {
+  background: var(--glass-bg-soft);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
+  border: 1px solid var(--glass-border-soft);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+
+/* Chrome + control overrides (later cascade wins over base definitions) */
+.vip-surface-gold {
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
+}
+.vip-btn-primary {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -1px 0 rgba(0, 0, 0, 0.14), 0 10px 28px -8px color-mix(in srgb, var(--accent-primary) 55%, transparent);
+}
+.vip-btn-primary:hover {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -1px 0 rgba(0, 0, 0, 0.14), 0 16px 34px -8px color-mix(in srgb, var(--accent-primary) 65%, transparent);
+}
+.vip-btn-secondary {
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+.vip-input {
+  background: var(--glass-bg-soft);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  backdrop-filter: blur(12px) saturate(150%);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+::selection {
+  background: color-mix(in srgb, var(--accent-primary) 38%, transparent);
+}

@@ -342,7 +342,7 @@ export default function App() {
   return (
     <div
       className="min-h-screen relative flex w-full"
-      style={{ background: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
+      style={{ background: 'transparent', color: 'var(--text-primary)' }}
     >
       {state.settings.ambientGlow && (
         <div className="pointer-events-none fixed inset-0 overflow-hidden z-0 no-print">

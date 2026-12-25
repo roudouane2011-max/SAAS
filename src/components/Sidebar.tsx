@@ -300,8 +300,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <div
       className="flex flex-col h-full w-[278px] border-e"
       style={{
-        background: 'var(--bg-sidebar)',
-        borderColor: 'var(--border-subtle)',
+        background: 'var(--glass-bg)',
+        backdropFilter: 'blur(24px) saturate(165%)',
+        WebkitBackdropFilter: 'blur(24px) saturate(165%)',
+        borderColor: 'var(--glass-border-soft)',
       }}
     >
       {/* Brand Header */}
