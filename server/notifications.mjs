@@ -1,21 +1,29 @@
 import { normalizeAlgerianPhone } from './launchCenter.mjs';
+import {
+  getEffectiveChannelConfig,
+  sendEmailMessage,
+  sendSmsMessage,
+  sendWhatsAppMessage,
+} from './notifyProvider.mjs';
 
 export { normalizeAlgerianPhone };
 
 /**
  * EL GOLEA CLOUD — Phase 7 Wave 7C: Real WhatsApp / SMS Notification Gateway
  * --------------------------------------------------------------------------
- * Honest provider abstraction:
+ * Honest provider abstraction (Phase 8N: UI-configurable via notifyProvider.mjs,
+ * resolution UI config -> env vars -> honest sandbox queue):
  *  - WhatsApp: Meta WhatsApp Business Cloud API (WHATSAPP_TOKEN + WHATSAPP_PHONE_NUMBER_ID).
  *  - SMS: generic HTTP gateway (SMS_GATEWAY_URL + optional SMS_GATEWAY_TOKEN) — works with
- *    any Algerian SMS aggregator exposing a simple JSON POST {to, message}.
+ *    any Algerian SMS aggregator exposing a simple JSON POST {to, message} — or Twilio-shaped API.
+ *  - Email: SMTP (nodemailer) or generic HTTP API (JSON POST, Bearer key).
  *  - When a channel is NOT configured, messages are queued as `sandbox_queued`
  *    (never falsely marked sent) and a `wa.me` deep link is returned for manual sending.
  *  - Secrets are never returned — only `configured: boolean` flags.
  *  - Per-tenant opt-out suppression + idempotency keys prevent duplicate sends.
  */
 
-export const NOTIFICATION_CHANNELS = ['whatsapp', 'sms'];
+export const NOTIFICATION_CHANNELS = ['whatsapp', 'sms', 'email'];
 
 export const NOTIFICATION_TEMPLATES = [
   {
@@ -97,29 +105,48 @@ export function buildWaMeLink(phoneRaw, text) {
   return `https://wa.me/${intl}?text=${encodeURIComponent(text || '')}`;
 }
 
-export function getChannelsConfig() {
-  const waToken = String(process.env.WHATSAPP_TOKEN || '').trim();
-  const waPhoneId = String(process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
-  const smsUrl = String(process.env.SMS_GATEWAY_URL || '').trim();
-  const smsToken = String(process.env.SMS_GATEWAY_TOKEN || '').trim();
-  const whatsappConfigured = Boolean(waToken && waPhoneId);
-  const smsConfigured = Boolean(smsUrl);
+const CHANNEL_LABELS = {
+  whatsapp: 'Meta WhatsApp Business Cloud API',
+  sms_generic: 'Generic HTTP SMS Gateway (JSON POST {to,message})',
+  sms_twilio: 'Twilio API',
+  email_smtp: 'SMTP (nodemailer)',
+  email_http: 'HTTP Email API (JSON POST, Bearer key)',
+};
+
+export function getChannelsConfig(store) {
+  const wa = store ? getEffectiveChannelConfig(store, 'whatsapp') : null;
+  const sms = store ? getEffectiveChannelConfig(store, 'sms') : null;
+  const email = store ? getEffectiveChannelConfig(store, 'email') : null;
   return {
     whatsapp: {
-      configured: whatsappConfigured,
-      mode: whatsappConfigured ? 'live' : 'sandbox',
-      provider: 'Meta WhatsApp Business Cloud API',
-      hasToken: Boolean(waToken),
-      phoneNumberIdConfigured: Boolean(waPhoneId),
-      apiVersion: process.env.WHATSAPP_API_VERSION || 'v21.0',
-      envHint: 'WHATSAPP_TOKEN + WHATSAPP_PHONE_NUMBER_ID',
+      configured: Boolean(wa),
+      mode: wa ? 'live' : 'sandbox',
+      provider: CHANNEL_LABELS.whatsapp,
+      providerKey: wa?.provider || 'none',
+      source: wa?.source || 'none',
+      hasToken: Boolean(wa?.token),
+      phoneNumberIdConfigured: Boolean(wa?.phoneNumberId),
+      apiVersion: wa?.apiVersion || process.env.WHATSAPP_API_VERSION || 'v21.0',
+      envHint: 'Launch Center notification panel, or WHATSAPP_TOKEN + WHATSAPP_PHONE_NUMBER_ID',
     },
     sms: {
-      configured: smsConfigured,
-      mode: smsConfigured ? 'live' : 'sandbox',
-      provider: 'Generic HTTP SMS Gateway (JSON POST {to,message})',
-      hasToken: Boolean(smsToken),
-      envHint: 'SMS_GATEWAY_URL (+ SMS_GATEWAY_TOKEN)',
+      configured: Boolean(sms),
+      mode: sms ? 'live' : 'sandbox',
+      provider: sms?.provider === 'twilio' ? CHANNEL_LABELS.sms_twilio : CHANNEL_LABELS.sms_generic,
+      providerKey: sms?.provider || 'none',
+      source: sms?.source || 'none',
+      hasToken: Boolean(sms?.apiToken || sms?.authToken),
+      envHint: 'Launch Center notification panel, or SMS_GATEWAY_URL (+ SMS_GATEWAY_TOKEN)',
+    },
+    email: {
+      configured: Boolean(email),
+      mode: email ? 'live' : 'sandbox',
+      provider: email?.provider === 'smtp' ? CHANNEL_LABELS.email_smtp : CHANNEL_LABELS.email_http,
+      providerKey: email?.provider || 'none',
+      source: email?.source || 'none',
+      hasToken: Boolean(email?.apiKey || email?.pass),
+      from: email?.from || process.env.EMAIL_FROM || '',
+      envHint: 'Launch Center notification panel, or SMTP_URL + EMAIL_FROM',
     },
   };
 }
@@ -160,78 +187,27 @@ export function addSuppression(store, tenantId, phoneNational, channel) {
   return rec;
 }
 
-async function postJsonWithTimeout(url, headers, payload, timeoutMs = 8000) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-      signal: ctrl.signal,
-    });
-    const text = await res.text().catch(() => '');
-    let data = null;
-    try {
-      data = JSON.parse(text);
-    } catch {
-      data = null;
-    }
-    return { ok: res.ok, status: res.status, data };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function sendViaWhatsApp({ intlPhone, body }) {
-  const token = String(process.env.WHATSAPP_TOKEN || '').trim();
-  const phoneId = String(process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
-  const version = process.env.WHATSAPP_API_VERSION || 'v21.0';
-  const url = `https://graph.facebook.com/${version}/${phoneId}/messages`;
-  const result = await postJsonWithTimeout(
-    url,
-    { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    {
-      messaging_product: 'whatsapp',
-      recipient_type: 'individual',
-      to: intlPhone,
-      type: 'text',
-      text: { body },
-    }
-  );
-  if (!result.ok) {
-    throw new Error(`WhatsApp API ${result.status}: ${result.data?.error?.message || 'send failed'}`);
-  }
-  return result.data?.messages?.[0]?.id || `wa_${Date.now()}`;
-}
-
-async function sendViaSmsGateway({ nationalPhone, body }) {
-  const url = String(process.env.SMS_GATEWAY_URL || '').trim();
-  const token = String(process.env.SMS_GATEWAY_TOKEN || '').trim();
-  const headers = { 'Content-Type': 'application/json' };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const result = await postJsonWithTimeout(url, headers, { to: nationalPhone, message: body });
-  if (!result.ok) {
-    throw new Error(`SMS gateway ${result.status}: ${result.data?.message || 'send failed'}`);
-  }
-  return result.data?.id || result.data?.message_id || `sms_${Date.now()}`;
-}
-
 /**
  * Queues (and when configured, actually sends) a notification.
  * Returns { record, deduped } or { error, httpStatus }.
  */
 export async function dispatchNotification(store, input) {
   ensureNotificationsStore(store);
-  const { tenantId, channel, phoneRaw, templateKey, locale, variables, idempotencyKey, createdBy } = input;
+  const { tenantId, channel, phoneRaw, email: emailRaw, subject, templateKey, locale, variables, idempotencyKey, createdBy } = input;
 
   if (!NOTIFICATION_CHANNELS.includes(channel)) {
     return { error: `channel must be one of: ${NOTIFICATION_CHANNELS.join(', ')}`, httpStatus: 400 };
   }
-  const nationalPhone = normalizeAlgerianPhone(phoneRaw);
-  if (!nationalPhone) {
+  const isEmail = channel === 'email';
+  const nationalPhone = isEmail ? null : normalizeAlgerianPhone(phoneRaw);
+  if (!isEmail && !nationalPhone) {
     return { error: 'valid Algerian mobile required (05/06/07 + 8 digits, or +213...)', httpStatus: 400 };
   }
+  const email = isEmail ? String(emailRaw || '').trim().toLowerCase() : null;
+  if (isEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { error: 'valid email address required', httpStatus: 400 };
+  }
+  const recipientKey = isEmail ? email : nationalPhone;
   const rendered = renderNotificationTemplate(templateKey, locale, variables);
   if (!rendered) {
     return { error: `unknown templateKey: ${templateKey}`, httpStatus: 400 };
@@ -244,29 +220,33 @@ export async function dispatchNotification(store, input) {
     if (existing) return { record: existing, deduped: true };
   }
 
-  const channels = getChannelsConfig();
-  const isConfigured = channel === 'whatsapp' ? channels.whatsapp.configured : channels.sms.configured;
-  const suppressed = isSuppressed(store, tenantId, nationalPhone, channel);
+  const effective = getEffectiveChannelConfig(store, channel);
+  const suppressed = isSuppressed(store, tenantId, recipientKey, channel);
+  const tpl = getTemplate(templateKey);
 
   const record = {
     id: `notif-out-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
     tenantId,
     channel,
     phone: nationalPhone,
-    phoneIntl: toInternationalPhone(nationalPhone),
+    email,
+    phoneIntl: nationalPhone ? toInternationalPhone(nationalPhone) : null,
     templateKey,
     locale: rendered.locale,
+    subject: isEmail ? String(subject || tpl?.labelEn || 'EL GOLEA CLOUD notification') : null,
     body: rendered.body,
     variables: variables || {},
     idempotencyKey: idempotencyKey || null,
     status: 'queued',
     providerRef: null,
+    providerName: effective?.provider || null,
+    providerSource: effective?.source || null,
     error: null,
     attempts: 0,
     createdBy: createdBy || 'system',
     createdAt: new Date().toISOString(),
     sentAt: null,
-    waMeLink: buildWaMeLink(nationalPhone, rendered.body),
+    waMeLink: nationalPhone ? buildWaMeLink(nationalPhone, rendered.body) : null,
   };
 
   if (suppressed) {
@@ -276,26 +256,30 @@ export async function dispatchNotification(store, input) {
     return { record, deduped: false };
   }
 
-  if (!isConfigured) {
+  if (!effective) {
     record.status = 'sandbox_queued';
-    record.error = 'Channel not configured — message NOT sent (sandbox). Use waMeLink to send manually.';
+    record.error = 'Channel not configured — message NOT sent (sandbox). Configure the channel in the Launch Center notification panel (Phase 8N) or via env vars.';
     store.notificationOutbox.unshift(record);
     return { record, deduped: false };
   }
 
   record.attempts = 1;
-  try {
-    const ref =
-      channel === 'whatsapp'
-        ? await sendViaWhatsApp({ intlPhone: record.phoneIntl, body: rendered.body })
-        : await sendViaSmsGateway({ nationalPhone, body: rendered.body });
+  let outcome;
+  if (channel === 'whatsapp') {
+    outcome = await sendWhatsAppMessage(effective, { toIntl: record.phoneIntl, body: rendered.body });
+  } else if (channel === 'sms') {
+    outcome = await sendSmsMessage(effective, { to: nationalPhone, body: rendered.body });
+  } else {
+    outcome = await sendEmailMessage(effective, { to: email, subject: record.subject, text: rendered.body });
+  }
+  if (outcome.ok) {
     record.status = 'sent';
-    record.providerRef = ref;
+    record.providerRef = outcome.ref;
     record.sentAt = new Date().toISOString();
     record.error = null;
-  } catch (err) {
+  } else {
     record.status = 'failed';
-    record.error = String(err?.message || 'provider send failed').slice(0, 300);
+    record.error = outcome.error;
   }
   store.notificationOutbox.unshift(record);
   return { record, deduped: false };

@@ -52,7 +52,7 @@ import type {
   AiAgent,
   AiFinding,
   AiFindingStatus,
-  AiProviderPublicConfig,
+  AiProviderPublicConfig, NotifyProviderPublicConfig,
   PricingCatalog,
   PricingQuote,
   PlatformPromo,
@@ -1432,6 +1432,26 @@ export const api = {
     reqJson<{ ok: boolean; latencyMs?: number; sample?: string; error?: string }>(
       '/api/ai-provider/test',
       candidate ? { candidate } : {}
+    ),
+
+  // Phase 8N: real notification providers (HQ; secrets are write-only).
+  getNotifyProviderConfig: () =>
+    fetch('/api/notify-provider/config', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; config: NotifyProviderPublicConfig }>(r)
+    ),
+
+  saveNotifyChannelConfig: (channel: string, payload: Record<string, unknown>) =>
+    reqJson<{ ok: boolean; config: NotifyProviderPublicConfig }>(`/api/notify-provider/${channel}`, payload, 'PUT'),
+
+  clearNotifyChannelConfig: (channel: string) =>
+    fetch(`/api/notify-provider/${channel}`, { method: 'DELETE', headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; config: NotifyProviderPublicConfig }>(r)
+    ),
+
+  testNotifyChannelConfig: (channel: string, target: string) =>
+    reqJson<{ ok: boolean; ref?: string; error?: string; latencyMs?: number; provider?: string; source?: string }>(
+      `/api/notify-provider/${channel}/test`,
+      { target }
     ),
 
   // Phase 8J: pricing catalog, quotes, finance summary, platform promos (HQ only).

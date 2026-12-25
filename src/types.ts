@@ -1769,6 +1769,47 @@ export interface AiProviderPublicConfig {
   updatedAt: string | null;
 }
 
+// Phase 8N: real notification providers (email/sms/whatsapp). Secrets never
+// reach the frontend — only masked hints (••••last4) and presence flags.
+export interface NotifyChannelPublicConfig {
+  configured: boolean;
+  mode: string;
+  provider: string;
+  providerKey?: string;
+  source: string;
+  host?: string;
+  port?: number;
+  secure?: boolean;
+  user?: string;
+  from?: string;
+  apiUrl?: string;
+  passMasked?: string | null;
+  hasPass?: boolean;
+  apiKeyMasked?: string | null;
+  hasApiKey?: boolean;
+  accountSid?: string;
+  fromNumber?: string;
+  baseUrl?: string;
+  apiTokenMasked?: string | null;
+  hasApiToken?: boolean;
+  authTokenMasked?: string | null;
+  hasAuthToken?: boolean;
+  phoneNumberId?: string;
+  apiVersion?: string;
+  tokenMasked?: string | null;
+  hasToken?: boolean;
+}
+
+export interface NotifyProviderPublicConfig {
+  channels: {
+    email: NotifyChannelPublicConfig;
+    sms: NotifyChannelPublicConfig;
+    whatsapp: NotifyChannelPublicConfig;
+  };
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
 export interface PricingAddon {
   key: string;
   nameAr: string;
