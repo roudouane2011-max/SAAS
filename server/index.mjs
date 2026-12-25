@@ -142,6 +142,14 @@ import {
   dispatchNotification,
   listOutboxForTenant,
 } from './notifications.mjs';
+import {
+  applyMarketQuickSale,
+  applySchoolTuition,
+  ensureSyncStore,
+  pushSyncOperations,
+  getSyncStatus,
+  SYNC_OPERATION_KINDS,
+} from './offlineSync.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -2662,6 +2670,45 @@ app.post('/api/notifications/opt-out', (req, res) => {
   res.status(201).json({ ok: true, suppression });
 });
 
+// Phase 8A — Offline-First Sync Engine (idempotent push of queued device operations)
+app.post('/api/sync/push', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'Sync push requires an authenticated session (401).' });
+  const operations = Array.isArray(req.body?.operations) ? req.body.operations : [];
+  if (operations.length === 0) return res.status(400).json({ error: 'operations array is required (1..50)' });
+  if (operations.length > 50) return res.status(400).json({ error: 'operations batch exceeds 50 — split the push' });
+  ensureSyncStore(store);
+  const receipts = pushSyncOperations(store, authCtx.tenant.id, operations, authCtx.user.email);
+  const applied = receipts.filter((r) => r.status === 'applied').length;
+  const duplicates = receipts.filter((r) => r.deduped).length;
+  const failed = receipts.filter((r) => r.status === 'failed').length;
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'sync.push_applied',
+    entity: 'sync_batch',
+    entityId: `syncbatch-${Date.now()}`,
+    summaryAr: `مزامنة دون اتصال: ${applied} طُبّقت، ${duplicates} مكررة (تجاهلت)، ${failed} فشلت`,
+    summaryFr: `Synchro offline : ${applied} appliquées, ${duplicates} doublons ignorés, ${failed} échecs`,
+    summaryEn: `Offline sync push: ${applied} applied, ${duplicates} duplicates skipped, ${failed} failed`,
+    details: { total: operations.length, applied, duplicates, failed },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, receipts, applied, duplicates, failed, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+app.get('/api/sync/status', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'Sync status requires an authenticated session (401).' });
+  ensureSyncStore(store);
+  res.json({ ok: true, status: getSyncStatus(store, authCtx.tenant.id), kinds: SYNC_OPERATION_KINDS });
+});
+
 app.post('/api/platform/launch-preflight', (req, res) => {
   const store = readStore();
   const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
@@ -4737,98 +4784,21 @@ app.post('/api/market-pro/quick-sale', (req, res) => {
   const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
   if (!authCtx) return;
   const tenantId = authCtx.tenant.id;
-  ensureMarketProStore(store);
-  ensurePhase6Store(store);
-
-  const key = String(req.body?.barcodeOrSku || '').trim();
-  const tenantBatches = store.marketBatches.filter((b) => b.tenantId === tenantId);
-  const batch = tenantBatches.find((b) => b.barcode === key || b.sku.toUpperCase() === key.toUpperCase() || b.id === key);
-  if (!batch) {
-    return res.status(404).json({ error: `لم يتم العثور على صنف بالباركود أو الرمز (${key}) ضمن مؤسستك` });
+  const result = applyMarketQuickSale(store, tenantId, req.body || {});
+  if (result.error) {
+    return res.status(result.httpStatus || 400).json({ error: result.error });
   }
-
-  const qtyInput = Number(req.body?.qty ?? 1);
-  const weightGrams = Number(req.body?.weightGrams ?? 0);
-  const promoCode = req.body?.promoCode ? String(req.body.promoCode).trim().toUpperCase() : '';
-  const clientName = String(req.body?.clientName || 'زبون مباشر').trim();
-
-  const priced = computeMarketLinePrice(batch, { qty: qtyInput, weightGrams, promoCode, promotions: store.marketPromotions });
-  if (Number(batch.stockQty) < priced.billedQty) {
-    return res.status(400).json({ error: `المخزون غير كافٍ (المتوفر ${batch.stockQty} ${batch.unit} والمطلوب ${priced.billedQty})` });
-  }
-
-  // Atomic stock deduction
-  batch.stockQty = Math.round((Number(batch.stockQty) - priced.billedQty) * 1000) / 1000;
-  const mirrorProd = (store.retailProducts || []).find((p) => p.tenantId === tenantId && p.sku === batch.sku);
-  if (mirrorProd) {
-    mirrorProd.stock = Math.max(0, Math.floor(Number(mirrorProd.stock || 0) - Math.ceil(priced.billedQty)));
-  }
-
-  const loyaltyPointsEarned = Math.floor(priced.totalDzd / 100);
-  const sale = {
-    id: randomMarketId('msale'),
-    tenantId,
-    saleNo: genMarketCode('MKT'),
-    clientName,
-    sku: batch.sku,
-    barcode: batch.barcode,
-    nameAr: batch.nameAr,
-    category: batch.category,
-    unit: batch.unit,
-    billedQty: priced.billedQty,
-    unitSellDzd: priced.unitSellDzd,
-    subtotalDzd: priced.subtotalDzd,
-    discountDzd: priced.discountDzd,
-    appliedPromo: priced.appliedPromo,
-    totalDzd: priced.totalDzd,
-    tafqeetAr: priced.tafqeetAr,
-    loyaltyPointsEarned,
-    createdAt: new Date().toISOString(),
-  };
-  store.marketPosSales.unshift(sale);
-
-  // Record in retailSales for unified analytics
-  store.retailSales = store.retailSales || [];
-  store.retailSales.unshift({
-    id: randomMarketId('rs'),
-    tenantId,
-    invoiceNo: sale.saleNo,
-    clientName,
-    items: [{ productId: mirrorProd?.id || batch.id, nameAr: batch.nameAr, qty: priced.billedQty, price: Math.round((priced.unitSellDzd / 135) * 100) / 100 }],
-    totalUsd: Math.round((priced.totalDzd / 135) * 100) / 100,
-    paymentMethod: 'cash',
-    createdAt: sale.createdAt,
-  });
-
-  // Feed open cash session if present
-  const openSession = (store.bizflowCashSessions || []).find((s) => s.tenantId === tenantId && s.status === 'open');
-  if (openSession) {
-    openSession.cashSalesDzd = Math.round((Number(openSession.cashSalesDzd || 0) + priced.totalDzd) * 100) / 100;
-    openSession.expectedCashDzd = Number(openSession.openingFloatDzd || 0) + Number(openSession.cashSalesDzd || 0);
-  }
-
-  // Loyalty ledger entry (LibrairiePro heritage)
-  if (loyaltyPointsEarned > 0) {
-    store.bizflowProRecords.unshift({
-      id: randomId('loy'),
-      tenantId,
-      recordType: 'loyalty_tx',
-      points: loyaltyPointsEarned,
-      noteAr: `نقاط ولاء من بيع (${sale.saleNo}) — ${batch.nameAr}`,
-      createdAt: sale.createdAt,
-    });
-  }
-
+  const { sale } = result;
   recordAudit(store, {
     organizationId: tenantId,
     user: authCtx.user,
     action: 'market_pro.quick_sale',
     entity: 'market_pos_sale',
     entityId: sale.id,
-    summaryAr: `بيع سريع (${sale.saleNo}) — ${batch.nameAr} (${priced.billedQty} ${batch.unit}) بمبلغ ${priced.totalDzd} دج`,
-    summaryFr: `Vente rapide (${sale.saleNo}) — ${priced.totalDzd} DZD`,
-    summaryEn: `Market quick POS checkout (${sale.saleNo}) — ${priced.totalDzd} DZD`,
-    details: { sku: batch.sku, billedQty: priced.billedQty, totalDzd: priced.totalDzd, loyaltyPointsEarned },
+    summaryAr: `بيع سريع (${sale.saleNo}) — ${sale.nameAr} (${sale.billedQty} ${sale.unit}) بمبلغ ${sale.totalDzd} دج`,
+    summaryFr: `Vente rapide (${sale.saleNo}) — ${sale.totalDzd} DZD`,
+    summaryEn: `Market quick POS checkout (${sale.saleNo}) — ${sale.totalDzd} DZD`,
+    details: { sku: sale.sku, billedQty: sale.billedQty, totalDzd: sale.totalDzd, loyaltyPointsEarned: sale.loyaltyPointsEarned },
     ip: getClientIp(req),
   });
   writeStore(store);
@@ -5074,56 +5044,21 @@ app.post('/api/school-saas/tuition', (req, res) => {
   const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
   if (!authCtx) return;
   const tenantId = authCtx.tenant.id;
-  ensureSchoolAndAiStore(store);
-
-  const studentName = String(req.body?.studentName || '').trim();
-  const classNameAr = String(req.body?.classNameAr || 'القسم العام').trim();
-  const termAr = String(req.body?.termAr || 'الفصل الأول 2026').trim();
-  const amountDzd = Number(req.body?.amountDzd || 0);
-  const paidDzd = Number(req.body?.paidDzd || 0);
-  const paymentMethod = ['cash', 'ccp', 'edahabia', 'cib'].includes(req.body?.paymentMethod) ? req.body.paymentMethod : 'cash';
-
-  if (!studentName || !Number.isFinite(amountDzd) || amountDzd <= 0 || !Number.isFinite(paidDzd) || paidDzd < 0 || paidDzd > amountDzd) {
-    return res.status(400).json({ error: 'يرجى إدخال اسم التلميذ ومبلغ الرسوم والمدفوع بشكل صحيح (المدفوع ≤ الإجمالي)' });
+  const result = applySchoolTuition(store, tenantId, req.body || {});
+  if (result.error) {
+    return res.status(result.httpStatus || 400).json({ error: result.error });
   }
-  const remainingDzd = Math.round(amountDzd - paidDzd);
-  const status = remainingDzd === 0 ? 'paid' : paidDzd > 0 ? 'partial' : 'unpaid';
-  const tafqeetAr = formatArabicTafqeet(Math.round(paidDzd), 'DZD');
-
-  const receipt = {
-    id: randomSchoolAiId('tui'),
-    tenantId,
-    receiptNo: genSchoolAiCode('RCP'),
-    studentName,
-    classNameAr,
-    termAr,
-    amountDzd: Math.round(amountDzd),
-    paidDzd: Math.round(paidDzd),
-    remainingDzd,
-    status,
-    paymentMethod,
-    createdAt: new Date().toISOString(),
-  };
-  store.schoolTuitionFees.unshift(receipt);
-
-  if (paidDzd > 0 && paymentMethod === 'cash') {
-    const openSession = (store.bizflowCashSessions || []).find((s) => s.tenantId === tenantId && s.status === 'open');
-    if (openSession) {
-      openSession.cashSalesDzd = Math.round((Number(openSession.cashSalesDzd || 0) + paidDzd) * 100) / 100;
-      openSession.expectedCashDzd = Number(openSession.openingFloatDzd || 0) + Number(openSession.cashSalesDzd || 0);
-    }
-  }
-
+  const { receipt, tafqeetAr } = result;
   recordAudit(store, {
     organizationId: tenantId,
     user: authCtx.user,
     action: 'school_saas.tuition_collected',
     entity: 'school_tuition_fee',
     entityId: receipt.id,
-    summaryAr: `تحصيل رسوم دراسية (${receipt.receiptNo}) — ${studentName} بمبلغ ${receipt.paidDzd} دج (${status})`,
+    summaryAr: `تحصيل رسوم دراسية (${receipt.receiptNo}) — ${receipt.studentName} بمبلغ ${receipt.paidDzd} دج (${receipt.status})`,
     summaryFr: `Scolarité encaissée (${receipt.receiptNo}) — ${receipt.paidDzd} DZD`,
     summaryEn: `School tuition collected (${receipt.receiptNo}) — ${receipt.paidDzd} DZD`,
-    details: { amountDzd: receipt.amountDzd, paidDzd: receipt.paidDzd, remainingDzd, paymentMethod },
+    details: { amountDzd: receipt.amountDzd, paidDzd: receipt.paidDzd, remainingDzd: receipt.remainingDzd, paymentMethod: receipt.paymentMethod },
     ip: getClientIp(req),
   });
   writeStore(store);

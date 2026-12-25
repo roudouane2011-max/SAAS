@@ -1646,6 +1646,41 @@ export interface NotificationChannelsStatus {
   sms: { configured: boolean; mode: string; provider: string; hasToken: boolean; envHint: string };
 }
 
+// Phase 8A — Offline-First Sync (PWA + IndexedDB queue → /api/sync/push)
+export type SyncOperationKind = 'market_quick_sale' | 'school_tuition';
+
+export interface SyncOperationInput {
+  clientOpId: string;
+  kind: SyncOperationKind;
+  payload: Record<string, unknown>;
+}
+
+export interface SyncReceipt {
+  id: string;
+  tenantId: string;
+  clientOpId: string;
+  kind: string;
+  status: 'applied' | 'failed' | 'duplicate';
+  refId: string | null;
+  refNo: string | null;
+  totalDzd: number | null;
+  error: string | null;
+  deduped?: boolean;
+  createdBy?: string;
+  createdAt: string;
+  appliedAt?: string | null;
+  detail?: Record<string, unknown>;
+}
+
+export interface SyncStatusInfo {
+  totalReceipts: number;
+  applied: number;
+  failed: number;
+  lastSyncAt: string | null;
+  lastAppliedAt: string | null;
+  recent: SyncReceipt[];
+}
+
 export interface LaunchPreflightResult {
   preflightId: string;
   generatedAt: string;
