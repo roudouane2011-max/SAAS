@@ -201,7 +201,7 @@ export function PricingView({ lang, onToast, onNavigate }: Props) {
         <button
           type="button"
           onClick={() => setSelectedAddons((cur2) => toggleKey(cur2, row.addonKey as string))}
-          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition ${
+          className={`px-2 py-1 min-h-[28px] inline-flex items-center rounded-full text-[11px] font-bold border transition ${
             on ? 'bg-amber-500/20 text-amber-300 border-amber-400/50' : 'border-slate-400/30'
           }`}
           style={on ? undefined : { color: 'var(--text-secondary)' }}
@@ -211,8 +211,19 @@ export function PricingView({ lang, onToast, onNavigate }: Props) {
         </button>
       );
     }
-    if (v === true) return <Check className="w-4 h-4 text-emerald-400 inline" />;
-    return <Minus className="w-4 h-4 inline" style={{ color: 'var(--text-muted)' }} />;
+    if (v === true)
+      return (
+        <>
+          <Check className="w-4 h-4 inline" style={{ color: 'var(--success)' }} aria-hidden="true" />
+          <span className="sr-only">{tr('مشمول', 'Included', 'Inclus')}</span>
+        </>
+      );
+    return (
+      <>
+        <Minus className="w-4 h-4 inline" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+        <span className="sr-only">{tr('غير مشمول', 'Not included', 'Non inclus')}</span>
+      </>
+    );
   };
 
   return (
@@ -322,7 +333,7 @@ export function PricingView({ lang, onToast, onNavigate }: Props) {
                     </span>
                   </p>
                   {period === 'yearly' && tier.annualSavingsDzd > 0 && (
-                    <p className="text-[11px] font-bold text-emerald-300 -mt-1">
+                    <p className="text-[11px] font-bold -mt-1" style={{ color: 'var(--success)' }}>
                       <span dir="ltr" className="line-through opacity-70">
                         {fmtDzd(tier.yearlyGrossDzd)} {cur}
                       </span>{' '}
@@ -355,7 +366,7 @@ export function PricingView({ lang, onToast, onNavigate }: Props) {
           </div>
 
           {/* Full comparison table */}
-          <div className="rounded-3xl border overflow-hidden" style={{ borderColor: 'var(--border-subtle)' }}>
+          <div className="rounded-3xl border overflow-x-auto" style={{ borderColor: 'var(--border-subtle)' }}>
             <div className="px-4 py-3 flex items-center gap-2 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
               <Sparkles className="w-4 h-4 text-emerald-300" />
               <p className="font-black text-[14px]" style={{ color: 'var(--text-primary)' }}>
@@ -365,7 +376,7 @@ export function PricingView({ lang, onToast, onNavigate }: Props) {
                 {tr('صفوف «إضافة» اختيارية: تُحسب نسبتها من سعر خطتك، وتُضاف بنقرة من الجدول', 'Add-on rows are optional: priced as % of your plan, click to add', 'Les lignes Option sont facultatives : pourcentage du plan, cliquez pour ajouter')}
               </span>
             </div>
-            <div className="grid grid-cols-[1.6fr_1fr_1fr] gap-2 px-4 py-2.5 text-[11px] font-black" style={{ color: 'var(--text-muted)' }}>
+            <div className="grid grid-cols-[1.6fr_1fr_1fr] gap-2 px-4 py-2.5 text-[11px] font-black min-w-[620px]" style={{ color: 'var(--text-muted)' }}>
               <span>{tr('المزايا والحدود', 'Features & limits', 'Fonctionnalités et limites')}</span>
               {comparison.tiers.map((tier) => (
                 <span key={tier.key} className="text-center">
@@ -379,7 +390,7 @@ export function PricingView({ lang, onToast, onNavigate }: Props) {
             {comparison.rows.map((row) => (
               <div
                 key={row.key}
-                className="grid grid-cols-[1.6fr_1fr_1fr] gap-2 px-4 py-2 text-[12px] border-t items-center"
+                className="grid grid-cols-[1.6fr_1fr_1fr] gap-2 px-4 py-2 text-[12px] border-t items-center min-w-[620px]"
                 style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
               >
                 <span className={row.kind === 'limit' ? 'font-bold' : ''} style={row.kind === 'limit' ? { color: 'var(--text-primary)' } : undefined}>
@@ -417,7 +428,7 @@ export function PricingView({ lang, onToast, onNavigate }: Props) {
                       key={a.key}
                       type="button"
                       onClick={() => setSelectedAddons((cur2) => toggleKey(cur2, a.key))}
-                      className={`px-3 py-1.5 rounded-full text-[12px] font-bold border transition ${
+                      className={`px-3 py-1.5 min-h-[36px] rounded-full text-[12px] font-bold border transition ${
                         on ? 'bg-amber-500/20 text-amber-300 border-amber-400/50' : 'border-slate-400/30'
                       }`}
                       style={on ? undefined : { color: 'var(--text-secondary)' }}
@@ -439,7 +450,7 @@ export function PricingView({ lang, onToast, onNavigate }: Props) {
               />
               {quoteError && <span className="text-[11px] font-bold text-rose-300">{quoteError}</span>}
               {quote && quote.promoPercent > 0 && (
-                <span className="text-[11px] font-bold text-emerald-300" dir="ltr">
+                <span className="text-[11px] font-bold" dir="ltr" style={{ color: 'var(--success)' }}>
                   −{quote.promoPercent}% ✓
                 </span>
               )}
@@ -481,7 +492,7 @@ export function PricingView({ lang, onToast, onNavigate }: Props) {
                   </b>
                 </p>
                 {quote.annualSavingsDzd > 0 && (
-                  <p className="flex justify-between text-emerald-300 font-bold">
+                  <p className="flex justify-between font-bold" style={{ color: 'var(--success)' }}>
                     <span>{tr('توفير الفوترة السنوية (شهران مجاناً)', 'Annual billing savings (2 months free)', 'Économies annuelles (2 mois offerts)')}</span>
                     <b dir="ltr">−{fmtDzd(quote.annualSavingsDzd)} {cur}</b>
                   </p>
@@ -546,7 +557,7 @@ export function PricingView({ lang, onToast, onNavigate }: Props) {
                       key={a.key}
                       type="button"
                       onClick={() => setDesiredAddons((cur2) => toggleKey(cur2, a.key))}
-                      className={`px-3 py-1.5 rounded-full text-[12px] font-bold border transition ${
+                      className={`px-3 py-1.5 min-h-[36px] rounded-full text-[12px] font-bold border transition ${
                         on ? 'bg-violet-500/20 text-violet-300 border-violet-400/50' : 'border-slate-400/30'
                       }`}
                       style={on ? undefined : { color: 'var(--text-secondary)' }}
