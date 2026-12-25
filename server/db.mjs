@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { INITIAL_SEED } from './seed.mjs';
+import { normalizeRole } from './rbac.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, '../data');
@@ -11,16 +12,25 @@ function cloneSeed() {
   return JSON.parse(JSON.stringify(INITIAL_SEED));
 }
 
-function hydrateStore(raw) {
+/**
+ * Non-destructive additive migration (Rule 3):
+ * Never deletes existing user-created organizations or records when upgrading schema v2 -> v3.
+ * Backfills Phase 1 structures (branches, memberships, auditLogs, legal fields, multi-org demo user).
+ */
+function migrateAndHydrate(raw) {
   const seed = cloneSeed();
   if (!raw || typeof raw !== 'object') return seed;
-  const merged = { ...seed, ...raw };
+
+  const merged = { ...seed, ...raw, schemaVersion: seed.schemaVersion };
   merged.settings = { ...seed.settings, ...(raw.settings || {}) };
   merged.tenantSettings = { ...seed.tenantSettings, ...(raw.tenantSettings || {}) };
 
   const arrayKeys = [
     'tenants',
     'users',
+    'organizationMemberships',
+    'branches',
+    'auditLogs',
     'clients',
     'plans',
     'tasks',
@@ -46,7 +56,74 @@ function hydrateStore(raw) {
     }
   }
 
-  // Ensure every operational record has a tenantId for strict isolation
+  // Additive merge of default seeded tenants so existing v2 stores gain BizFlow legal fields without deleting user tenants
+  const tenantById = new Map((merged.tenants || []).map((t) => [t.id, t]));
+  for (const seedT of seed.tenants) {
+    const existing = tenantById.get(seedT.id);
+    if (!existing) {
+      merged.tenants.push(seedT);
+    } else {
+      tenantById.set(seedT.id, {
+        ...seedT,
+        ...existing,
+        orgNameFr: existing.orgNameFr || seedT.orgNameFr,
+        nif: existing.nif || seedT.nif,
+        rc: existing.rc || seedT.rc,
+        nis: existing.nis || seedT.nis,
+        ai: existing.ai || seedT.ai,
+        tvaRate: existing.tvaRate !== undefined ? existing.tvaRate : seedT.tvaRate,
+        defaultCurrency: existing.defaultCurrency || seedT.defaultCurrency || 'DZD',
+        defaultLocale: existing.defaultLocale || seedT.defaultLocale || 'ar',
+      });
+    }
+  }
+  merged.tenants = merged.tenants.map((t) => tenantById.get(t.id) || t);
+
+  // Ensure multi-org consultant demo user exists additively
+  const userEmails = new Set((merged.users || []).map((u) => String(u.email || '').toLowerCase()));
+  for (const seedU of seed.users) {
+    if (!userEmails.has(seedU.email.toLowerCase())) {
+      merged.users.push(seedU);
+    }
+  }
+
+  // Ensure seeded branches exist additively
+  const branchIds = new Set((merged.branches || []).map((b) => b.id));
+  for (const sb of seed.branches) {
+    if (!branchIds.has(sb.id)) merged.branches.push(sb);
+  }
+
+  // Ensure seeded memberships exist additively
+  const memIds = new Set((merged.organizationMemberships || []).map((m) => m.id));
+  for (const sm of seed.organizationMemberships) {
+    if (!memIds.has(sm.id)) merged.organizationMemberships.push(sm);
+  }
+
+  // Ensure every registered user has at least one membership row
+  for (const u of merged.users || []) {
+    const hasMem = (merged.organizationMemberships || []).some((m) => m.userId === u.id);
+    if (!hasMem && u.tenantId) {
+      merged.organizationMemberships.push({
+        id: `mem-${u.id}-${u.tenantId}`,
+        organizationId: u.tenantId,
+        userId: u.id,
+        fullName: u.fullName,
+        email: u.email,
+        role: normalizeRole(u.role),
+        branchId: null,
+        status: 'active',
+        joinedAt: new Date().toISOString().slice(0, 10),
+      });
+    }
+  }
+
+  // Ensure seeded audit logs exist additively
+  const audIds = new Set((merged.auditLogs || []).map((a) => a.id));
+  for (const sa of seed.auditLogs) {
+    if (!audIds.has(sa.id)) merged.auditLogs.push(sa);
+  }
+
+  // Ensure every operational record has tenantId
   const tenantScopedKeys = [
     'clients',
     'activity',
@@ -100,11 +177,11 @@ export function readStore() {
     }
     const raw = fs.readFileSync(STORE_PATH, 'utf-8');
     const parsed = JSON.parse(raw);
-    if (!parsed || Number(parsed.schemaVersion || 0) < (seed.schemaVersion || 2)) {
-      writeStore(seed);
-      return seed;
+    const migrated = migrateAndHydrate(parsed);
+    if (Number(parsed?.schemaVersion || 0) < migrated.schemaVersion) {
+      writeStore(migrated);
     }
-    return hydrateStore(parsed);
+    return migrated;
   } catch {
     const seed = cloneSeed();
     writeStore(seed);
@@ -139,6 +216,7 @@ export function getTenantSettings(store, tenantId) {
     return {
       ...base,
       brandNameAr: tenant.orgNameAr,
+      brandNameFr: tenant.orgNameFr || tenant.orgNameEn,
       brandNameEn: tenant.orgNameEn,
     };
   }
@@ -148,10 +226,13 @@ export function getTenantSettings(store, tenantId) {
 export function saveTenantSettings(store, tenantId, patch) {
   const allowed = [
     'brandNameAr',
+    'brandNameFr',
     'brandNameEn',
     'taglineAr',
+    'taglineFr',
     'taglineEn',
     'founderName',
+    'founderNameFr',
     'founderNameEn',
     'founderEmail',
     'theme',
@@ -183,18 +264,15 @@ export function saveTenantSettings(store, tenantId, patch) {
 }
 
 /**
- * Strictly filters any tenant-scoped collection by active tenantId.
- * When active tenant is 'tnt-founder' (HQ Super-Admin), returns HQ records.
- * When active tenant is a specific organization (School / Retail / CPA / Clinic / New Org),
- * returns ONLY that tenant's isolated records!
+ * Strictly filters any tenant-scoped collection by active organizationId.
  */
 export function filterByTenant(items, tenantId) {
   const list = Array.isArray(items) ? items : [];
   if (!tenantId) return list;
   if (tenantId === 'tnt-founder') {
-    return list.filter((item) => !item.tenantId || item.tenantId === 'tnt-founder');
+    return list.filter((item) => !item.tenantId || item.tenantId === 'tnt-founder' || item.organizationId === 'tnt-founder');
   }
-  return list.filter((item) => item.tenantId === tenantId);
+  return list.filter((item) => item.tenantId === tenantId || item.organizationId === tenantId);
 }
 
 export function computeSummaryMetrics(store, tenantId = 'tnt-founder') {
@@ -209,7 +287,7 @@ export function computeSummaryMetrics(store, tenantId = 'tnt-founder') {
   const fixedAssets = filterByTenant(store.fixedAssets, tenantId);
   const clinicAppointments = filterByTenant(store.clinicAppointments, tenantId);
   const customSectors = filterByTenant(store.customSectors, tenantId);
-  const paymentTransactions = isHq ? (store.paymentTransactions || []) : filterByTenant(store.paymentTransactions, tenantId);
+  const paymentTransactions = isHq ? store.paymentTransactions || [] : filterByTenant(store.paymentTransactions, tenantId);
 
   const directClientMrrUsd = clients.reduce((acc, c) => acc + Number(c.mrrUsd || 0), 0);
   const planMrrUsd = isHq
@@ -238,23 +316,18 @@ export function computeSummaryMetrics(store, tenantId = 'tnt-founder') {
     Math.round(roadmapPercent * 0.6 + Math.min((isHq ? 6 : clients.length) * 2.5, 20) + Math.min(tasksProgress * 0.2, 20))
   );
 
-  // Schools metrics
   const schoolCollectedUsd = schoolStudents.reduce((acc, s) => acc + Number(s.feePaidUsd || 0), 0);
   const schoolRemainingUsd = schoolStudents.reduce(
     (acc, s) => acc + Math.max(0, Number(s.feeTotalUsd || 0) - Number(s.feePaidUsd || 0)),
     0
   );
   const presentCount = schoolStudents.filter((s) => s.attendance === 'present' || s.attendance === 'late').length;
-  const schoolAttendanceRate = schoolStudents.length
-    ? Math.round((presentCount / schoolStudents.length) * 100)
-    : 100;
+  const schoolAttendanceRate = schoolStudents.length ? Math.round((presentCount / schoolStudents.length) * 100) : 100;
 
-  // Retail metrics
   const retailTotalSalesUsd = retailSales.reduce((acc, s) => acc + Number(s.totalUsd || 0), 0);
   const retailTotalProfitUsd = retailSales.reduce((acc, s) => acc + Number(s.profitUsd || 0), 0);
   const retailLowStockCount = retailProducts.filter((p) => Number(p.stock) <= Number(p.minStockAlert || 5)).length;
 
-  // Accounting metrics
   const accountingIncomeUsd = accountingEntries
     .filter((e) => e.type === 'income')
     .reduce((acc, e) => acc + Number(e.amountUsd || 0), 0);
@@ -267,11 +340,15 @@ export function computeSummaryMetrics(store, tenantId = 'tnt-founder') {
   const budgetActualUsd = accountingBudgets.reduce((acc, b) => acc + Number(b.actualUsd || 0), 0);
   const fixedAssetsTotalUsd = fixedAssets.reduce((acc, a) => acc + Number(a.acquisitionValueUsd || 0), 0);
   const fixedAssetsNetBookUsd = fixedAssets.reduce(
-    (acc, a) => acc + Math.max(Number(a.salvageValueUsd || 0), Number(a.acquisitionValueUsd || 0) - Number(a.accumulatedDepreciationUsd || 0)),
+    (acc, a) =>
+      acc +
+      Math.max(
+        Number(a.salvageValueUsd || 0),
+        Number(a.acquisitionValueUsd || 0) - Number(a.accumulatedDepreciationUsd || 0)
+      ),
     0
   );
 
-  // Clinics metrics
   const clinicAppointmentsCount = clinicAppointments.length;
   const clinicRevenueUsd = clinicAppointments
     .filter((a) => a.status !== 'cancelled')
@@ -281,9 +358,7 @@ export function computeSummaryMetrics(store, tenantId = 'tnt-founder') {
   const sectorsCount = isHq ? 5 + customSectors.length : customSectors.length + 1;
 
   const monthlyHistory = (store.monthlyHistory || []).map((item, idx, arr) =>
-    idx === arr.length - 1
-      ? { ...item, mrrUsd: totalMrrUsd, vipClients: Math.max(vipClientsCount, clients.length) }
-      : item
+    idx === arr.length - 1 ? { ...item, mrrUsd: totalMrrUsd, vipClients: Math.max(vipClientsCount, clients.length) } : item
   );
 
   return {

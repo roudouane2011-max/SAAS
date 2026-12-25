@@ -1,0 +1,58 @@
+# ============================================================================
+# BIZFLOW VIP — PRODUCTION DOCKER COMPOSE STACK (PostgreSQL 16 + App + Caddy)
+# Ready for Hetzner / OVH / Contabo VPS deployment in Algeria & Europe
+# ============================================================================
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: bizflow-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bizflow_vip
+      POSTGRES_USER: bizflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-strong-password}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bizflow -d bizflow_vip"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bizflow-app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      DATABASE_URL: postgresql://bizflow:${POSTGRES_PASSWORD:-change-me-strong-password}@db:5432/bizflow_vip
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - app_data:/app/data
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: bizflow-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    command: caddy reverse-proxy --from ${APP_DOMAIN:-localhost} --to app:3000
+    volumes:
+      - caddy_data:/data
+    depends_on:
+      - app
+
+volumes:
+  pg_data:
+  app_data:
+  caddy_data:

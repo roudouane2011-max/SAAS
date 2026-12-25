@@ -1,255 +1,241 @@
 -- ============================================================================
--- NOKHBA ALL-IN-ONE VIP SaaS — PostgreSQL / Supabase Multi-Tenant Schema
--- ============================================================================
--- شغّل هذا الملف داخل Supabase SQL Editor أو PostgreSQL لإنشاء قاعدة البيانات
--- الحقيقية مع عزل تام للمستأجرين (Row-Level Security Multi-Tenant Isolation).
+-- BIZFLOW VIP — MULTI-TENANT POSTGRESQL 16 / SUPABASE SCHEMA (WITH STRICT RLS)
+-- Phase 1 (SaaS Foundation) + Blueprint Tables for Phases 2–6
+-- Every organization-scoped table enforces organization_id + Row Level Security!
+-- Run directly in Supabase SQL Editor or psql.
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
--- 1. المؤسسات المستأجرة (Tenants)
-CREATE TABLE IF NOT EXISTS tenants (
-  id TEXT PRIMARY KEY,
-  slug TEXT UNIQUE NOT NULL,
-  org_name_ar TEXT NOT NULL,
-  org_name_en TEXT NOT NULL,
-  industry TEXT NOT NULL CHECK (industry IN ('schools', 'retail', 'accounting', 'clinics', 'business', 'all-in-one')),
-  plan_code TEXT NOT NULL DEFAULT 'VIP_DIAMOND_ALL',
-  subscription_status TEXT NOT NULL DEFAULT 'active' CHECK (subscription_status IN ('active', 'trial', 'past_due', 'cancelled')),
-  payment_provider TEXT DEFAULT 'chargily' CHECK (payment_provider IN ('chargily', 'stripe', 'manual')),
-  custom_domain TEXT,
-  settings JSONB NOT NULL DEFAULT '{}'::jsonb,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+-- Helper function to read active tenant from PostgreSQL session variable (SET LOCAL app.current_org_id = '...')
+CREATE OR REPLACE FUNCTION current_org_id() RETURNS uuid AS $$
+  SELECT NULLIF(current_setting('app.current_org_id', true), '')::uuid;
+$$ LANGUAGE sql STABLE;
 
--- 2. المستخدمين والصلاحيات (Users & RBAC)
+-- ============================================================================
+-- 1. SAAS FOUNDATION: USERS, ORGANIZATIONS, BRANCHES, MEMBERSHIPS, AUDIT
+-- ============================================================================
+
 CREATE TABLE IF NOT EXISTS users (
-  id TEXT PRIMARY KEY,
-  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  full_name TEXT NOT NULL,
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   email TEXT UNIQUE NOT NULL,
   password_hash TEXT NOT NULL,
-  role TEXT NOT NULL DEFAULT 'admin' CHECK (role IN ('founder', 'admin', 'accountant', 'teacher', 'cashier')),
+  full_name TEXT NOT NULL,
+  full_name_fr TEXT,
+  full_name_en TEXT,
+  locale TEXT NOT NULL DEFAULT 'ar' CHECK (locale IN ('ar', 'fr', 'en')),
+  is_super_admin BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_users_tenant ON users(tenant_id);
-
--- 3. جلسات الدخول الآمنة (Sessions)
-CREATE TABLE IF NOT EXISTS sessions (
-  token TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  expires_at TIMESTAMPTZ NOT NULL,
+CREATE TABLE IF NOT EXISTS organizations (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  slug TEXT UNIQUE NOT NULL,
+  legal_name_ar TEXT NOT NULL,
+  legal_name_fr TEXT,
+  legal_name_en TEXT,
+  industry TEXT NOT NULL DEFAULT 'business',
+  nif TEXT,
+  rc TEXT,
+  nis TEXT,
+  ai TEXT,
+  tva_rate NUMERIC(5,2) NOT NULL DEFAULT 19.00,
+  default_currency TEXT NOT NULL DEFAULT 'DZD' CHECK (default_currency IN ('DZD', 'EUR', 'USD')),
+  default_locale TEXT NOT NULL DEFAULT 'ar' CHECK (default_locale IN ('ar', 'fr', 'en')),
+  phone TEXT,
+  address TEXT,
+  plan_code TEXT NOT NULL DEFAULT 'BUSINESS',
+  subscription_status TEXT NOT NULL DEFAULT 'trial' CHECK (subscription_status IN ('trial', 'active', 'past_due', 'suspended', 'cancelled')),
+  trial_ends_at TIMESTAMPTZ DEFAULT (NOW() + INTERVAL '14 days'),
+  subscription_ends_at TIMESTAMPTZ,
+  payment_provider TEXT NOT NULL DEFAULT 'chargily' CHECK (payment_provider IN ('chargily', 'stripe', 'manual')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 4. المدارس الخاصة (Private Schools)
-CREATE TABLE IF NOT EXISTS school_classes (
-  id TEXT PRIMARY KEY,
-  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS branches (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
   name_ar TEXT NOT NULL,
-  name_en TEXT NOT NULL,
-  teacher_ar TEXT NOT NULL,
-  teacher_en TEXT NOT NULL,
-  room TEXT NOT NULL,
-  monthly_fee_usd NUMERIC(10,2) NOT NULL DEFAULT 45
+  name_fr TEXT,
+  name_en TEXT,
+  city TEXT,
+  address TEXT,
+  phone TEXT,
+  is_main BOOLEAN NOT NULL DEFAULT FALSE,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, code)
 );
+CREATE INDEX IF NOT EXISTS idx_branches_org ON branches(organization_id);
 
-CREATE TABLE IF NOT EXISTS school_students (
-  id TEXT PRIMARY KEY,
-  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  class_id TEXT REFERENCES school_classes(id) ON DELETE SET NULL,
-  name TEXT NOT NULL,
-  name_en TEXT NOT NULL,
-  guardian_name TEXT NOT NULL,
-  guardian_phone TEXT NOT NULL,
-  fee_total_usd NUMERIC(10,2) NOT NULL DEFAULT 135,
-  fee_paid_usd NUMERIC(10,2) NOT NULL DEFAULT 0,
-  attendance TEXT NOT NULL DEFAULT 'present' CHECK (attendance IN ('present', 'absent', 'late')),
-  grades JSONB NOT NULL DEFAULT '[]'::jsonb,
-  academic_year TEXT NOT NULL DEFAULT '2025 / 2026',
-  enrolled_at DATE NOT NULL DEFAULT CURRENT_DATE
+CREATE TABLE IF NOT EXISTS organization_members (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+  full_name TEXT NOT NULL,
+  email TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'accountant', 'sales', 'stock_mgr', 'viewer')),
+  branch_id UUID REFERENCES branches(id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'invited', 'removed')),
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, email)
 );
+CREATE INDEX IF NOT EXISTS idx_org_members_org ON organization_members(organization_id);
+CREATE INDEX IF NOT EXISTS idx_org_members_user ON organization_members(user_id);
 
-CREATE INDEX IF NOT EXISTS idx_students_tenant ON school_students(tenant_id);
-
--- 5. المحلات التجارية ونقاط البيع (Retail Stores & POS)
-CREATE TABLE IF NOT EXISTS retail_products (
-  id TEXT PRIMARY KEY,
-  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  name_ar TEXT NOT NULL,
-  name_en TEXT NOT NULL,
-  sku TEXT NOT NULL,
-  category_ar TEXT NOT NULL,
-  category_en TEXT NOT NULL,
-  sell_price_usd NUMERIC(10,2) NOT NULL,
-  cost_price_usd NUMERIC(10,2) NOT NULL,
-  stock INTEGER NOT NULL DEFAULT 0,
-  min_stock_alert INTEGER NOT NULL DEFAULT 5
-);
-
-CREATE TABLE IF NOT EXISTS retail_sales (
-  id TEXT PRIMARY KEY,
-  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  invoice_no TEXT NOT NULL,
-  item_name_ar TEXT NOT NULL,
-  item_name_en TEXT NOT NULL,
-  sku TEXT,
-  qty INTEGER NOT NULL DEFAULT 1,
-  unit_price_usd NUMERIC(10,2) NOT NULL DEFAULT 0,
-  subtotal_usd NUMERIC(10,2) NOT NULL DEFAULT 0,
-  discount_pct NUMERIC(5,2) NOT NULL DEFAULT 0,
-  tva_pct NUMERIC(5,2) NOT NULL DEFAULT 19,
-  tva_amount_usd NUMERIC(10,2) NOT NULL DEFAULT 0,
-  total_usd NUMERIC(10,2) NOT NULL,
-  profit_usd NUMERIC(10,2) NOT NULL,
-  customer_name TEXT NOT NULL,
-  payment_method TEXT NOT NULL DEFAULT 'cash',
-  store_tax_id TEXT,
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+  user_name TEXT NOT NULL,
+  user_role TEXT NOT NULL,
+  action TEXT NOT NULL,
+  entity TEXT NOT NULL,
+  entity_id TEXT,
+  summary_ar TEXT NOT NULL,
+  summary_fr TEXT,
+  summary_en TEXT,
+  details JSONB,
+  ip_address TEXT,
+  status TEXT NOT NULL DEFAULT 'success',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE INDEX IF NOT EXISTS idx_audit_org_time ON audit_logs(organization_id, created_at DESC);
 
-CREATE INDEX IF NOT EXISTS idx_retail_products_tenant ON retail_products(tenant_id);
-CREATE INDEX IF NOT EXISTS idx_retail_sales_tenant ON retail_sales(tenant_id);
-
--- 6. المحاسبة والميزانية والاهتلاكات (Accounting, Budgets & Fixed Assets)
-CREATE TABLE IF NOT EXISTS accounting_entries (
-  id TEXT PRIMARY KEY,
-  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  type TEXT NOT NULL CHECK (type IN ('income', 'expense')),
-  category_ar TEXT NOT NULL,
-  category_en TEXT NOT NULL,
-  label_ar TEXT NOT NULL,
-  label_en TEXT NOT NULL,
-  amount_usd NUMERIC(12,2) NOT NULL,
-  date DATE NOT NULL DEFAULT CURRENT_DATE,
-  reference TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS accounting_filings (
-  id TEXT PRIMARY KEY,
-  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  client_name TEXT NOT NULL,
-  filing_type_ar TEXT NOT NULL,
-  filing_type_en TEXT NOT NULL,
-  due_date DATE NOT NULL,
-  fee_usd NUMERIC(10,2) NOT NULL DEFAULT 95,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('completed', 'in_progress', 'pending'))
-);
-
-CREATE TABLE IF NOT EXISTS accounting_budgets (
-  id TEXT PRIMARY KEY,
-  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  category_ar TEXT NOT NULL,
-  category_en TEXT NOT NULL,
-  planned_usd NUMERIC(12,2) NOT NULL,
-  actual_usd NUMERIC(12,2) NOT NULL DEFAULT 0,
-  period TEXT NOT NULL DEFAULT '2026-Q4'
-);
-
-CREATE TABLE IF NOT EXISTS fixed_assets (
-  id TEXT PRIMARY KEY,
-  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  name_ar TEXT NOT NULL,
-  name_en TEXT NOT NULL,
-  category_ar TEXT NOT NULL,
-  category_en TEXT NOT NULL,
-  acquisition_value_usd NUMERIC(12,2) NOT NULL,
-  salvage_value_usd NUMERIC(12,2) NOT NULL DEFAULT 0,
-  useful_life_years INTEGER NOT NULL DEFAULT 5,
-  method TEXT NOT NULL DEFAULT 'straight_line' CHECK (method IN ('straight_line', 'declining')),
-  purchase_date DATE NOT NULL DEFAULT CURRENT_DATE,
-  accumulated_depreciation_usd NUMERIC(12,2) NOT NULL DEFAULT 0,
-  posted_to_ledger BOOLEAN NOT NULL DEFAULT FALSE
-);
-
--- 7. العيادات والحجوزات (Clinics & Appointments)
-CREATE TABLE IF NOT EXISTS clinic_appointments (
-  id TEXT PRIMARY KEY,
-  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  patient_name TEXT NOT NULL,
-  doctor_ar TEXT NOT NULL,
-  doctor_en TEXT NOT NULL,
-  specialty_ar TEXT NOT NULL,
-  specialty_en TEXT NOT NULL,
-  time TEXT NOT NULL,
-  fee_usd NUMERIC(10,2) NOT NULL DEFAULT 40,
-  status TEXT NOT NULL DEFAULT 'confirmed' CHECK (status IN ('confirmed', 'waiting', 'completed', 'cancelled'))
-);
-
--- 8. العملاء والكونسيرج والقطاعات المخصصة (CRM, Concierge & Custom Verticals)
-CREATE TABLE IF NOT EXISTS clients (
-  id TEXT PRIMARY KEY,
-  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  name TEXT NOT NULL,
-  name_en TEXT NOT NULL,
-  contact TEXT,
-  contact_en TEXT,
-  email TEXT,
-  country_ar TEXT,
-  country_en TEXT,
-  sector TEXT DEFAULT 'business',
-  tier TEXT NOT NULL DEFAULT 'GOLD',
-  mrr_usd NUMERIC(10,2) NOT NULL DEFAULT 120,
-  status TEXT NOT NULL DEFAULT 'active',
-  joined_at DATE NOT NULL DEFAULT CURRENT_DATE
-);
-
-CREATE TABLE IF NOT EXISTS custom_sectors (
-  id TEXT PRIMARY KEY,
-  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  name_ar TEXT NOT NULL,
-  name_en TEXT NOT NULL,
-  desc_ar TEXT,
-  desc_en TEXT,
-  icon_key TEXT DEFAULT 'sparkles',
-  monthly_rev_usd NUMERIC(10,2) NOT NULL DEFAULT 350,
-  active_accounts INTEGER NOT NULL DEFAULT 4,
-  growth_pct NUMERIC(5,2) NOT NULL DEFAULT 15,
-  status TEXT NOT NULL DEFAULT 'active'
-);
-
--- 9. معاملات الدفع الإلكتروني (Chargily Pay CIB/Edahabia & Stripe)
 CREATE TABLE IF NOT EXISTS payment_transactions (
-  id TEXT PRIMARY KEY,
-  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  invoice_no TEXT NOT NULL,
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  invoice_no TEXT UNIQUE NOT NULL,
   plan_code TEXT NOT NULL,
-  gateway TEXT NOT NULL CHECK (gateway IN ('chargily', 'stripe')),
+  gateway TEXT NOT NULL CHECK (gateway IN ('chargily', 'stripe', 'manual')),
   billing_cycle TEXT NOT NULL CHECK (billing_cycle IN ('monthly', 'yearly')),
-  amount_usd NUMERIC(10,2) NOT NULL,
-  amount_dzd NUMERIC(12,2) NOT NULL,
-  currency TEXT NOT NULL DEFAULT 'DZD',
+  amount_usd NUMERIC(12,2) NOT NULL,
+  amount_dzd NUMERIC(14,2) NOT NULL,
+  currency TEXT NOT NULL CHECK (currency IN ('DZD', 'EUR', 'USD')),
   status TEXT NOT NULL CHECK (status IN ('paid', 'pending', 'failed')),
-  mode TEXT NOT NULL DEFAULT 'sandbox' CHECK (mode IN ('live', 'sandbox')),
   gateway_ref TEXT,
-  checkout_url TEXT,
-  customer_email TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE INDEX IF NOT EXISTS idx_payments_org ON payment_transactions(organization_id);
 
 -- ============================================================================
--- ROW-LEVEL SECURITY (Multi-Tenant Isolation Policies for Supabase / Postgres)
+-- 2. BUSINESS CORE BLUEPRINT TABLES (Phases 2–4 — ALL SCOPED BY organization_id)
 -- ============================================================================
-ALTER TABLE school_classes ENABLE ROW LEVEL SECURITY;
-ALTER TABLE school_students ENABLE ROW LEVEL SECURITY;
-ALTER TABLE retail_products ENABLE ROW LEVEL SECURITY;
-ALTER TABLE retail_sales ENABLE ROW LEVEL SECURITY;
-ALTER TABLE accounting_entries ENABLE ROW LEVEL SECURITY;
-ALTER TABLE accounting_budgets ENABLE ROW LEVEL SECURITY;
-ALTER TABLE fixed_assets ENABLE ROW LEVEL SECURITY;
-ALTER TABLE clinic_appointments ENABLE ROW LEVEL SECURITY;
-ALTER TABLE clients ENABLE ROW LEVEL SECURITY;
-ALTER TABLE custom_sectors ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE IF NOT EXISTS crm_contacts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  company TEXT,
+  phone TEXT,
+  email TEXT,
+  nif TEXT,
+  notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_crm_contacts_org ON crm_contacts(organization_id);
+
+CREATE TABLE IF NOT EXISTS catalog_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  sku TEXT NOT NULL,
+  item_type TEXT NOT NULL CHECK (item_type IN ('product', 'service')),
+  name_ar TEXT NOT NULL,
+  name_fr TEXT,
+  name_en TEXT,
+  buy_price NUMERIC(14,2) NOT NULL DEFAULT 0,
+  sell_price NUMERIC(14,2) NOT NULL DEFAULT 0,
+  tva_rate NUMERIC(5,2) NOT NULL DEFAULT 19.00,
+  stock NUMERIC(12,3) NOT NULL DEFAULT 0,
+  min_stock_alert NUMERIC(12,3) NOT NULL DEFAULT 5,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, sku)
+);
+CREATE INDEX IF NOT EXISTS idx_catalog_org ON catalog_items(organization_id);
+
+CREATE TABLE IF NOT EXISTS sales_documents (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  branch_id UUID REFERENCES branches(id) ON DELETE SET NULL,
+  contact_id UUID REFERENCES crm_contacts(id) ON DELETE SET NULL,
+  doc_type TEXT NOT NULL CHECK (doc_type IN ('quote', 'order', 'invoice', 'receipt')),
+  doc_number TEXT NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'DZD' CHECK (currency IN ('DZD', 'EUR', 'USD')),
+  issue_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  due_date DATE,
+  subtotal NUMERIC(14,2) NOT NULL DEFAULT 0,
+  discount_total NUMERIC(14,2) NOT NULL DEFAULT 0,
+  tva_total NUMERIC(14,2) NOT NULL DEFAULT 0,
+  grand_total NUMERIC(14,2) NOT NULL DEFAULT 0,
+  amount_paid NUMERIC(14,2) NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'draft',
+  metadata JSONB DEFAULT '{}'::jsonb,
+  created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, doc_type, doc_number)
+);
+CREATE INDEX IF NOT EXISTS idx_sales_docs_org ON sales_documents(organization_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS finance_transactions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  branch_id UUID REFERENCES branches(id) ON DELETE SET NULL,
+  direction TEXT NOT NULL CHECK (direction IN ('income', 'expense')),
+  account_type TEXT NOT NULL DEFAULT 'cash' CHECK (account_type IN ('cash', 'bank', 'ccp')),
+  category TEXT NOT NULL,
+  label TEXT NOT NULL,
+  amount NUMERIC(14,2) NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'DZD',
+  reference TEXT,
+  txn_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_finance_org ON finance_transactions(organization_id, txn_date DESC);
+
+-- ============================================================================
+-- 3. ROW LEVEL SECURITY (RLS) — STRICT TENANT ISOLATION AT DATABASE LEVEL
+-- ============================================================================
+
+ALTER TABLE branches ENABLE ROW LEVEL SECURITY;
+ALTER TABLE organization_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE payment_transactions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE crm_contacts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE catalog_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sales_documents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE finance_transactions ENABLE ROW LEVEL SECURITY;
 
--- Example tenant isolation policy (customize auth.uid() / JWT tenant_id in Supabase):
-CREATE POLICY tenant_isolation_students ON school_students
-  USING (tenant_id = COALESCE(current_setting('app.current_tenant_id', true), tenant_id));
+CREATE POLICY tenant_isolation_branches ON branches
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
 
-CREATE POLICY tenant_isolation_retail ON retail_products
-  USING (tenant_id = COALESCE(current_setting('app.current_tenant_id', true), tenant_id));
+CREATE POLICY tenant_isolation_members ON organization_members
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
 
-CREATE POLICY tenant_isolation_accounting ON accounting_entries
-  USING (tenant_id = COALESCE(current_setting('app.current_tenant_id', true), tenant_id));
+CREATE POLICY tenant_isolation_audit ON audit_logs
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+CREATE POLICY tenant_isolation_payments ON payment_transactions
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+CREATE POLICY tenant_isolation_crm ON crm_contacts
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+CREATE POLICY tenant_isolation_catalog ON catalog_items
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+CREATE POLICY tenant_isolation_sales ON sales_documents
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+CREATE POLICY tenant_isolation_finance ON finance_transactions
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());

@@ -1,37 +1,39 @@
-# نُخبة الشاملة VIP — منظومة SaaS المتكاملة متعددة المستأجرين (NOKHBA ALL-IN-ONE VIP SaaS)
+# BizFlow VIP — منصة إدارة الأعمال متعددة الشركات (Multi-Tenant Business Management Platform)
 
-منظومة SaaS سحابية متكاملة متعددة القطاعات بواجهة **VIP فاخرة** تدعم **العربية (RTL)** و **الإنجليزية (LTR)**، مبنية بتقنيات **React + TypeScript + Tailwind CSS + Node.js / Express + PostgreSQL/Supabase Schema + JWT Multi-Tenant Auth + Chargily Pay (CIB / الذهبية) & Stripe**.
+منظومة SaaS متكاملة متعددة الشركات والقطاعات بهوية **VIP فاخرة** تجمع بين جميع قطاعات الأعمال (المدارس الخاصة، المحلات التجارية و POS، المحاسبة والضرائب، العيادات، والشركات) ونواة **BizFlow SaaS Foundation (Phase 1)**، بدعم **3 لغات** (`العربية RTL` / `Français LTR` / `English LTR`) و **3 عملات** (`DZD` / `EUR` / `USD`)، ومبنية بتقنيات **React + TypeScript + Tailwind CSS + Node.js / Express + PostgreSQL 16 RLS + JWT + Chargily Pay (CIB / الذهبية) & Stripe**.
 
-## ✨ المزايا الجديدة المفعّلة
+## ✨ المزايا المنجزة — Phase 1: BizFlow SaaS Foundation
 
-### 1. البنية السحابية — تعدد المستأجرين والدفع الإلكتروني الحقيقي
-- **نظام مصادقة حقيقي وتعدد مستأجرين معزول (`Multi-Tenant Auth & Isolation`)**:
-  - تشفير كلمات المرور عبر `scryptSync` وتوقيع رموز الدخول `Bearer JWT (HMAC-SHA256)` عبر `server/auth.mjs`.
-  - إنشاء مؤسسة جديدة معزولة تماماً عبر `POST /api/auth/register` وتسجيل الدخول عبر `POST /api/auth/login` والتبديل عبر `POST /api/auth/switch-tenant`.
-  - 5 مؤسسات تجريبية جاهزة للدخول الفوري (كلمة المرور للجميع: `vip2026`):
-    - `founder@nokhba.vip` (المؤسس العام VIP — يشرف على جميع المؤسسات)
-    - `school@nokhba.vip` (مدرسة النور الخاصة — معزولة)
-    - `retail@nokhba.vip` (مجموعة الأصيل للمحلات — معزولة)
-    - `cpa@nokhba.vip` (مكتب الميزان للمحاسبة والجباية — معزول)
-    - `clinic@nokhba.vip` (عيادة الشفاء الطبية — معزولة)
-- **جاهزية كاملة لقاعدة بيانات PostgreSQL / Supabase**:
-  - ملف المخطط العلائقي الكامل مع سياسات أمان الصفوف `Row Level Security (RLS)` جاهز للصق المباشر في **Supabase SQL Editor** في `database/schema.sql` (ومتاح للنسخ مباشرة من داخل تبويب **المؤسسات والدفع السحابي**).
-- **ربط جاهز لـ Chargily Pay v2 (الجزائر — CIB & الذهبية) و Stripe Global**:
-  - `POST /api/billing/checkout` ينشئ جلسات دفع حقيقية عبر Chargily Pay v2 (`https://pay.chargily.net/api/v2/checkouts`) أو Stripe Checkout (`https://api.stripe.com/v1/checkout/sessions`) بمجرد إضافة المفاتيح في `.env` (انظر `.env.example`)، ويعمل تلقائياً في وضع Sandbox عند غياب المفاتيح.
-  - نقاط Webhooks جاهزة ومؤمّنة بتوقيع HMAC-SHA256:
-    - `POST /api/billing/webhooks/chargily`
-    - `POST /api/billing/webhooks/stripe`
+1. **عزل صارم متعدد المستأجرين (`Strict Multi-Tenant Isolation — 403 Forbidden`)**:
+   - كل طلب API يتحقق من رمز `Bearer JWT` وترويسة `X-Organization-Id` على الخادم؛ أي محاولة لانتحال معرّف مؤسسة أخرى أو تعديل سجل يخص مؤسسة أخرى تُرفض فوراً برمز `403 Forbidden`.
+   - مخطط PostgreSQL 16 كامل مع سياسات `Row Level Security (RLS)` في `database/schema.sql` وقرار معماري موثّق في `docs/ADR-001-architecture-and-multitenancy.md`.
+2. **تعدد الشركات للمستخدم الواحد + إنشاء شركات جديدة (`Multi-Org Membership`)**:
+   - حساب استشاري متعدد العضويات: `consultant@bizflow.dz` (`vip2026`) يملك صلاحية `accountant` في *مكتب الميزان للمحاسبة* وصلاحية `viewer` في *مجموعة الأصيل للمحلات* للتبديل الفوري بين الشركات مع تفعيل صلاحيات كل شركة.
+   - إنشاء مؤسسة جديدة معزولة عبر `POST /api/organizations/create` أو `POST /api/auth/register`.
+3. **نظام صلاحيات دقيق `RBAC` (7 أدوار × 13 صلاحية)**:
+   - أدوار: `founder`, `owner`, `admin`, `accountant`, `sales`, `stock_mgr`, `viewer` مع مصفوفة صلاحيات واضحة وإدارة الفريق والدعوات (`GET/POST/PATCH/DELETE /api/org/members`).
+4. **إدارة الفروع وسجل التدقيق غير القابل للتلاعب (`Branches & Audit Log`)**:
+   - إدارة غير محدودة للفروع والوكالات (`GET/POST/PATCH/DELETE /api/org/branches`) لكل مؤسسة.
+   - سجل تدقيق تلقائي لكل عمليات التعديل والدخول والدعوات (`GET /api/org/audit-logs`) معزول تماماً حسب `organization_id`.
+5. **الملف القانوني الجزائري ومراقب الاشتراك (`Legal IDs NIF/RC/NIS/AI & Subscription Lifecycle`)**:
+   - حفظ وتعديل `NIF`, `RC`, `NIS`, `AI`, `TVA Rate` لكل مؤسسة مع حدود الباقة (`maxBranches`, `maxUsers`) وحالات الاشتراك (`trial`, `active`, `grace`, `expired`, `suspended` — الوضع المقروء فقط `402` عند التعليق).
+6. **البرامج التخصصية VIP المحفوظة بالكامل**:
+   - **المدارس الخاصة VIP**: كشوف النقاط الرسمية A4 وشهادات التفوق A4.
+   - **المحلات التجارية و POS VIP**: فواتير حرارية 80mm وفواتير ضريبية رسمية A4.
+   - **المحاسبين VIP**: الميزانية التقديرية (`Budget vs Actual`) وجدول اهتلاك الأصول الثابتة (`Linéaire / Dégressif`) مع الترحيل لدفتر اليومية.
+   - **العيادات والكونسيرج VIP** و **القطاعات الإضافية ("وغيرها")**.
+   - **الدفع السحابي**: Chargily Pay v2 (CIB / الذهبية) و Stripe Checkout مع Webhooks موقّعة بـ HMAC-SHA256.
 
-### 2. البرامج التشغيلية العميقة والطباعة الرسمية A4 و 80mm
-1. **المدارس الخاصة VIP (`Private Schools Suite`)**:
-   - رصد وتعديل نقاط 6 مواد أساسية (/20) مع المعاملات وحساب المعدل الفصلي والتقدير تلقائياً.
-   - **طباعة كشف النقاط الرسمي A4** (`Report Card`) و **طباعة شهادة التفوق والامتياز VIP A4** (`Honor Certificate`) جاهزة للطباعة وحفظ PDF.
-2. **المحلات التجارية و POS VIP (`Retail Stores & POS Suite`)**:
-   - نقطة بيع تدعم **الخصم %** و **الرسم على القيمة المضافة TVA %** وحفظ **الرقم الجبائي NIF** و **السجل التجاري RC**.
-   - **طباعة فاتورة حرارية حقيقية 80mm** (`Thermal POS Receipt`) و **فاتورة تجارية رسمية A4** (`Official Tax Invoice`) جاهزة للطباعة وحفظ PDF.
-3. **المحاسبين والمالية VIP (`Accountants, Budgets & Depreciation Suite`)**:
-   - **الميزانية التقديرية (`Budget vs Actual`)** مع حساب الانحرافات ونسب الاستهلاك وإضافة/حذف البنود وطباعة تقرير الميزانية A4.
-   - **جدول اهتلاك الأصول الثابتة (`Fixed Assets Depreciation`)** بالطريقتين **الخطي الثابت (Linéaire)** و **المتناقص (Dégressif)** مع زر **"ترحيل قسط الاهتلاك مباشرة إلى دفتر اليومية"** وطباعة جدول الاهتلاكات الرسمي A4.
+## 👥 حسابات الاختبار التجريبية (كلمة المرور للجميع: `vip2026`)
+
+| البريد الإلكتروني | المؤسسة / الدور | الميزة التجريبية |
+|---|---|---|
+| `consultant@bizflow.dz` | الميزان (`accountant`) + الأصيل (`viewer`) | تجربة تعدد الشركات و RBAC متباين بين شركتين |
+| `founder@nokhba.vip` | BizFlow HQ (`founder`) | إشراف عام وإنشاء مؤسسات |
+| `school@nokhba.vip` | مدرسة النور الخاصة (`owner`) | المدارس وكشوف النقاط A4 |
+| `retail@nokhba.vip` | مجموعة الأصيل التجارية (`owner`) | نقاط البيع POS وفواتير 80mm/A4 |
+| `cpa@nokhba.vip` | مكتب الميزان للمحاسبة (`owner`) | المحاسبة والميزانية والاهتلاكات |
+| `clinic@nokhba.vip` | عيادة الشفاء (`owner` — `trial` 14 يوم) | العيادات وتجربة دورة الاشتراك |
 
 ## 🚀 التشغيل المحلي والإنتاج
 
@@ -40,4 +42,4 @@ npm install
 npm run dev
 ```
 
-تعمل المنصة على `http://0.0.0.0:3000`. للإنتاج، انسخ `.env.example` إلى `.env` وضع مفاتيح `DATABASE_URL` / `SUPABASE_URL` و `CHARGILY_SECRET_KEY` و `STRIPE_SECRET_KEY`.
+تعمل المنصة على `http://0.0.0.0:3000`. للتشغيل الإنتاجي الكامل مع PostgreSQL 16 و Caddy، راجع `docker-compose.yml` و `.env.example`.

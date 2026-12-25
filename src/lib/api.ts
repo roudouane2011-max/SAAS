@@ -1,21 +1,31 @@
-import type { AiAdvisorResponse, AppState, SaasSettings } from '../types';
+import type { AiAdvisorResponse, AppState, AuditLogEntry, Branch, OrgMember, SaasSettings, SubscriptionLifecycle, Tenant } from '../types';
 
-let authToken: string | null = localStorage.getItem('nokhba_vip_token');
-let activeTenantId: string | null = localStorage.getItem('nokhba_vip_tenant');
+let authToken: string | null = localStorage.getItem('bizflow_vip_token') || localStorage.getItem('nokhba_vip_token');
+let activeTenantId: string | null = localStorage.getItem('bizflow_vip_tenant') || localStorage.getItem('nokhba_vip_tenant');
 
 export function setAuthCredentials(token: string | null, tenantId: string | null) {
   authToken = token;
   activeTenantId = tenantId;
-  if (token) localStorage.setItem('nokhba_vip_token', token);
-  else localStorage.removeItem('nokhba_vip_token');
-  if (tenantId) localStorage.setItem('nokhba_vip_tenant', tenantId);
-  else localStorage.removeItem('nokhba_vip_tenant');
+  if (token) {
+    localStorage.setItem('bizflow_vip_token', token);
+    localStorage.setItem('nokhba_vip_token', token);
+  } else {
+    localStorage.removeItem('bizflow_vip_token');
+    localStorage.removeItem('nokhba_vip_token');
+  }
+  if (tenantId) {
+    localStorage.setItem('bizflow_vip_tenant', tenantId);
+    localStorage.setItem('nokhba_vip_tenant', tenantId);
+  } else {
+    localStorage.removeItem('bizflow_vip_tenant');
+    localStorage.removeItem('nokhba_vip_tenant');
+  }
 }
 
 function buildHeaders(extra: Record<string, string> = {}): Record<string, string> {
   const headers: Record<string, string> = { ...extra };
   if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
-  if (activeTenantId) headers['X-Tenant-Id'] = activeTenantId;
+  if (activeTenantId) headers['X-Organization-Id'] = activeTenantId;
   return headers;
 }
 
@@ -35,23 +45,34 @@ const reqJson = <T>(url: string, body?: unknown, method = 'POST') =>
   }).then((r) => handleJson<T>(r));
 
 export const api = {
-  getState: () =>
-    fetch('/api/state', { headers: buildHeaders() }).then((r) => handleJson<AppState>(r)),
+  getState: async (): Promise<AppState> => {
+    const res = await fetch('/api/state', { headers: buildHeaders() });
+    if (res.status === 401 && authToken) {
+      setAuthCredentials(null, null);
+      const retry = await fetch('/api/state');
+      return handleJson<AppState>(retry);
+    }
+    return handleJson<AppState>(res);
+  },
 
   resetDemo: () => {
     setAuthCredentials(null, null);
     return reqJson<AppState>('/api/reset');
   },
 
-  // Multi-Tenant Auth
+  // Phase 1: Multi-Tenant Auth & Multi-Organization Switcher
   login: (email: string, password: string) =>
-    reqJson<{ ok: boolean; token: string; user: AppState['auth']['user']; tenant: AppState['auth']['tenant']; state: AppState }>(
-      '/api/auth/login',
-      { email, password }
-    ),
+    reqJson<{
+      ok: boolean;
+      token: string;
+      user: AppState['auth']['user'];
+      tenant: AppState['auth']['tenant'];
+      state: AppState;
+    }>('/api/auth/login', { email, password }),
 
   registerTenant: (payload: {
     orgNameAr: string;
+    orgNameFr?: string;
     orgNameEn?: string;
     fullName: string;
     email: string;
@@ -59,15 +80,85 @@ export const api = {
     industry: string;
     paymentProvider: 'chargily' | 'stripe';
   }) =>
-    reqJson<{ ok: boolean; token: string; user: AppState['auth']['user']; tenant: AppState['auth']['tenant']; state: AppState }>(
-      '/api/auth/register',
+    reqJson<{
+      ok: boolean;
+      token: string;
+      user: AppState['auth']['user'];
+      tenant: AppState['auth']['tenant'];
+      state: AppState;
+    }>('/api/auth/register', payload),
+
+  createAdditionalOrganization: (payload: {
+    orgNameAr: string;
+    orgNameFr?: string;
+    orgNameEn?: string;
+    industry: string;
+    paymentProvider: 'chargily' | 'stripe';
+  }) =>
+    reqJson<{
+      ok: boolean;
+      token: string;
+      user: AppState['auth']['user'];
+      tenant: AppState['auth']['tenant'];
+      state: AppState;
+    }>('/api/organizations/create', payload),
+
+  switchTenant: (tenantId: string) =>
+    reqJson<{
+      ok: boolean;
+      token: string;
+      user: AppState['auth']['user'];
+      tenant: AppState['auth']['tenant'];
+      state: AppState;
+    }>('/api/auth/switch-tenant', { tenantId }),
+
+  // Phase 1: Organization Profile, Branches, Team/RBAC & Audit Logs
+  updateOrgProfile: (patch: Record<string, unknown>) =>
+    reqJson<{ ok: boolean; organization: AppState['auth']['tenant']; state: AppState }>(
+      '/api/org/profile',
+      patch,
+      'PUT'
+    ),
+
+  addBranch: (payload: Record<string, unknown>) =>
+    reqJson<{ ok: boolean; branch: Branch; branches: Branch[]; state: AppState }>(
+      '/api/org/branches',
       payload
     ),
 
-  switchTenant: (tenantId: string) =>
-    reqJson<{ ok: boolean; token: string; user: AppState['auth']['user']; tenant: AppState['auth']['tenant']; state: AppState }>(
-      '/api/auth/switch-tenant',
-      { tenantId }
+  updateBranch: (id: string, patch: Record<string, unknown>) =>
+    reqJson<{ ok: boolean; branch: Branch; branches: Branch[]; state: AppState }>(
+      `/api/org/branches/${id}`,
+      patch,
+      'PATCH'
+    ),
+
+  deleteBranch: (id: string) =>
+    fetch(`/api/org/branches/${id}`, { method: 'DELETE', headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; branches: Branch[]; state: AppState }>(r)
+    ),
+
+  inviteMember: (payload: Record<string, unknown>) =>
+    reqJson<{ ok: boolean; member: OrgMember; members: OrgMember[]; state: AppState }>(
+      '/api/org/members/invite',
+      payload
+    ),
+
+  updateMember: (id: string, patch: Record<string, unknown>) =>
+    reqJson<{ ok: boolean; member: OrgMember; members: OrgMember[]; state: AppState }>(
+      `/api/org/members/${id}`,
+      patch,
+      'PATCH'
+    ),
+
+  removeMember: (id: string) =>
+    fetch(`/api/org/members/${id}`, { method: 'DELETE', headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; members: OrgMember[]; state: AppState }>(r)
+    ),
+
+  getAuditLogs: () =>
+    fetch('/api/org/audit-logs', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ logs: AuditLogEntry[] }>(r)
     ),
 
   getSchemaSql: () => fetch('/api/cloud/schema-sql').then((r) => handleJson<{ ok: boolean; sql: string }>(r)),
@@ -317,4 +408,12 @@ export const api = {
     }>('/api/concierge', { subject }),
 
   getAiAdvisor: () => reqJson<AiAdvisorResponse>('/api/ai-advisor'),
+
+  updateOrgLifecycle: (payload: { status?: string; planCode?: string; trialDays?: number }) =>
+    reqJson<{
+      ok: boolean;
+      tenant: Tenant;
+      lifecycle: SubscriptionLifecycle;
+      state: AppState;
+    }>('/api/org/lifecycle', payload, 'PATCH'),
 };

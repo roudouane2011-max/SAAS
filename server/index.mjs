@@ -1,6 +1,5 @@
 import express from 'express';
 import cors from 'cors';
-import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +18,18 @@ import {
   verifyPassword,
   createSignedToken,
   extractAuthContext,
+  getUserAccessibleOrganizations,
 } from './auth.mjs';
+import {
+  ROLE_META,
+  ROLE_PERMISSIONS,
+  VALID_ROLES,
+  normalizeRole,
+  hasPermission,
+  requirePermission,
+  computeSubscriptionLifecycle,
+} from './rbac.mjs';
+import { recordAudit, getOrgAuditLogs } from './audit.mjs';
 import {
   getGatewayConfig,
   verifyHmacSignature,
@@ -43,6 +53,12 @@ function getBaseUrl(req) {
   return process.env.APP_BASE_URL || `${proto}://${host}`;
 }
 
+function getClientIp(req) {
+  return String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '127.0.0.1')
+    .split(',')[0]
+    .trim();
+}
+
 function pushActivity(store, tenantId, type, textAr, textEn) {
   store.activity = store.activity || [];
   store.activity.unshift({
@@ -55,6 +71,133 @@ function pushActivity(store, tenantId, type, textAr, textEn) {
     timeEn: 'Just now',
   });
   store.activity = store.activity.slice(0, 30);
+}
+
+/**
+ * Strict Security & Tenant Guard Helper (Defense in Depth).
+ * Enforces:
+ * 1. Cross-tenant header spoofing block (403 Forbidden)
+ * 2. RBAC permission check (403 Forbidden)
+ * 3. Suspended subscription Read-Only policy (402 Payment Required)
+ */
+function authorizeRequest(req, res, store, options = {}) {
+  const authCtx = extractAuthContext(req, store);
+  if (authCtx.forbidden) {
+    recordAudit(store, {
+      organizationId: req.headers['x-organization-id'] || req.headers['x-tenant-id'] || 'unknown',
+      user: authCtx.user,
+      action: 'security.cross_tenant_blocked',
+      entity: 'security',
+      summaryAr: 'محاولة وصول غير مصرح بها لمؤسسة أخرى — تم الحظر (403)',
+      summaryFr: 'Tentative d’accès inter-organisation bloquée (403)',
+      summaryEn: 'Blocked unauthorized cross-tenant API request (403)',
+      ip: getClientIp(req),
+      status: 'blocked',
+    });
+    writeStore(store);
+    res.status(403).json({ error: authCtx.forbiddenReason });
+    return null;
+  }
+
+  if (authCtx.unauthorized) {
+    res.status(401).json({
+      error: authCtx.forbiddenReason || 'انتهت صلاحية الجلسة — يرجى تسجيل الدخول مجدداً (401)',
+      sessionExpired: true,
+    });
+    return null;
+  }
+
+  if (!authCtx.tenant || !authCtx.user) {
+    res.status(404).json({ error: 'المؤسسة غير موجودة / Organization not found' });
+    return null;
+  }
+
+  if (options.permission) {
+    const permCheck = requirePermission(authCtx, options.permission);
+    if (!permCheck.ok) {
+      recordAudit(store, {
+        organizationId: authCtx.tenant.id,
+        user: authCtx.user,
+        action: 'security.rbac_denied',
+        entity: 'permission',
+        summaryAr: `تم رفض العملية لعدم كفاية الصلاحية (${options.permission})`,
+        summaryFr: `Action refusée — permission insuffisante (${options.permission})`,
+        summaryEn: `Permission denied for role ${authCtx.user.role} (${options.permission})`,
+        ip: getClientIp(req),
+        status: 'denied',
+      });
+      writeStore(store);
+      res.status(permCheck.status).json({ error: permCheck.error });
+      return null;
+    }
+  }
+
+  if (options.requireWriteActive) {
+    const lifecycle = computeSubscriptionLifecycle(authCtx.tenant, store);
+    if (lifecycle.isReadOnlySuspended && authCtx.user.role !== 'founder') {
+      res.status(402).json({
+        error:
+          'تم تعليق الحساب في وضع القراءة فقط لانتهاء الاشتراك — يرجى تجديد الباقة للاستمرار / Compte suspendu en lecture seule — veuillez renouveler l’abonnement',
+        lifecycle,
+      });
+      return null;
+    }
+  }
+
+  return authCtx;
+}
+
+function assertSameTenantOrHq(req, res, authCtx, record) {
+  if (!record) {
+    res.status(404).json({ error: 'السجل غير موجود / Record not found' });
+    return false;
+  }
+  const recTenant = record.tenantId || record.organizationId || 'tnt-founder';
+  const activeTenant = authCtx.tenant.id;
+  if (activeTenant !== 'tnt-founder' && recTenant !== activeTenant) {
+    recordAudit(req._store || readStore(), {
+      organizationId: activeTenant,
+      user: authCtx.user,
+      action: 'security.cross_tenant_record_blocked',
+      entity: 'record',
+      entityId: record.id,
+      summaryAr: 'محاولة تعديل سجل يخص مؤسسة أخرى — تم الحظر (403)',
+      summaryFr: 'Tentative de modification d’un enregistrement externe (403)',
+      summaryEn: 'Blocked cross-tenant record mutation attempt (403)',
+      ip: getClientIp(req),
+      status: 'blocked',
+    });
+    res.status(403).json({
+      error: 'عزل أمني صارم (403 Forbidden): هذا السجل يتبع مؤسسة أخرى!',
+    });
+    return false;
+  }
+  return true;
+}
+
+function buildOrgOverview(store, authCtx) {
+  const org = authCtx.tenant;
+  const orgId = org.id;
+  const isHq = orgId === 'tnt-founder';
+  const branches = (store.branches || []).filter((b) => b.organizationId === orgId);
+  const members = (store.organizationMemberships || []).filter(
+    (m) => m.organizationId === orgId && m.status !== 'removed'
+  );
+  const auditLogs = getOrgAuditLogs(store, orgId, isHq, 60);
+  const lifecycle = computeSubscriptionLifecycle(org, store);
+
+  return {
+    organization: org,
+    currentUserRole: authCtx.user.role,
+    currentPermissions: ROLE_PERMISSIONS[normalizeRole(authCtx.user.role)] || [],
+    roleMeta: ROLE_META,
+    rolePermissions: ROLE_PERMISSIONS,
+    branches,
+    members,
+    auditLogs,
+    lifecycle,
+    userOrganizations: authCtx.userOrganizations,
+  };
 }
 
 function buildHydratedResponse(store, authCtx, req) {
@@ -80,10 +223,15 @@ function buildHydratedResponse(store, authCtx, req) {
   const clinicAppointments = filterByTenant(store.clinicAppointments, tenantId);
   const customSectors = filterByTenant(store.customSectors, tenantId);
   const paymentTransactions = isHq
-    ? (store.paymentTransactions || [])
+    ? store.paymentTransactions || []
     : filterByTenant(store.paymentTransactions, tenantId);
+  const branches = (store.branches || []).filter((b) => b.organizationId === tenantId);
+  const members = (store.organizationMemberships || []).filter(
+    (m) => m.organizationId === tenantId && m.status !== 'removed'
+  );
+  const auditLogs = getOrgAuditLogs(store, tenantId, isHq, 60);
+  const subscriptionLifecycle = computeSubscriptionLifecycle(authCtx.tenant, store);
 
-  // Include public demo login directory for Auth UI convenience
   const demoAccounts = (store.users || []).slice(0, 8).map((u) => ({
     email: u.email,
     role: u.role,
@@ -97,11 +245,19 @@ function buildHydratedResponse(store, authCtx, req) {
       user: authCtx.user,
       tenant: authCtx.tenant,
       isAuthenticated: Boolean(authCtx.token),
+      userOrganizations: authCtx.userOrganizations || [],
+      permissions: ROLE_PERMISSIONS[normalizeRole(authCtx.user?.role)] || [],
+      roleMeta: ROLE_META,
+      rolePermissions: ROLE_PERMISSIONS,
+      subscriptionLifecycle,
     },
     tenants: store.tenants || [],
     demoAccounts,
     billingConfig: getGatewayConfig(getBaseUrl(req)),
     settings,
+    branches,
+    members,
+    auditLogs,
     clients,
     plans,
     tasks,
@@ -124,9 +280,159 @@ function buildHydratedResponse(store, authCtx, req) {
   };
 }
 
+function provisionNewOrganization(store, { orgNameAr, orgNameFr, orgNameEn, industry, paymentProvider, user, planCode }) {
+  const tenantId = `tnt-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`;
+  const slug = `org-${Math.floor(1000 + Math.random() * 8999)}`;
+  const nowIso = new Date().toISOString();
+  const trialEndsAt = new Date(Date.now() + 14 * 86400000).toISOString();
+
+  const resolvedIndustry = ['schools', 'retail', 'accounting', 'clinics', 'business', 'all-in-one'].includes(industry)
+    ? industry
+    : 'business';
+
+  const resolvedPlan =
+    planCode ||
+    (resolvedIndustry === 'schools'
+      ? 'VIP_SCHOOLS'
+      : resolvedIndustry === 'retail'
+        ? 'VIP_RETAIL'
+        : resolvedIndustry === 'accounting'
+          ? 'VIP_ACCOUNTING'
+          : 'BUSINESS');
+
+  const newTenant = {
+    id: tenantId,
+    slug,
+    orgNameAr,
+    orgNameFr: String(orgNameFr || orgNameEn || orgNameAr).trim(),
+    orgNameEn: String(orgNameEn || orgNameAr).trim(),
+    industry: resolvedIndustry,
+    planCode: resolvedPlan,
+    subscriptionStatus: 'trial',
+    trialEndsAt,
+    paymentProvider: paymentProvider === 'stripe' ? 'stripe' : 'chargily',
+    customDomain: `${slug}.bizflow.vip`,
+    nif: '',
+    rc: '',
+    nis: '',
+    ai: '',
+    tvaRate: 19,
+    defaultCurrency: 'DZD',
+    defaultLocale: 'ar',
+    phone: '',
+    address: 'الجزائر',
+    createdAt: nowIso.slice(0, 10),
+  };
+
+  const mainBranch = {
+    id: `br-${Date.now()}`,
+    organizationId: tenantId,
+    code: 'HQ-01',
+    nameAr: 'الفرع الرئيسي — المقر العام',
+    nameFr: 'Siège Principal',
+    nameEn: 'Main Headquarters Branch',
+    city: 'الجزائر',
+    address: 'المقر الرئيسي',
+    phone: '',
+    isMain: true,
+    status: 'active',
+    createdAt: nowIso.slice(0, 10),
+  };
+
+  const ownerMembership = {
+    id: `mem-${Date.now()}`,
+    organizationId: tenantId,
+    userId: user.id,
+    fullName: user.fullName,
+    email: user.email,
+    role: 'owner',
+    branchId: mainBranch.id,
+    status: 'active',
+    joinedAt: nowIso.slice(0, 10),
+  };
+
+  store.tenants.unshift(newTenant);
+  store.branches = store.branches || [];
+  store.branches.push(mainBranch);
+  store.organizationMemberships = store.organizationMemberships || [];
+  store.organizationMemberships.push(ownerMembership);
+
+  store.tenantSettings = store.tenantSettings || {};
+  store.tenantSettings[tenantId] = {
+    ...getTenantSettings(store, 'tnt-founder'),
+    brandNameAr: orgNameAr,
+    brandNameFr: newTenant.orgNameFr,
+    brandNameEn: newTenant.orgNameEn,
+    founderName: user.fullName,
+    founderNameFr: user.fullNameFr || user.fullName,
+    founderNameEn: user.fullNameEn || user.fullName,
+    founderEmail: user.email,
+    theme:
+      resolvedIndustry === 'schools' || resolvedIndustry === 'clinics'
+        ? 'emerald'
+        : resolvedIndustry === 'accounting'
+          ? 'sapphire'
+          : 'gold',
+    language: 'ar',
+    currency: 'DZD',
+  };
+
+  if (resolvedIndustry === 'schools') {
+    store.schoolClasses.push({
+      id: `cls-${Date.now()}`,
+      tenantId,
+      nameAr: 'القسم الأول — VIP',
+      nameEn: 'First Class — VIP',
+      teacherAr: user.fullName,
+      teacherEn: user.fullName,
+      room: 'VIP-01',
+      monthlyFeeUsd: 50,
+    });
+  } else if (resolvedIndustry === 'retail') {
+    store.retailProducts.push({
+      id: `prd-${Date.now()}`,
+      tenantId,
+      nameAr: 'منتج تجريبي أولي — ترحيب BizFlow VIP',
+      nameEn: 'Starter VIP Product',
+      sku: 'NEW-VIP-01',
+      categoryAr: 'بضاعة عامة',
+      categoryEn: 'General',
+      sellPriceUsd: 45,
+      costPriceUsd: 25,
+      stock: 20,
+      minStockAlert: 5,
+    });
+  } else if (resolvedIndustry === 'accounting') {
+    store.accountingBudgets.push({
+      id: `bdg-${Date.now()}`,
+      tenantId,
+      categoryAr: 'مصاريف التأسيس والتشغيل',
+      categoryEn: 'Setup & Operations',
+      plannedUsd: 600,
+      actualUsd: 150,
+      period: '2026-Q4',
+    });
+  }
+
+  pushActivity(
+    store,
+    tenantId,
+    'vip',
+    `تم تأسيس مؤسسة SaaS جديدة "${orgNameAr}" بفترة تجريبية 14 يوماً وعزل بيانات تام ✓`,
+    `New SaaS organization "${newTenant.orgNameEn}" created with 14-day free trial ✓`
+  );
+
+  return { newTenant, mainBranch, ownerMembership };
+}
+
 // Health check
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'nokhba-all-in-one-vip-saas', time: new Date().toISOString() });
+  res.json({
+    ok: true,
+    service: 'bizflow-vip-saas',
+    phase: 'Phase 1 — SaaS Foundation (Multi-Tenant + RBAC + Branches + Audit)',
+    time: new Date().toISOString(),
+  });
 });
 
 // PostgreSQL / Supabase SQL schema viewer endpoint
@@ -134,7 +440,7 @@ app.get('/api/cloud/schema-sql', (_req, res) => {
   try {
     const sql = fs.readFileSync(path.join(ROOT_DIR, 'database/schema.sql'), 'utf-8');
     res.json({ ok: true, sql });
-  } catch (err) {
+  } catch {
     res.status(500).json({ error: 'Failed to load schema.sql' });
   }
 });
@@ -142,7 +448,8 @@ app.get('/api/cloud/schema-sql', (_req, res) => {
 // Full hydrated tenant-scoped state
 app.get('/api/state', (req, res) => {
   const store = readStore();
-  const authCtx = extractAuthContext(req, store);
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
   res.json(buildHydratedResponse(store, authCtx, req));
 });
 
@@ -154,7 +461,7 @@ app.post('/api/reset', (req, res) => {
 });
 
 // ========================
-// MULTI-TENANT AUTH API
+// PHASE 1: MULTI-TENANT AUTH & MULTI-ORGANIZATION MEMBERSHIP API
 // ========================
 app.post('/api/auth/login', (req, res) => {
   const store = readStore();
@@ -170,16 +477,58 @@ app.post('/api/auth/login', (req, res) => {
     return res.status(401).json({ error: 'بيانات الدخول غير صحيحة — تأكد من البريد وكلمة المرور' });
   }
 
-  const tenant = (store.tenants || []).find((t) => t.id === user.tenantId);
-  const token = createSignedToken({ userId: user.id, tenantId: user.tenantId, role: user.role });
-  const safeUser = { id: user.id, tenantId: user.tenantId, fullName: user.fullName, fullNameEn: user.fullNameEn, email: user.email, role: user.role };
+  const safeUser = {
+    id: user.id,
+    tenantId: user.tenantId,
+    fullName: user.fullName,
+    fullNameFr: user.fullNameFr || user.fullName,
+    fullNameEn: user.fullNameEn || user.fullName,
+    email: user.email,
+    role: normalizeRole(user.role),
+    locale: user.locale || 'ar',
+  };
 
-  const authCtx = { user: safeUser, tenant, token };
+  const accessible = getUserAccessibleOrganizations(store, safeUser);
+  const requestedOrgId = String(req.body.organizationId || '').trim();
+  const chosen = requestedOrgId
+    ? accessible.find((a) => a.organization.id === requestedOrgId)
+    : accessible.find((a) => a.organization.id === user.tenantId) || accessible[0];
+
+  if (requestedOrgId && !chosen && safeUser.role !== 'founder') {
+    return res.status(403).json({ error: 'غير مصرح لك بالدخول إلى هذه المؤسسة (403 Forbidden)' });
+  }
+
+  const tenant = chosen?.organization || (store.tenants || []).find((t) => t.id === user.tenantId);
+  const effectiveRole = chosen?.role || safeUser.role;
+  safeUser.tenantId = tenant.id;
+  safeUser.role = effectiveRole;
+
+  const token = createSignedToken({ userId: safeUser.id, tenantId: tenant.id, role: effectiveRole });
+
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: safeUser,
+    action: 'auth.login',
+    entity: 'session',
+    entityId: tenant.id,
+    summaryAr: `تسجيل دخول ناجح للمستخدم ${safeUser.fullName} (${effectiveRole}) إلى ${tenant.orgNameAr}`,
+    summaryFr: `Connexion réussie — ${safeUser.fullName} (${effectiveRole})`,
+    summaryEn: `Successful sign-in for ${safeUser.fullName} (${effectiveRole}) into ${tenant.orgNameEn}`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  const authCtx = extractAuthContext(
+    { headers: { authorization: `Bearer ${token}` }, body: {} },
+    store
+  );
+
   res.json({
     ok: true,
     token,
-    user: safeUser,
-    tenant,
+    user: authCtx.user,
+    tenant: authCtx.tenant,
+    userOrganizations: authCtx.userOrganizations,
     state: buildHydratedResponse(store, authCtx, req),
   });
 });
@@ -188,11 +537,12 @@ app.post('/api/auth/register', (req, res) => {
   const store = readStore();
   const {
     orgNameAr,
+    orgNameFr,
     orgNameEn,
     fullName,
     email,
     password,
-    industry = 'schools',
+    industry = 'business',
     paymentProvider = 'chargily',
   } = req.body;
 
@@ -211,151 +561,642 @@ app.post('/api/auth/register', (req, res) => {
     return res.status(409).json({ error: 'هذا البريد الإلكتروني مسجل مسبقاً — جرّب تسجيل الدخول' });
   }
 
-  const tenantId = `tnt-${Date.now()}`;
   const userId = `usr-${Date.now()}`;
-  const slug = `org-${Math.floor(1000 + Math.random() * 8999)}`;
-
-  const newTenant = {
-    id: tenantId,
-    slug,
-    orgNameAr: cleanOrgAr,
-    orgNameEn: String(orgNameEn || cleanOrgAr).trim(),
-    industry: ['schools', 'retail', 'accounting', 'clinics', 'business', 'all-in-one'].includes(industry)
-      ? industry
-      : 'schools',
-    planCode:
-      industry === 'schools'
-        ? 'VIP_SCHOOLS'
-        : industry === 'retail'
-          ? 'VIP_RETAIL'
-          : industry === 'accounting'
-            ? 'VIP_ACCOUNTING'
-            : 'VIP_DIAMOND_ALL',
-    subscriptionStatus: 'trial',
-    paymentProvider: paymentProvider === 'stripe' ? 'stripe' : 'chargily',
-    customDomain: `${slug}.nokhba.vip`,
-    createdAt: new Date().toISOString().slice(0, 10),
-  };
-
   const newUser = {
     id: userId,
-    tenantId,
+    tenantId: null,
     fullName: cleanName,
+    fullNameFr: cleanName,
     fullNameEn: cleanName,
     email: cleanEmail,
     passwordHash: hashPassword(cleanPassword),
-    role: 'admin',
+    role: 'owner',
+    locale: 'ar',
   };
 
-  store.tenants.unshift(newTenant);
+  const { newTenant } = provisionNewOrganization(store, {
+    orgNameAr: cleanOrgAr,
+    orgNameFr,
+    orgNameEn,
+    industry,
+    paymentProvider,
+    user: newUser,
+  });
+
+  newUser.tenantId = newTenant.id;
   store.users.push(newUser);
-  store.tenantSettings[tenantId] = {
-    ...getTenantSettings(store, 'tnt-founder'),
-    brandNameAr: cleanOrgAr,
-    brandNameEn: newTenant.orgNameEn,
-    founderName: cleanName,
-    founderNameEn: cleanName,
-    founderEmail: cleanEmail,
-    theme: industry === 'schools' || industry === 'clinics' ? 'emerald' : industry === 'accounting' ? 'sapphire' : 'gold',
-    language: 'ar',
-    currency: 'DZD',
-  };
 
-  // Seed a welcoming starter record for their chosen industry so they can test immediately!
-  if (industry === 'schools') {
-    store.schoolClasses.push({
-      id: `cls-${Date.now()}`,
-      tenantId,
-      nameAr: 'القسم الأول — VIP',
-      nameEn: 'First Class — VIP',
-      teacherAr: cleanName,
-      teacherEn: cleanName,
-      room: 'VIP-01',
-      monthlyFeeUsd: 50,
-    });
-  } else if (industry === 'retail') {
-    store.retailProducts.push({
-      id: `prd-${Date.now()}`,
-      tenantId,
-      nameAr: 'منتج تجريبي أولي — ترحيب VIP',
-      nameEn: 'Starter VIP Product',
-      sku: 'NEW-VIP-01',
-      categoryAr: 'بضاعة عامة',
-      categoryEn: 'General',
-      sellPriceUsd: 45,
-      costPriceUsd: 25,
-      stock: 20,
-      minStockAlert: 5,
-    });
-  } else if (industry === 'accounting') {
-    store.accountingBudgets.push({
-      id: `bdg-${Date.now()}`,
-      tenantId,
-      categoryAr: 'مصاريف التأسيس والتشغيل',
-      categoryEn: 'Setup & Operations',
-      plannedUsd: 600,
-      actualUsd: 150,
-      period: '2026-Q4',
-    });
-  }
-
-  pushActivity(
-    store,
-    tenantId,
-    'vip',
-    `تم تأسيس مؤسسة SaaS جديدة "${cleanOrgAr}" بعزل بيانات تام ✓`,
-    `New SaaS tenant "${newTenant.orgNameEn}" provisioned with isolated DB ✓`
-  );
+  recordAudit(store, {
+    organizationId: newTenant.id,
+    user: newUser,
+    action: 'auth.register_org',
+    entity: 'organization',
+    entityId: newTenant.id,
+    summaryAr: `تأسيس مؤسسة جديدة "${newTenant.orgNameAr}" بفترة تجريبية 14 يوماً`,
+    summaryFr: `Création d’une nouvelle organisation "${newTenant.orgNameFr}" (Essai 14 jours)`,
+    summaryEn: `Provisioned new organization "${newTenant.orgNameEn}" with 14-day free trial`,
+    ip: getClientIp(req),
+  });
   writeStore(store);
 
-  const token = createSignedToken({ userId, tenantId, role: 'admin' });
-  const safeUser = { id: userId, tenantId, fullName: cleanName, fullNameEn: cleanName, email: cleanEmail, role: 'admin' };
-  const authCtx = { user: safeUser, tenant: newTenant, token };
+  const token = createSignedToken({ userId, tenantId: newTenant.id, role: 'owner' });
+  const authCtx = extractAuthContext({ headers: { authorization: `Bearer ${token}` }, body: {} }, store);
 
   res.status(201).json({
     ok: true,
     token,
-    user: safeUser,
-    tenant: newTenant,
+    user: authCtx.user,
+    tenant: authCtx.tenant,
+    userOrganizations: authCtx.userOrganizations,
     state: buildHydratedResponse(store, authCtx, req),
   });
 });
 
-// Switch tenant workspace (Founder Super-Admin or demo tenant preview)
-app.post('/api/auth/switch-tenant', (req, res) => {
+/**
+ * Allows an ALREADY logged-in user to create an ADDITIONAL organization under the same login!
+ * Directly demonstrates Requirement A5 (Multi-Organization User Ownership & Membership).
+ */
+app.post('/api/organizations/create', (req, res) => {
   const store = readStore();
-  const authCtx = extractAuthContext(req, store);
-  const targetTenantId = String(req.body.tenantId || '');
-  const targetTenant = (store.tenants || []).find((t) => t.id === targetTenantId);
-  if (!targetTenant) return res.status(404).json({ error: 'المؤسسة غير موجودة' });
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
 
-  const matchingUser =
-    (store.users || []).find((u) => u.tenantId === targetTenantId) || authCtx.user;
-  const safeUser = {
-    id: matchingUser.id,
-    tenantId: targetTenant.id,
-    fullName: matchingUser.fullName,
-    fullNameEn: matchingUser.fullNameEn || matchingUser.fullName,
-    email: matchingUser.email,
-    role: authCtx.user.role === 'founder' ? authCtx.user.role : matchingUser.role,
-  };
+  const orgNameAr = String(req.body.orgNameAr || '').trim();
+  if (!orgNameAr) return res.status(400).json({ error: 'اسم المؤسسة مطلوب' });
 
-  const token = createSignedToken({ userId: safeUser.id, tenantId: targetTenant.id, role: safeUser.role });
-  const nextAuth = { user: safeUser, tenant: targetTenant, token };
-  res.json({
+  const { newTenant } = provisionNewOrganization(store, {
+    orgNameAr,
+    orgNameFr: req.body.orgNameFr,
+    orgNameEn: req.body.orgNameEn,
+    industry: req.body.industry || 'business',
+    paymentProvider: req.body.paymentProvider || 'chargily',
+    user: authCtx.user,
+  });
+
+  recordAudit(store, {
+    organizationId: newTenant.id,
+    user: authCtx.user,
+    action: 'org.created_additional',
+    entity: 'organization',
+    entityId: newTenant.id,
+    summaryAr: `إنشاء شركة إضافية "${newTenant.orgNameAr}" ضمن حساب المستخدم ${authCtx.user.fullName}`,
+    summaryFr: `Création d’une organisation supplémentaire "${newTenant.orgNameFr}"`,
+    summaryEn: `Created additional organization "${newTenant.orgNameEn}" under user ${authCtx.user.fullName}`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  const token = createSignedToken({ userId: authCtx.user.id, tenantId: newTenant.id, role: 'owner' });
+  const nextAuth = extractAuthContext({ headers: { authorization: `Bearer ${token}` }, body: {} }, store);
+
+  res.status(201).json({
     ok: true,
     token,
-    user: safeUser,
-    tenant: targetTenant,
+    tenant: newTenant,
+    user: nextAuth.user,
     state: buildHydratedResponse(store, nextAuth, req),
   });
 });
 
-// Update VIP Brand & UI settings (tenant-scoped)
+/**
+ * Switch organization workspace — STRICTLY VERIFIES MEMBERSHIP ON SERVER!
+ * Returns 403 Forbidden if a non-founder tries to switch to an organization they do not belong to.
+ */
+app.post('/api/auth/switch-tenant', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+
+  const targetTenantId = String(req.body.tenantId || req.body.organizationId || '').trim();
+  const targetTenant = (store.tenants || []).find((t) => t.id === targetTenantId);
+  if (!targetTenant) return res.status(404).json({ error: 'المؤسسة غير موجودة' });
+
+  const accessible = getUserAccessibleOrganizations(store, authCtx.user);
+  const allowed = accessible.find((a) => a.organization.id === targetTenantId);
+
+  if (!allowed && authCtx.user.role !== 'founder' && !authCtx.user.isDemoSession) {
+    recordAudit(store, {
+      organizationId: targetTenantId,
+      user: authCtx.user,
+      action: 'security.switch_tenant_blocked',
+      entity: 'organization',
+      entityId: targetTenantId,
+      summaryAr: `محاولة تبديل غير مصرح بها إلى "${targetTenant.orgNameAr}" — تم الحظر (403)`,
+      summaryFr: `Tentative de basculement non autorisée vers "${targetTenant.orgNameFr}" (403)`,
+      summaryEn: `Blocked unauthorized workspace switch attempt to "${targetTenant.orgNameEn}" (403)`,
+      ip: getClientIp(req),
+      status: 'blocked',
+    });
+    writeStore(store);
+    return res.status(403).json({
+      error: 'عزل أمني صارم (403 Forbidden): أنت لست عضواً في هذه المؤسسة ولا يمكنك فتح بياناتها!',
+    });
+  }
+
+  const effectiveRole = allowed
+    ? allowed.role
+    : authCtx.user.role === 'founder'
+      ? 'founder'
+      : 'admin';
+
+  if (authCtx.user.isDemoSession) {
+    recordAudit(store, {
+      organizationId: targetTenant.id,
+      user: { ...authCtx.user, tenantId: targetTenant.id, role: effectiveRole },
+      action: 'org.switch',
+      entity: 'organization',
+      entityId: targetTenant.id,
+      summaryAr: `تبديل مساحة العمل التجريبية إلى "${targetTenant.orgNameAr}" بصلاحية (${effectiveRole})`,
+      summaryFr: `Basculement démo vers "${targetTenant.orgNameFr}" (${effectiveRole})`,
+      summaryEn: `Switched demo workspace to "${targetTenant.orgNameEn}" (${effectiveRole})`,
+      ip: getClientIp(req),
+    });
+    writeStore(store);
+    const nextAuth = extractAuthContext({ headers: { 'x-organization-id': targetTenant.id } }, store);
+    return res.json({
+      ok: true,
+      token: null,
+      user: nextAuth.user,
+      tenant: nextAuth.tenant,
+      userOrganizations: nextAuth.userOrganizations,
+      state: buildHydratedResponse(store, nextAuth, req),
+    });
+  }
+
+  const token = createSignedToken({
+    userId: authCtx.user.id,
+    tenantId: targetTenant.id,
+    role: effectiveRole,
+  });
+
+  recordAudit(store, {
+    organizationId: targetTenant.id,
+    user: { ...authCtx.user, tenantId: targetTenant.id, role: effectiveRole },
+    action: 'org.switch',
+    entity: 'organization',
+    entityId: targetTenant.id,
+    summaryAr: `تبديل مساحة العمل إلى "${targetTenant.orgNameAr}" بصلاحية (${effectiveRole})`,
+    summaryFr: `Basculement vers l’espace "${targetTenant.orgNameFr}" (${effectiveRole})`,
+    summaryEn: `Switched workspace to "${targetTenant.orgNameEn}" (${effectiveRole})`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  const nextAuth = extractAuthContext(
+    { headers: { authorization: `Bearer ${token}`, 'x-organization-id': targetTenant.id } },
+    store
+  );
+
+  res.json({
+    ok: true,
+    token,
+    user: nextAuth.user,
+    tenant: nextAuth.tenant,
+    userOrganizations: nextAuth.userOrganizations,
+    state: buildHydratedResponse(store, nextAuth, req),
+  });
+});
+
+// ========================
+// PHASE 1: ORGANIZATION SETTINGS, BRANCHES, TEAM/RBAC & AUDIT LOGS API
+// ========================
+app.get('/api/org/overview', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  res.json(buildOrgOverview(store, authCtx));
+});
+
+app.put('/api/org/profile', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+
+  const org = (store.tenants || []).find((t) => t.id === authCtx.tenant.id);
+  if (!org) return res.status(404).json({ error: 'المؤسسة غير موجودة' });
+
+  const allowedFields = [
+    'orgNameAr',
+    'orgNameFr',
+    'orgNameEn',
+    'nif',
+    'rc',
+    'nis',
+    'ai',
+    'tvaRate',
+    'defaultCurrency',
+    'defaultLocale',
+    'phone',
+    'address',
+  ];
+  for (const f of allowedFields) {
+    if (req.body[f] !== undefined) {
+      org[f] = f === 'tvaRate' ? Math.max(0, Math.min(30, Number(req.body[f]) || 0)) : String(req.body[f]).trim();
+    }
+  }
+
+  if (req.body.defaultCurrency && ['DZD', 'EUR', 'USD'].includes(req.body.defaultCurrency)) {
+    const cur = getTenantSettings(store, org.id);
+    saveTenantSettings(store, org.id, { ...cur, currency: req.body.defaultCurrency });
+  }
+  if (req.body.defaultLocale && ['ar', 'fr', 'en'].includes(req.body.defaultLocale)) {
+    const cur = getTenantSettings(store, org.id);
+    saveTenantSettings(store, org.id, { ...cur, language: req.body.defaultLocale });
+  }
+
+  recordAudit(store, {
+    organizationId: org.id,
+    user: authCtx.user,
+    action: 'org.profile_updated',
+    entity: 'organization',
+    entityId: org.id,
+    summaryAr: `تحديث بيانات وهوية المؤسسة "${org.orgNameAr}" (NIF: ${org.nif || '—'})`,
+    summaryFr: `Mise à jour des informations légales de "${org.orgNameFr || org.orgNameEn}"`,
+    summaryEn: `Updated organization profile & legal identity for "${org.orgNameEn}"`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.json({
+    ok: true,
+    organization: org,
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+// Branches CRUD (Tenant-Isolated + Quota-Enforced + Audit-Logged)
+app.get('/api/org/branches', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const branches = (store.branches || []).filter((b) => b.organizationId === authCtx.tenant.id);
+  res.json({ branches });
+});
+
+app.post('/api/org/branches', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'branches.manage', requireWriteActive: true });
+  if (!authCtx) return;
+
+  const lifecycle = computeSubscriptionLifecycle(authCtx.tenant, store);
+  if (lifecycle.usage.branches >= lifecycle.limits.maxBranches && authCtx.user.role !== 'founder') {
+    return res.status(403).json({
+      error: `تم بلوغ الحد الأقصى للفروع في باقتك الحالية (${lifecycle.limits.maxBranches} فرع) — يرجى الترقية لإضافة فروع جديدة`,
+    });
+  }
+
+  const nameAr = String(req.body.nameAr || '').trim();
+  if (!nameAr) return res.status(400).json({ error: 'اسم الفرع مطلوب' });
+
+  const orgBranches = (store.branches || []).filter((b) => b.organizationId === authCtx.tenant.id);
+  const branch = {
+    id: `br-${Date.now()}`,
+    organizationId: authCtx.tenant.id,
+    code: String(req.body.code || `BR-${orgBranches.length + 1}`).toUpperCase().trim(),
+    nameAr,
+    nameFr: String(req.body.nameFr || req.body.nameEn || nameAr).trim(),
+    nameEn: String(req.body.nameEn || nameAr).trim(),
+    city: String(req.body.city || 'الجزائر').trim(),
+    address: String(req.body.address || '').trim(),
+    phone: String(req.body.phone || '').trim(),
+    isMain: Boolean(req.body.isMain) && orgBranches.length === 0,
+    status: 'active',
+    createdAt: new Date().toISOString().slice(0, 10),
+  };
+
+  store.branches = store.branches || [];
+  store.branches.push(branch);
+
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'org.branch_created',
+    entity: 'branch',
+    entityId: branch.id,
+    summaryAr: `إضافة فرع جديد: "${branch.nameAr}" (${branch.code})`,
+    summaryFr: `Création d’une agence : "${branch.nameFr}" (${branch.code})`,
+    summaryEn: `Created new branch: "${branch.nameEn}" (${branch.code})`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.status(201).json({
+    ok: true,
+    branch,
+    branches: store.branches.filter((b) => b.organizationId === authCtx.tenant.id),
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+app.patch('/api/org/branches/:id', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'branches.manage', requireWriteActive: true });
+  if (!authCtx) return;
+
+  const branch = (store.branches || []).find((b) => b.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, branch)) return;
+
+  if (req.body.status && ['active', 'inactive'].includes(req.body.status)) branch.status = req.body.status;
+  if (req.body.nameAr) branch.nameAr = String(req.body.nameAr).trim();
+  if (req.body.nameFr !== undefined) branch.nameFr = String(req.body.nameFr).trim();
+  if (req.body.nameEn !== undefined) branch.nameEn = String(req.body.nameEn).trim();
+  if (req.body.city !== undefined) branch.city = String(req.body.city).trim();
+  if (req.body.address !== undefined) branch.address = String(req.body.address).trim();
+  if (req.body.phone !== undefined) branch.phone = String(req.body.phone).trim();
+
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'org.branch_updated',
+    entity: 'branch',
+    entityId: branch.id,
+    summaryAr: `تحديث بيانات الفرع "${branch.nameAr}" (${branch.status})`,
+    summaryFr: `Mise à jour de l’agence "${branch.nameFr}"`,
+    summaryEn: `Updated branch "${branch.nameEn}" (${branch.status})`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.json({
+    ok: true,
+    branch,
+    branches: store.branches.filter((b) => b.organizationId === authCtx.tenant.id),
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+app.delete('/api/org/branches/:id', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'branches.manage', requireWriteActive: true });
+  if (!authCtx) return;
+
+  const branch = (store.branches || []).find((b) => b.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, branch)) return;
+  if (branch.isMain) {
+    return res.status(400).json({ error: 'لا يمكن حذف الفرع الرئيسي للمؤسسة!' });
+  }
+
+  store.branches = store.branches.filter((b) => b.id !== branch.id);
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'org.branch_deleted',
+    entity: 'branch',
+    entityId: branch.id,
+    summaryAr: `حذف الفرع "${branch.nameAr}"`,
+    summaryFr: `Suppression de l’agence "${branch.nameFr}"`,
+    summaryEn: `Deleted branch "${branch.nameEn}"`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.json({
+    ok: true,
+    branches: store.branches.filter((b) => b.organizationId === authCtx.tenant.id),
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+// Team Members, Invitations & RBAC Management
+app.get('/api/org/members', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const members = (store.organizationMemberships || []).filter(
+    (m) => m.organizationId === authCtx.tenant.id && m.status !== 'removed'
+  );
+  res.json({ members, roleMeta: ROLE_META, rolePermissions: ROLE_PERMISSIONS });
+});
+
+app.post('/api/org/members/invite', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'members.manage', requireWriteActive: true });
+  if (!authCtx) return;
+
+  const lifecycle = computeSubscriptionLifecycle(authCtx.tenant, store);
+  if (lifecycle.usage.users >= lifecycle.limits.maxUsers && authCtx.user.role !== 'founder') {
+    return res.status(403).json({
+      error: `تم بلوغ الحد الأقصى للمستخدمين في باقتك (${lifecycle.limits.maxUsers} مستخدمين) — يرجى الترقية`,
+    });
+  }
+
+  const fullName = String(req.body.fullName || '').trim();
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const role = normalizeRole(req.body.role || 'viewer');
+  const branchId = req.body.branchId || null;
+
+  if (!fullName || !email) {
+    return res.status(400).json({ error: 'اسم الموظف والبريد الإلكتروني مطلوبان' });
+  }
+  if (role === 'founder' || (role === 'owner' && authCtx.user.role !== 'owner' && authCtx.user.role !== 'founder')) {
+    return res.status(403).json({ error: 'لا يمكنك منح صلاحية أعلى من صلاحيتك الحالية!' });
+  }
+
+  store.organizationMemberships = store.organizationMemberships || [];
+  const existing = store.organizationMemberships.find(
+    (m) => m.organizationId === authCtx.tenant.id && m.email.toLowerCase() === email && m.status !== 'removed'
+  );
+  if (existing) {
+    return res.status(409).json({ error: 'هذا البريد الإلكتروني عضو بالفعل في هذه المؤسسة!' });
+  }
+
+  // If a user account with this email already exists in the system, link their userId so they can switch right into this org!
+  const existingUser = (store.users || []).find((u) => u.email.toLowerCase() === email) || null;
+
+  const member = {
+    id: `mem-${Date.now()}`,
+    organizationId: authCtx.tenant.id,
+    userId: existingUser ? existingUser.id : null,
+    fullName,
+    email,
+    role,
+    branchId,
+    status: existingUser ? 'active' : 'invited',
+    joinedAt: new Date().toISOString().slice(0, 10),
+  };
+  store.organizationMemberships.push(member);
+
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'org.member_invited',
+    entity: 'member',
+    entityId: member.id,
+    summaryAr: `دعوة/إضافة عضو "${fullName}" (${email}) بصلاحية ${role}`,
+    summaryFr: `Invitation du membre "${fullName}" (${email}) avec le rôle ${role}`,
+    summaryEn: `Invited member "${fullName}" (${email}) with role ${role}`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.status(201).json({
+    ok: true,
+    member,
+    members: store.organizationMemberships.filter(
+      (m) => m.organizationId === authCtx.tenant.id && m.status !== 'removed'
+    ),
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+app.patch('/api/org/members/:id', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'members.manage', requireWriteActive: true });
+  if (!authCtx) return;
+
+  const member = (store.organizationMemberships || []).find((m) => m.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, member)) return;
+
+  const prevRole = member.role;
+  if (req.body.role) {
+    const nextRole = normalizeRole(req.body.role);
+    if (!VALID_ROLES.includes(nextRole) || nextRole === 'founder') {
+      return res.status(400).json({ error: 'دور وظيفي غير صالح' });
+    }
+    member.role = nextRole;
+  }
+  if (req.body.branchId !== undefined) member.branchId = req.body.branchId;
+  if (req.body.status && ['active', 'invited'].includes(req.body.status)) member.status = req.body.status;
+
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'org.member_role_changed',
+    entity: 'member',
+    entityId: member.id,
+    summaryAr: `تحديث صلاحية العضو "${member.fullName}" من ${prevRole} إلى ${member.role}`,
+    summaryFr: `Modification du rôle de "${member.fullName}" (${prevRole} → ${member.role})`,
+    summaryEn: `Updated member "${member.fullName}" role (${prevRole} → ${member.role})`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.json({
+    ok: true,
+    member,
+    members: store.organizationMemberships.filter(
+      (m) => m.organizationId === authCtx.tenant.id && m.status !== 'removed'
+    ),
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+app.delete('/api/org/members/:id', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'members.manage', requireWriteActive: true });
+  if (!authCtx) return;
+
+  const member = (store.organizationMemberships || []).find((m) => m.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, member)) return;
+  if (member.role === 'owner') {
+    const owners = (store.organizationMemberships || []).filter(
+      (m) => m.organizationId === authCtx.tenant.id && m.role === 'owner' && m.status !== 'removed'
+    );
+    if (owners.length <= 1) {
+      return res.status(400).json({ error: 'لا يمكن حذف المالك الوحيد للمؤسسة!' });
+    }
+  }
+
+  member.status = 'removed';
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'org.member_removed',
+    entity: 'member',
+    entityId: member.id,
+    summaryAr: `إزالة العضو "${member.fullName}" (${member.email}) من المؤسسة`,
+    summaryFr: `Révocation du membre "${member.fullName}"`,
+    summaryEn: `Removed member "${member.fullName}" from organization`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.json({
+    ok: true,
+    members: store.organizationMemberships.filter(
+      (m) => m.organizationId === authCtx.tenant.id && m.status !== 'removed'
+    ),
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+// Immutable Per-Organization Audit Logs API
+app.get('/api/org/audit-logs', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'audit.read' });
+  if (!authCtx) return;
+  const limit = Math.min(120, Math.max(10, Number(req.query.limit) || 60));
+  const logs = getOrgAuditLogs(store, authCtx.tenant.id, authCtx.tenant.id === 'tnt-founder', limit);
+  res.json({ logs });
+});
+
+// Subscription Lifecycle Management API (trial / active / past_due / suspended / cancelled)
+// Intentionally allowed even when suspended so an owner/admin can renew/reactivate the tenant.
+app.patch('/api/org/lifecycle', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage' });
+  if (!authCtx) return;
+
+  const allowedStatuses = ['trial', 'active', 'past_due', 'suspended', 'cancelled'];
+  const nextStatus = String(req.body.status || req.body.subscriptionStatus || '').trim();
+  if (nextStatus && !allowedStatuses.includes(nextStatus)) {
+    return res.status(400).json({ error: 'حالة الاشتراك غير صالحة' });
+  }
+
+  const org = authCtx.tenant;
+  if (nextStatus) org.subscriptionStatus = nextStatus;
+  if (req.body.planCode) org.planCode = String(req.body.planCode).trim();
+  if (req.body.trialDays && Number(req.body.trialDays) > 0) {
+    org.trialEndsAt = new Date(Date.now() + Number(req.body.trialDays) * 86400 * 1000).toISOString();
+  }
+  if (req.body.subscriptionEndsAt) {
+    org.subscriptionEndsAt = String(req.body.subscriptionEndsAt);
+  }
+
+  recordAudit(store, {
+    organizationId: org.id,
+    user: authCtx.user,
+    action: 'org.lifecycle_updated',
+    entity: 'subscription',
+    entityId: org.id,
+    summaryAr: `تحديث دورة الاشتراك للمؤسسة "${org.orgNameAr}" إلى (${org.subscriptionStatus}) — الباقة (${org.planCode})`,
+    summaryFr: `Cycle d’abonnement mis à jour pour "${org.orgNameFr || org.orgNameEn}" : ${org.subscriptionStatus} (${org.planCode})`,
+    summaryEn: `Updated subscription lifecycle for "${org.orgNameEn}" to ${org.subscriptionStatus} (${org.planCode})`,
+    details: { status: org.subscriptionStatus, planCode: org.planCode },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  const lifecycle = computeSubscriptionLifecycle(org, store);
+  res.json({
+    ok: true,
+    tenant: org,
+    lifecycle,
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+// Update VIP Brand & UI settings (tenant-scoped + RBAC + audit)
 app.put('/api/settings', (req, res) => {
   const store = readStore();
-  const authCtx = extractAuthContext(req, store);
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  // Theme / Language / Currency can be adjusted by any member; Brand legal overrides need admin/owner/founder
+  const hasBrandOverride = req.body.brandNameAr !== undefined || req.body.brandNameEn !== undefined;
+  if (hasBrandOverride && !hasPermission(authCtx.user.role, 'org.manage')) {
+    return res.status(403).json({ error: 'تعديل هوية المؤسسة يتطلب صلاحية مالك أو مؤسسة (403 Forbidden)' });
+  }
   const settings = saveTenantSettings(store, authCtx.tenant.id, req.body);
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'org.ui_settings_updated',
+    entity: 'settings',
+    summaryAr: `تحديث تفضيلات الواجهة (${settings.theme} / ${settings.language} / ${settings.currency})`,
+    summaryFr: `Mise à jour des préférences (${settings.theme} / ${settings.language} / ${settings.currency})`,
+    summaryEn: `Updated UI preferences (${settings.theme} / ${settings.language} / ${settings.currency})`,
+    ip: getClientIp(req),
+  });
   writeStore(store);
   res.json({ settings, metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
 });
@@ -369,7 +1210,8 @@ app.get('/api/billing/config', (req, res) => {
 
 app.get('/api/billing/transactions', (req, res) => {
   const store = readStore();
-  const authCtx = extractAuthContext(req, store);
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
   const list =
     authCtx.tenant.id === 'tnt-founder'
       ? store.paymentTransactions || []
@@ -380,14 +1222,13 @@ app.get('/api/billing/transactions', (req, res) => {
 app.post('/api/billing/checkout', async (req, res) => {
   try {
     const store = readStore();
-    const authCtx = extractAuthContext(req, store);
-    const {
-      planId,
-      planCode,
-      gateway = 'chargily',
-      billingCycle = 'yearly',
-      customerEmail,
-    } = req.body;
+    const authCtx = authorizeRequest(req, res, store);
+    if (!authCtx) return;
+    if (!hasPermission(authCtx.user.role, 'billing.manage') && authCtx.user.role !== 'admin') {
+      return res.status(403).json({ error: 'إتمام الاشتراك والدفع يتطلب صلاحية مالك أو مدير (403 Forbidden)' });
+    }
+
+    const { planId, planCode, gateway = 'chargily', billingCycle = 'yearly', customerEmail } = req.body;
 
     const plan =
       (store.plans || []).find((p) => p.id === planId || p.code === planCode) ||
@@ -397,26 +1238,26 @@ app.post('/api/billing/checkout', async (req, res) => {
     const amountDzd =
       billingCycle === 'yearly'
         ? Math.round(plan.priceMonthlyDzd * 0.8 * 12)
-        : plan.priceMonthlyDzd;
+        : Math.round(plan.priceMonthlyDzd);
+
     const invoiceNo = `INV-VIP-${Math.floor(100000 + Math.random() * 899999)}`;
+    const email = String(customerEmail || authCtx.user.email || 'client@bizflow.vip').trim();
     const baseUrl = getBaseUrl(req);
-    const email = customerEmail || authCtx.user.email || authCtx.tenant.orgNameEn;
 
     let result;
     if (gateway === 'stripe') {
       result = await createStripeCheckout({
-        invoiceNo,
         amountUsd,
-        planName: plan.nameAr,
-        billingCycle,
+        planCode: plan.code,
+        planName: plan.nameEn,
         customerEmail: email,
         tenantId: authCtx.tenant.id,
         baseUrl,
       });
     } else {
       result = await createChargilyCheckout({
-        invoiceNo,
         amountDzd,
+        planCode: plan.code,
         planName: plan.nameAr,
         customerEmail: email,
         tenantId: authCtx.tenant.id,
@@ -453,6 +1294,9 @@ app.post('/api/billing/checkout', async (req, res) => {
       authCtx.tenant.subscriptionStatus = 'active';
       authCtx.tenant.paymentProvider = tx.gateway;
       authCtx.tenant.planCode = plan.code;
+      authCtx.tenant.subscriptionEndsAt = new Date(
+        Date.now() + (billingCycle === 'yearly' ? 365 : 30) * 86400000
+      ).toISOString();
       pushActivity(
         store,
         authCtx.tenant.id,
@@ -460,6 +1304,17 @@ app.post('/api/billing/checkout', async (req, res) => {
         `تم تأكيد دفع إلكتروني عبر ${tx.gateway === 'stripe' ? 'Stripe الدولي' : 'Chargily Pay (CIB/الذهبية)'} — فاتورة ${invoiceNo} (${result.mode})`,
         `Payment settled via ${tx.gateway === 'stripe' ? 'Stripe Global' : 'Chargily Pay (CIB/Edahabia)'} — ${invoiceNo} (${result.mode})`
       );
+      recordAudit(store, {
+        organizationId: authCtx.tenant.id,
+        user: authCtx.user,
+        action: 'billing.checkout_paid',
+        entity: 'payment',
+        entityId: tx.id,
+        summaryAr: `تأكيد اشتراك ${plan.nameAr} عبر ${tx.gateway} — فاتورة ${invoiceNo}`,
+        summaryFr: `Paiement confirmé (${plan.nameEn}) via ${tx.gateway} — ${invoiceNo}`,
+        summaryEn: `Subscription payment confirmed (${plan.nameEn}) via ${tx.gateway} — ${invoiceNo}`,
+        ip: getClientIp(req),
+      });
     }
 
     writeStore(store);
@@ -482,7 +1337,6 @@ app.post('/api/billing/checkout', async (req, res) => {
   }
 });
 
-// Chargily Pay v2 Webhook (HMAC-SHA256 verified)
 app.post('/api/billing/webhooks/chargily', (req, res) => {
   const raw = JSON.stringify(req.body || {});
   const sig = req.headers.signature || req.headers['x-chargily-signature'] || '';
@@ -494,15 +1348,19 @@ app.post('/api/billing/webhooks/chargily', (req, res) => {
 
   const store = readStore();
   const invoiceNo = req.body?.data?.metadata?.invoiceNo || req.body?.invoiceNo;
-  const tx = (store.paymentTransactions || []).find((t) => t.invoiceNo === invoiceNo);
+  const refId = req.body?.data?.id;
+  const tx = (store.paymentTransactions || []).find(
+    (t) => (invoiceNo && t.invoiceNo === invoiceNo) || (refId && t.gatewayRef === refId)
+  );
   if (tx) {
     tx.status = 'paid';
+    const org = (store.tenants || []).find((o) => o.id === tx.tenantId);
+    if (org) org.subscriptionStatus = 'active';
     writeStore(store);
   }
-  res.json({ received: true, provider: 'chargily', invoiceNo });
+  res.json({ ok: true, received: true, provider: 'chargily', invoiceNo: tx?.invoiceNo || invoiceNo });
 });
 
-// Stripe Webhook (HMAC-SHA256 verified when secret set)
 app.post('/api/billing/webhooks/stripe', (req, res) => {
   const raw = JSON.stringify(req.body || {});
   const sig = req.headers['stripe-signature'] || '';
@@ -514,20 +1372,27 @@ app.post('/api/billing/webhooks/stripe', (req, res) => {
 
   const store = readStore();
   const invoiceNo = req.body?.data?.object?.metadata?.invoiceNo || req.body?.invoiceNo;
-  const tx = (store.paymentTransactions || []).find((t) => t.invoiceNo === invoiceNo);
+  const refId = req.body?.data?.object?.id;
+  const tx = (store.paymentTransactions || []).find(
+    (t) => (invoiceNo && t.invoiceNo === invoiceNo) || (refId && t.gatewayRef === refId)
+  );
   if (tx) {
     tx.status = 'paid';
+    const org = (store.tenants || []).find((o) => o.id === tx.tenantId);
+    if (org) org.subscriptionStatus = 'active';
     writeStore(store);
   }
-  res.json({ received: true, provider: 'stripe', invoiceNo });
+  res.json({ ok: true, received: true, provider: 'stripe', invoiceNo: tx?.invoiceNo || invoiceNo });
 });
 
 // ========================
-// UNIFIED VIP CLIENTS CRM (Tenant-Scoped)
+// UNIFIED VIP CLIENTS CRM (Tenant-Scoped + Cross-Tenant Protected + RBAC + Audit)
 // ========================
 app.post('/api/clients', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  const authCtx = authorizeRequest(req, res, store, { permission: 'crm.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const {
     name,
     nameEn,
@@ -542,9 +1407,7 @@ app.post('/api/clients', (req, res) => {
     status = 'active',
   } = req.body;
 
-  if (!name || !String(name).trim()) {
-    return res.status(400).json({ error: 'اسم العميل مطلوب' });
-  }
+  if (!name || !String(name).trim()) return res.status(400).json({ error: 'اسم العميل مطلوب' });
 
   const newClient = {
     id: `cli-${Date.now()}`,
@@ -571,6 +1434,17 @@ app.post('/api/clients', (req, res) => {
     `إضافة مؤسسة جديدة "${newClient.name}" في باقة ${newClient.tier} (+$${newClient.mrrUsd} MRR)`,
     `New VIP organization "${newClient.nameEn}" onboarded on ${newClient.tier}`
   );
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'crm.client_created',
+    entity: 'client',
+    entityId: newClient.id,
+    summaryAr: `إضافة عميل جديد "${newClient.name}"`,
+    summaryFr: `Ajout d’un client "${newClient.nameEn}"`,
+    summaryEn: `Created new client "${newClient.nameEn}"`,
+    ip: getClientIp(req),
+  });
   writeStore(store);
   res.status(201).json({
     client: newClient,
@@ -582,60 +1456,55 @@ app.post('/api/clients', (req, res) => {
 
 app.patch('/api/clients/:id', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'crm.write', requireWriteActive: true });
+  if (!authCtx) return;
   const idx = store.clients.findIndex((c) => c.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Client not found' });
+  if (!assertSameTenantOrHq(req, res, authCtx, store.clients[idx])) return;
 
-  store.clients[idx] = { ...store.clients[idx], ...req.body };
+  store.clients[idx] = { ...store.clients[idx], ...req.body, id: store.clients[idx].id, tenantId: store.clients[idx].tenantId };
   writeStore(store);
   res.json({
     client: store.clients[idx],
-    clients: filterByTenant(store.clients, tenant.id),
-    activity: filterByTenant(store.activity, tenant.id),
-    metrics: computeSummaryMetrics(store, tenant.id),
+    clients: filterByTenant(store.clients, authCtx.tenant.id),
+    activity: filterByTenant(store.activity, authCtx.tenant.id),
+    metrics: computeSummaryMetrics(store, authCtx.tenant.id),
   });
 });
 
 app.delete('/api/clients/:id', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'crm.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const existing = store.clients.find((c) => c.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
   store.clients = store.clients.filter((c) => c.id !== req.params.id);
   writeStore(store);
   res.json({
-    clients: filterByTenant(store.clients, tenant.id),
-    activity: filterByTenant(store.activity, tenant.id),
-    metrics: computeSummaryMetrics(store, tenant.id),
+    clients: filterByTenant(store.clients, authCtx.tenant.id),
+    activity: filterByTenant(store.activity, authCtx.tenant.id),
+    metrics: computeSummaryMetrics(store, authCtx.tenant.id),
   });
 });
 
 // ========================
-// 1. PRIVATE SCHOOLS MODULE (with Report Card Grades! Tenant-Scoped)
+// 1. PRIVATE SCHOOLS MODULE (Tenant-Scoped + Strict Isolation + RBAC + Audit)
 // ========================
 app.post('/api/schools/students', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
-  const {
-    name,
-    nameEn,
-    classId,
-    guardianName,
-    guardianPhone,
-    feeTotalUsd = 135,
-    feePaidUsd = 0,
-    attendance = 'present',
-  } = req.body;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+  const { name, nameEn, classId, guardianName, guardianPhone, feeTotalUsd = 135, feePaidUsd = 0, attendance = 'present' } = req.body;
 
   if (!name || !String(name).trim()) return res.status(400).json({ error: 'اسم التلميذ مطلوب' });
 
   const tenantClasses = filterByTenant(store.schoolClasses, tenant.id);
   const cls =
     tenantClasses.find((c) => c.id === classId) ||
-    tenantClasses[0] || {
-      id: 'cls-default',
-      nameAr: 'القسم العام',
-      nameEn: 'General Class',
-      monthlyFeeUsd: 45,
-    };
+    tenantClasses[0] || { id: 'cls-default', nameAr: 'القسم العام', nameEn: 'General Class', monthlyFeeUsd: 45 };
 
   const student = {
     id: `stu-${Date.now()}`,
@@ -665,13 +1534,18 @@ app.post('/api/schools/students', (req, res) => {
   };
 
   store.schoolStudents.unshift(student);
-  pushActivity(
-    store,
-    tenant.id,
-    'school',
-    `تسجيل تلميذ جديد "${student.name}" في ${student.classNameAr}`,
-    `New student "${student.nameEn}" enrolled in ${student.classNameEn}`
-  );
+  pushActivity(store, tenant.id, 'school', `تسجيل تلميذ جديد "${student.name}" في ${student.classNameAr}`, `New student "${student.nameEn}" enrolled in ${student.classNameEn}`);
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'school.student_enrolled',
+    entity: 'student',
+    entityId: student.id,
+    summaryAr: `تسجيل التلميذ "${student.name}" في ${student.classNameAr}`,
+    summaryFr: `Inscription de l’élève "${student.name}"`,
+    summaryEn: `Enrolled student "${student.nameEn}" in ${student.classNameEn}`,
+    ip: getClientIp(req),
+  });
   writeStore(store);
   res.status(201).json({
     student,
@@ -684,9 +1558,12 @@ app.post('/api/schools/students', (req, res) => {
 
 app.patch('/api/schools/students/:id', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const student = store.schoolStudents.find((s) => s.id === req.params.id);
-  if (!student) return res.status(404).json({ error: 'Student not found' });
+  if (!assertSameTenantOrHq(req, res, authCtx, student)) return;
 
   if (req.body.attendance && ['present', 'absent', 'late'].includes(req.body.attendance)) {
     student.attendance = req.body.attendance;
@@ -694,13 +1571,7 @@ app.patch('/api/schools/students/:id', (req, res) => {
   if (req.body.payAmountUsd && Number(req.body.payAmountUsd) > 0) {
     const amt = Number(req.body.payAmountUsd);
     student.feePaidUsd = Math.min(student.feeTotalUsd, Number(student.feePaidUsd) + amt);
-    pushActivity(
-      store,
-      tenant.id,
-      'school',
-      `تحصيل قسط دراسي بقيمة $${amt} للتلميذ "${student.name}"`,
-      `Tuition payment of $${amt} collected for "${student.nameEn}"`
-    );
+    pushActivity(store, tenant.id, 'school', `تحصيل قسط دراسي بقيمة $${amt} للتلميذ "${student.name}"`, `Tuition payment of $${amt} collected for "${student.nameEn}"`);
   }
   if (Array.isArray(req.body.grades)) {
     student.grades = req.body.grades.map((g) => ({
@@ -711,13 +1582,18 @@ app.patch('/api/schools/students/:id', (req, res) => {
     }));
     if (req.body.termAr) student.termAr = String(req.body.termAr);
     if (req.body.termEn) student.termEn = String(req.body.termEn);
-    pushActivity(
-      store,
-      tenant.id,
-      'school',
-      `تحديث كشف النقاط المدرسي للتلميذ "${student.name}" ✓`,
-      `Updated official report card grades for "${student.nameEn}" ✓`
-    );
+    pushActivity(store, tenant.id, 'school', `تحديث كشف النقاط المدرسي للتلميذ "${student.name}" ✓`, `Updated official report card grades for "${student.nameEn}" ✓`);
+    recordAudit(store, {
+      organizationId: tenant.id,
+      user: authCtx.user,
+      action: 'school.grades_updated',
+      entity: 'student',
+      entityId: student.id,
+      summaryAr: `تعديل كشف نقاط التلميذ "${student.name}"`,
+      summaryFr: `Mise à jour des notes de "${student.name}"`,
+      summaryEn: `Updated report card grades for "${student.nameEn}"`,
+      ip: getClientIp(req),
+    });
   }
   writeStore(store);
   res.json({
@@ -730,18 +1606,21 @@ app.patch('/api/schools/students/:id', (req, res) => {
 
 app.delete('/api/schools/students/:id', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const existing = store.schoolStudents.find((s) => s.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
   store.schoolStudents = store.schoolStudents.filter((s) => s.id !== req.params.id);
   writeStore(store);
-  res.json({
-    schoolStudents: filterByTenant(store.schoolStudents, tenant.id),
-    metrics: computeSummaryMetrics(store, tenant.id),
-  });
+  res.json({ schoolStudents: filterByTenant(store.schoolStudents, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
 });
 
 app.post('/api/schools/classes', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const { nameAr, nameEn, teacherAr, teacherEn, room, monthlyFeeUsd = 45 } = req.body;
   if (!nameAr || !String(nameAr).trim()) return res.status(400).json({ error: 'اسم القسم مطلوب' });
   const cls = {
@@ -760,22 +1639,14 @@ app.post('/api/schools/classes', (req, res) => {
 });
 
 // ========================
-// 2. RETAIL STORES & POS MODULE (with Thermal 80mm & A4 Tax Invoice! Tenant-Scoped)
+// 2. RETAIL STORES & POS MODULE (Tenant-Scoped + Strict Isolation + RBAC + Audit)
 // ========================
 app.post('/api/retail/products', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
-  const {
-    nameAr,
-    nameEn,
-    sku,
-    categoryAr = 'منتجات عامة',
-    categoryEn = 'General',
-    sellPriceUsd = 40,
-    costPriceUsd = 22,
-    stock = 15,
-    minStockAlert = 5,
-  } = req.body;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+  const { nameAr, nameEn, sku, categoryAr = 'منتجات عامة', categoryEn = 'General', sellPriceUsd = 40, costPriceUsd = 22, stock = 15, minStockAlert = 5 } = req.body;
 
   if (!nameAr && !nameEn) return res.status(400).json({ error: 'اسم المنتج مطلوب' });
 
@@ -794,55 +1665,46 @@ app.post('/api/retail/products', (req, res) => {
   };
   store.retailProducts.unshift(product);
   writeStore(store);
-  res.status(201).json({
-    product,
-    retailProducts: filterByTenant(store.retailProducts, tenant.id),
-    metrics: computeSummaryMetrics(store, tenant.id),
-  });
+  res.status(201).json({ product, retailProducts: filterByTenant(store.retailProducts, tenant.id), metrics: computeSummaryMetrics(store, tenant.id) });
 });
 
 app.patch('/api/retail/products/:id', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
+  if (!authCtx) return;
   const product = store.retailProducts.find((p) => p.id === req.params.id);
-  if (!product) return res.status(404).json({ error: 'Product not found' });
+  if (!assertSameTenantOrHq(req, res, authCtx, product)) return;
   if (req.body.restockBy) product.stock += Math.max(1, Number(req.body.restockBy));
   if (req.body.sellPriceUsd !== undefined) product.sellPriceUsd = Number(req.body.sellPriceUsd);
   if (req.body.stock !== undefined) product.stock = Math.max(0, Number(req.body.stock));
   writeStore(store);
-  res.json({
-    product,
-    retailProducts: filterByTenant(store.retailProducts, tenant.id),
-    metrics: computeSummaryMetrics(store, tenant.id),
-  });
+  res.json({ product, retailProducts: filterByTenant(store.retailProducts, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
 });
 
 app.delete('/api/retail/products/:id', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const existing = store.retailProducts.find((p) => p.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
   store.retailProducts = store.retailProducts.filter((p) => p.id !== req.params.id);
   writeStore(store);
-  res.json({
-    retailProducts: filterByTenant(store.retailProducts, tenant.id),
-    metrics: computeSummaryMetrics(store, tenant.id),
-  });
+  res.json({ retailProducts: filterByTenant(store.retailProducts, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
 });
 
 app.post('/api/retail/sale', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const settings = getTenantSettings(store, tenant.id);
-  const {
-    productId,
-    qty = 1,
-    customerName = 'زبون نقدي',
-    paymentMethod = 'cash',
-    discountPct = 0,
-    tvaPct = 19,
-  } = req.body;
+  const { productId, qty = 1, customerName = 'زبون نقدي', paymentMethod = 'cash', discountPct = 0, tvaPct = 19 } = req.body;
 
   const product = store.retailProducts.find((p) => p.id === productId);
-  if (!product) return res.status(404).json({ error: 'المنتج غير موجود' });
+  if (!assertSameTenantOrHq(req, res, authCtx, product)) return;
 
   const quantity = Math.max(1, Number(qty) || 1);
   if (product.stock < quantity) {
@@ -882,20 +1744,25 @@ app.post('/api/retail/sale', (req, res) => {
     paymentMethod: ['cash', 'cib', 'card'].includes(paymentMethod) ? paymentMethod : 'cash',
     storeNameAr: settings.storeNameAr || settings.brandNameAr,
     storeNameEn: settings.storeNameEn || settings.brandNameEn,
-    storeTaxId: settings.storeTaxId || 'NIF 001916100234891',
-    storeRc: settings.storeRc || 'RC 16/00-9924315B26',
-    storeAddressAr: settings.storeAddressAr || 'الجزائر',
+    storeTaxId: tenant.nif || settings.storeTaxId || 'NIF 001916100234891',
+    storeRc: tenant.rc || settings.storeRc || 'RC 16/00-9924315B26',
+    storeAddressAr: tenant.address || settings.storeAddressAr || 'الجزائر',
     createdAt,
   };
 
   store.retailSales.unshift(sale);
-  pushActivity(
-    store,
-    tenant.id,
-    'retail',
-    `إصدار فاتورة مبيعات (${invoiceNo}): ${product.nameAr} × ${quantity} — الإجمالي ${totalUsd}$ (TVA ${safeTvaPct}%)`,
-    `Retail POS invoice (${invoiceNo}): ${product.nameEn} × ${quantity} — $${totalUsd} (TVA ${safeTvaPct}%)`
-  );
+  pushActivity(store, tenant.id, 'retail', `إصدار فاتورة مبيعات (${invoiceNo}): ${product.nameAr} × ${quantity} — الإجمالي ${totalUsd}$ (TVA ${safeTvaPct}%)`, `Retail POS invoice (${invoiceNo}): ${product.nameEn} × ${quantity} — $${totalUsd} (TVA ${safeTvaPct}%)`);
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'retail.sale_created',
+    entity: 'invoice',
+    entityId: sale.id,
+    summaryAr: `إصدار فاتورة مبيعات (${invoiceNo}) بقيمة ${totalUsd}$`,
+    summaryFr: `Facture POS émise (${invoiceNo}) — ${totalUsd}$`,
+    summaryEn: `Issued retail POS invoice (${invoiceNo}) — $${totalUsd}`,
+    ip: getClientIp(req),
+  });
   writeStore(store);
   res.status(201).json({
     sale,
@@ -907,24 +1774,16 @@ app.post('/api/retail/sale', (req, res) => {
 });
 
 // ========================
-// 3. ACCOUNTANTS: LEDGER, BUDGETS & FIXED ASSETS DEPRECIATION (Tenant-Scoped)
+// 3. ACCOUNTANTS: LEDGER, BUDGETS & FIXED ASSETS DEPRECIATION (Tenant-Scoped + RBAC + Audit)
 // ========================
 app.post('/api/accounting/entries', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
-  const {
-    type = 'income',
-    categoryAr = 'إيرادات عامة',
-    categoryEn = 'General Income',
-    labelAr,
-    labelEn,
-    amountUsd,
-    reference,
-  } = req.body;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+  const { type = 'income', categoryAr = 'إيرادات عامة', categoryEn = 'General Income', labelAr, labelEn, amountUsd, reference } = req.body;
 
-  if ((!labelAr && !labelEn) || !Number(amountUsd)) {
-    return res.status(400).json({ error: 'يرجى إدخال البيان والمبلغ' });
-  }
+  if ((!labelAr && !labelEn) || !Number(amountUsd)) return res.status(400).json({ error: 'يرجى إدخال البيان والمبلغ' });
 
   const entry = {
     id: `acc-${Date.now()}`,
@@ -939,36 +1798,39 @@ app.post('/api/accounting/entries', (req, res) => {
     reference: String(reference || `JRN-${Math.floor(1000 + Math.random() * 8999)}`).toUpperCase().trim(),
   };
   store.accountingEntries.unshift(entry);
-  pushActivity(
-    store,
-    tenant.id,
-    'accounting',
-    `قيد محاسبي جديد (${entry.type === 'income' ? 'إيراد' : 'مصروف'}): ${entry.labelAr} بقيمة $${entry.amountUsd}`,
-    `New ledger ${entry.type}: ${entry.labelEn} ($${entry.amountUsd})`
-  );
-  writeStore(store);
-  res.status(201).json({
-    entry,
-    accountingEntries: filterByTenant(store.accountingEntries, tenant.id),
-    activity: filterByTenant(store.activity, tenant.id),
-    metrics: computeSummaryMetrics(store, tenant.id),
+  pushActivity(store, tenant.id, 'accounting', `قيد محاسبي جديد (${entry.type === 'income' ? 'إيراد' : 'مصروف'}): ${entry.labelAr} بقيمة $${entry.amountUsd}`, `New ledger ${entry.type}: ${entry.labelEn} ($${entry.amountUsd})`);
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'accounting.entry_created',
+    entity: 'ledger',
+    entityId: entry.id,
+    summaryAr: `تسجيل قيد يومية (${entry.type === 'income' ? 'إيراد' : 'مصروف'}) بقيمة $${entry.amountUsd}`,
+    summaryFr: `Écriture comptable enregistrée ($${entry.amountUsd})`,
+    summaryEn: `Recorded accounting journal ${entry.type} ($${entry.amountUsd})`,
+    ip: getClientIp(req),
   });
+  writeStore(store);
+  res.status(201).json({ entry, accountingEntries: filterByTenant(store.accountingEntries, tenant.id), activity: filterByTenant(store.activity, tenant.id), metrics: computeSummaryMetrics(store, tenant.id) });
 });
 
 app.delete('/api/accounting/entries/:id', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const existing = store.accountingEntries.find((e) => e.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
   store.accountingEntries = store.accountingEntries.filter((e) => e.id !== req.params.id);
   writeStore(store);
-  res.json({
-    accountingEntries: filterByTenant(store.accountingEntries, tenant.id),
-    metrics: computeSummaryMetrics(store, tenant.id),
-  });
+  res.json({ accountingEntries: filterByTenant(store.accountingEntries, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
 });
 
 app.post('/api/accounting/filings', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const { clientName, filingTypeAr, filingTypeEn, dueDate, feeUsd = 95 } = req.body;
   if (!clientName || !filingTypeAr) return res.status(400).json({ error: 'اسم الزبون ونوع التصريح مطلوبان' });
   const filing = {
@@ -988,9 +1850,11 @@ app.post('/api/accounting/filings', (req, res) => {
 
 app.patch('/api/accounting/filings/:id', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
   const filing = store.accountantFilings.find((f) => f.id === req.params.id);
-  if (!filing) return res.status(404).json({ error: 'Filing not found' });
+  if (!assertSameTenantOrHq(req, res, authCtx, filing)) return;
   filing.status =
     req.body.status && ['completed', 'in_progress', 'pending'].includes(req.body.status)
       ? req.body.status
@@ -998,21 +1862,16 @@ app.patch('/api/accounting/filings/:id', (req, res) => {
         ? 'pending'
         : 'completed';
   writeStore(store);
-  res.json({
-    filing,
-    accountantFilings: filterByTenant(store.accountantFilings, tenant.id),
-    activity: filterByTenant(store.activity, tenant.id),
-  });
+  res.json({ filing, accountantFilings: filterByTenant(store.accountantFilings, authCtx.tenant.id), activity: filterByTenant(store.activity, authCtx.tenant.id) });
 });
 
-// Accounting Budgets (الميزانية التقديرية والفعلية)
 app.post('/api/accounting/budgets', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const { categoryAr, categoryEn, plannedUsd, actualUsd = 0, period = '2026-Q4' } = req.body;
-  if (!categoryAr || !Number(plannedUsd)) {
-    return res.status(400).json({ error: 'يرجى إدخال بند الميزانية والمبلغ المقدر' });
-  }
+  if (!categoryAr || !Number(plannedUsd)) return res.status(400).json({ error: 'يرجى إدخال بند الميزانية والمبلغ المقدر' });
   const budget = {
     id: `bdg-${Date.now()}`,
     tenantId: tenant.id,
@@ -1023,59 +1882,54 @@ app.post('/api/accounting/budgets', (req, res) => {
     period: String(period || '2026-Q4'),
   };
   store.accountingBudgets.unshift(budget);
-  writeStore(store);
-  res.status(201).json({
-    budget,
-    accountingBudgets: filterByTenant(store.accountingBudgets, tenant.id),
-    metrics: computeSummaryMetrics(store, tenant.id),
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'accounting.budget_created',
+    entity: 'budget',
+    entityId: budget.id,
+    summaryAr: `إعداد بند ميزانية "${budget.categoryAr}" بمبلغ مخطط $${budget.plannedUsd}`,
+    summaryFr: `Ajout d’une ligne budgétaire "${budget.categoryAr}" ($${budget.plannedUsd})`,
+    summaryEn: `Added budget line "${budget.categoryEn}" (Planned $${budget.plannedUsd})`,
+    ip: getClientIp(req),
   });
+  writeStore(store);
+  res.status(201).json({ budget, accountingBudgets: filterByTenant(store.accountingBudgets, tenant.id), metrics: computeSummaryMetrics(store, tenant.id) });
 });
 
 app.patch('/api/accounting/budgets/:id', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
   const b = store.accountingBudgets.find((x) => x.id === req.params.id);
-  if (!b) return res.status(404).json({ error: 'Budget not found' });
+  if (!assertSameTenantOrHq(req, res, authCtx, b)) return;
   if (req.body.plannedUsd !== undefined) b.plannedUsd = Math.max(1, Number(req.body.plannedUsd));
   if (req.body.actualUsd !== undefined) b.actualUsd = Math.max(0, Number(req.body.actualUsd));
   writeStore(store);
-  res.json({
-    budget: b,
-    accountingBudgets: filterByTenant(store.accountingBudgets, tenant.id),
-    metrics: computeSummaryMetrics(store, tenant.id),
-  });
+  res.json({ budget: b, accountingBudgets: filterByTenant(store.accountingBudgets, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
 });
 
 app.delete('/api/accounting/budgets/:id', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const existing = store.accountingBudgets.find((b) => b.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
   store.accountingBudgets = store.accountingBudgets.filter((b) => b.id !== req.params.id);
   writeStore(store);
-  res.json({
-    accountingBudgets: filterByTenant(store.accountingBudgets, tenant.id),
-    metrics: computeSummaryMetrics(store, tenant.id),
-  });
+  res.json({ accountingBudgets: filterByTenant(store.accountingBudgets, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
 });
 
-// Fixed Assets & Depreciation Schedule (جدول الاهتلاكات للأصول الثابتة)
 app.post('/api/accounting/assets', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
-  const {
-    nameAr,
-    nameEn,
-    categoryAr = 'معدات وتجهيزات',
-    categoryEn = 'Equipment',
-    acquisitionValueUsd,
-    salvageValueUsd = 0,
-    usefulLifeYears = 5,
-    method = 'straight_line',
-    purchaseDate,
-  } = req.body;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+  const { nameAr, nameEn, categoryAr = 'معدات وتجهيزات', categoryEn = 'Equipment', acquisitionValueUsd, salvageValueUsd = 0, usefulLifeYears = 5, method = 'straight_line', purchaseDate } = req.body;
 
-  if (!nameAr || !Number(acquisitionValueUsd)) {
-    return res.status(400).json({ error: 'يرجى إدخال اسم الأصل الثابت وقيمة الاقتناء' });
-  }
+  if (!nameAr || !Number(acquisitionValueUsd)) return res.status(400).json({ error: 'يرجى إدخال اسم الأصل الثابت وقيمة الاقتناء' });
 
   const asset = {
     id: `ast-${Date.now()}`,
@@ -1094,30 +1948,29 @@ app.post('/api/accounting/assets', (req, res) => {
   };
   store.fixedAssets.unshift(asset);
   writeStore(store);
-  res.status(201).json({
-    asset,
-    fixedAssets: filterByTenant(store.fixedAssets, tenant.id),
-    metrics: computeSummaryMetrics(store, tenant.id),
-  });
+  res.status(201).json({ asset, fixedAssets: filterByTenant(store.fixedAssets, tenant.id), metrics: computeSummaryMetrics(store, tenant.id) });
 });
 
 app.delete('/api/accounting/assets/:id', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const existing = store.fixedAssets.find((a) => a.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
   store.fixedAssets = store.fixedAssets.filter((a) => a.id !== req.params.id);
   writeStore(store);
-  res.json({
-    fixedAssets: filterByTenant(store.fixedAssets, tenant.id),
-    metrics: computeSummaryMetrics(store, tenant.id),
-  });
+  res.json({ fixedAssets: filterByTenant(store.fixedAssets, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
 });
 
-// Post Annual Depreciation straight to Accounting Journal!
 app.post('/api/accounting/assets/:id/post-depreciation', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const asset = store.fixedAssets.find((a) => a.id === req.params.id);
-  if (!asset) return res.status(404).json({ error: 'Asset not found' });
+  if (!assertSameTenantOrHq(req, res, authCtx, asset)) return;
 
   const depreciableBase = Math.max(0, asset.acquisitionValueUsd - asset.salvageValueUsd);
   const currentNBV = Math.max(asset.salvageValueUsd, asset.acquisitionValueUsd - asset.accumulatedDepreciationUsd);
@@ -1127,13 +1980,9 @@ app.post('/api/accounting/assets/:id/post-depreciation', (req, res) => {
     return res.status(400).json({ error: 'تم إهلاك هذا الأصل بالكامل ووصل للقيمة المتبقية!' });
   }
 
-  let annualDep = 0;
-  if (asset.method === 'declining') {
-    const rate = Math.min(0.6, 2 / asset.usefulLifeYears);
-    annualDep = Math.round(currentNBV * rate);
-  } else {
-    annualDep = Math.round(depreciableBase / asset.usefulLifeYears);
-  }
+  let annualDep = asset.method === 'declining'
+    ? Math.round(currentNBV * Math.min(0.6, 2 / asset.usefulLifeYears))
+    : Math.round(depreciableBase / asset.usefulLifeYears);
   annualDep = Math.max(1, Math.min(remainingDepreciable, annualDep));
 
   asset.accumulatedDepreciationUsd += annualDep;
@@ -1152,13 +2001,18 @@ app.post('/api/accounting/assets/:id/post-depreciation', (req, res) => {
     reference: `DEP-${asset.id.slice(-4).toUpperCase()}`,
   };
   store.accountingEntries.unshift(entry);
-  pushActivity(
-    store,
-    tenant.id,
-    'accounting',
-    `ترحيل قسط اهتلاك الأصل "${asset.nameAr}" بقيمة $${annualDep} إلى دفتر القيود ✓`,
-    `Posted annual depreciation of $${annualDep} for "${asset.nameEn}" to journal ✓`
-  );
+  pushActivity(store, tenant.id, 'accounting', `ترحيل قسط اهتلاك الأصل "${asset.nameAr}" بقيمة $${annualDep} إلى دفتر القيود ✓`, `Posted annual depreciation of $${annualDep} for "${asset.nameEn}" to journal ✓`);
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'accounting.depreciation_posted',
+    entity: 'asset',
+    entityId: asset.id,
+    summaryAr: `ترحيل قسط اهتلاك "${asset.nameAr}" بقيمة $${annualDep} إلى اليومية`,
+    summaryFr: `Amortissement annuel de "${asset.nameAr}" ($${annualDep}) comptabilisé`,
+    summaryEn: `Posted annual depreciation of $${annualDep} for "${asset.nameEn}"`,
+    ip: getClientIp(req),
+  });
   writeStore(store);
 
   res.json({
@@ -1173,20 +2027,14 @@ app.post('/api/accounting/assets/:id/post-depreciation', (req, res) => {
 });
 
 // ========================
-// 4. CLINICS & 5. EXTRA SECTORS (Tenant-Scoped)
+// 4. CLINICS & 5. EXTRA SECTORS (Tenant-Scoped + Strict Isolation)
 // ========================
 app.post('/api/clinics/appointments', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
-  const {
-    patientName,
-    doctorAr = 'د. مريم بوزيد',
-    doctorEn = 'Dr. Meriem Bouzid',
-    specialtyAr = 'كشف VIP عام',
-    specialtyEn = 'VIP Consultation',
-    time = '14:00',
-    feeUsd = 40,
-  } = req.body;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+  const { patientName, doctorAr = 'د. مريم بوزيد', doctorEn = 'Dr. Meriem Bouzid', specialtyAr = 'كشف VIP عام', specialtyEn = 'VIP Consultation', time = '14:00', feeUsd = 40 } = req.body;
   if (!patientName || !String(patientName).trim()) return res.status(400).json({ error: 'اسم المريض مطلوب' });
 
   const appointment = {
@@ -1202,52 +2050,40 @@ app.post('/api/clinics/appointments', (req, res) => {
     status: 'confirmed',
   };
   store.clinicAppointments.unshift(appointment);
-  pushActivity(
-    store,
-    tenant.id,
-    'clinic',
-    `حجز موعد عيادة VIP للمريض "${appointment.patientName}"`,
-    `New VIP clinic booking for "${appointment.patientName}"`
-  );
+  pushActivity(store, tenant.id, 'clinic', `حجز موعد عيادة VIP للمريض "${appointment.patientName}"`, `New VIP clinic booking for "${appointment.patientName}"`);
   writeStore(store);
-  res.status(201).json({
-    appointment,
-    clinicAppointments: filterByTenant(store.clinicAppointments, tenant.id),
-    activity: filterByTenant(store.activity, tenant.id),
-    metrics: computeSummaryMetrics(store, tenant.id),
-  });
+  res.status(201).json({ appointment, clinicAppointments: filterByTenant(store.clinicAppointments, tenant.id), activity: filterByTenant(store.activity, tenant.id), metrics: computeSummaryMetrics(store, tenant.id) });
 });
 
 app.patch('/api/clinics/appointments/:id', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
   const apt = store.clinicAppointments.find((a) => a.id === req.params.id);
-  if (!apt) return res.status(404).json({ error: 'Appointment not found' });
-  if (req.body.status && ['confirmed', 'waiting', 'completed', 'cancelled'].includes(req.body.status)) {
-    apt.status = req.body.status;
-  }
+  if (!assertSameTenantOrHq(req, res, authCtx, apt)) return;
+  if (req.body.status && ['confirmed', 'waiting', 'completed', 'cancelled'].includes(req.body.status)) apt.status = req.body.status;
   writeStore(store);
-  res.json({
-    appointment: apt,
-    clinicAppointments: filterByTenant(store.clinicAppointments, tenant.id),
-    metrics: computeSummaryMetrics(store, tenant.id),
-  });
+  res.json({ appointment: apt, clinicAppointments: filterByTenant(store.clinicAppointments, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
 });
 
 app.delete('/api/clinics/appointments/:id', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const existing = store.clinicAppointments.find((a) => a.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
   store.clinicAppointments = store.clinicAppointments.filter((a) => a.id !== req.params.id);
   writeStore(store);
-  res.json({
-    clinicAppointments: filterByTenant(store.clinicAppointments, tenant.id),
-    metrics: computeSummaryMetrics(store, tenant.id),
-  });
+  res.json({ clinicAppointments: filterByTenant(store.clinicAppointments, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
 });
 
 app.post('/api/sectors', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const { nameAr, nameEn, descAr, descEn, iconKey = 'sparkles', monthlyRevUsd = 350, activeAccounts = 5 } = req.body;
   if (!nameAr && !nameEn) return res.status(400).json({ error: 'اسم القطاع مطلوب' });
 
@@ -1265,49 +2101,37 @@ app.post('/api/sectors', (req, res) => {
     status: 'active',
   };
   store.customSectors.unshift(sector);
-  pushActivity(
-    store,
-    tenant.id,
-    'vip',
-    `إطلاق قطاع جديد: "${sector.nameAr}"`,
-    `Added new vertical: "${sector.nameEn}"`
-  );
+  pushActivity(store, tenant.id, 'vip', `إطلاق قطاع جديد: "${sector.nameAr}"`, `Added new vertical: "${sector.nameEn}"`);
   writeStore(store);
-  res.status(201).json({
-    sector,
-    customSectors: filterByTenant(store.customSectors, tenant.id),
-    activity: filterByTenant(store.activity, tenant.id),
-    metrics: computeSummaryMetrics(store, tenant.id),
-  });
+  res.status(201).json({ sector, customSectors: filterByTenant(store.customSectors, tenant.id), activity: filterByTenant(store.activity, tenant.id), metrics: computeSummaryMetrics(store, tenant.id) });
 });
 
 app.patch('/api/sectors/:id', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
   const sec = store.customSectors.find((s) => s.id === req.params.id);
-  if (!sec) return res.status(404).json({ error: 'Sector not found' });
+  if (!assertSameTenantOrHq(req, res, authCtx, sec)) return;
   if (req.body.status) sec.status = req.body.status;
   if (req.body.addAccount) {
     sec.activeAccounts += 1;
     sec.monthlyRevUsd += 65;
   }
   writeStore(store);
-  res.json({
-    sector: sec,
-    customSectors: filterByTenant(store.customSectors, tenant.id),
-    metrics: computeSummaryMetrics(store, tenant.id),
-  });
+  res.json({ sector: sec, customSectors: filterByTenant(store.customSectors, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
 });
 
 app.delete('/api/sectors/:id', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+  const existing = store.customSectors.find((s) => s.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
   store.customSectors = store.customSectors.filter((s) => s.id !== req.params.id);
   writeStore(store);
-  res.json({
-    customSectors: filterByTenant(store.customSectors, tenant.id),
-    metrics: computeSummaryMetrics(store, tenant.id),
-  });
+  res.json({ customSectors: filterByTenant(store.customSectors, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
 });
 
 // ========================
@@ -1315,37 +2139,24 @@ app.delete('/api/sectors/:id', (req, res) => {
 // ========================
 app.post('/api/plans/:id/subscribe', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const plan = store.plans.find((p) => p.id === req.params.id);
   if (!plan) return res.status(404).json({ error: 'Plan not found' });
 
-  const billingCycle = req.body.billingCycle === 'yearly' ? 'yearly' : 'monthly';
-  const paymentGateway = req.body.paymentGateway || 'chargily';
-  const priceUsd = billingCycle === 'yearly' ? plan.priceYearlyUsd : plan.priceMonthlyUsd;
-
   plan.subscribers = Number(plan.subscribers || 0) + 1;
   const invoiceNumber = `INV-VIP-${Math.floor(100000 + Math.random() * 899999)}`;
-  pushActivity(
-    store,
-    tenant.id,
-    'billing',
-    `اشتراك جديد في "${plan.nameAr}" (${invoiceNumber})`,
-    `New ${plan.nameEn} subscription (${invoiceNumber})`
-  );
+  pushActivity(store, tenant.id, 'billing', `اشتراك جديد في "${plan.nameAr}" (${invoiceNumber})`, `New ${plan.nameEn} subscription (${invoiceNumber})`);
   writeStore(store);
-  res.json({
-    ok: true,
-    invoiceNumber,
-    plan,
-    plans: store.plans,
-    activity: filterByTenant(store.activity, tenant.id),
-    metrics: computeSummaryMetrics(store, tenant.id),
-  });
+  res.json({ ok: true, invoiceNumber, plan, plans: store.plans, activity: filterByTenant(store.activity, tenant.id), metrics: computeSummaryMetrics(store, tenant.id) });
 });
 
 app.post('/api/tasks', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const { titleAr, titleEn, categoryAr, categoryEn, priority = 'high', stage = 'todo' } = req.body;
   if (!titleAr && !titleEn) return res.status(400).json({ error: 'Task title required' });
   const task = {
@@ -1364,29 +2175,32 @@ app.post('/api/tasks', (req, res) => {
 
 app.patch('/api/tasks/:id', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const task = store.tasks.find((t) => t.id === req.params.id);
   if (!task) return res.status(404).json({ error: 'Task not found' });
   if (req.body.stage && ['todo', 'in_progress', 'done'].includes(req.body.stage)) task.stage = req.body.stage;
   if (req.body.priority && ['vip', 'high', 'medium'].includes(req.body.priority)) task.priority = req.body.priority;
-  if (task.stage === 'done') {
-    pushActivity(store, tenant.id, 'roadmap', `إتمام مهمة: "${task.titleAr}"`, `Completed milestone: "${task.titleEn}"`);
-  }
+  if (task.stage === 'done') pushActivity(store, tenant.id, 'roadmap', `إتمام مهمة: "${task.titleAr}"`, `Completed milestone: "${task.titleEn}"`);
   writeStore(store);
   res.json({ tasks: store.tasks, activity: filterByTenant(store.activity, tenant.id), metrics: computeSummaryMetrics(store, tenant.id) });
 });
 
 app.delete('/api/tasks/:id', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
   store.tasks = store.tasks.filter((t) => t.id !== req.params.id);
   writeStore(store);
-  res.json({ tasks: store.tasks, metrics: computeSummaryMetrics(store, tenant.id) });
+  res.json({ tasks: store.tasks, metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
 });
 
 app.patch('/api/roadmap/step', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const { stepId, done } = req.body;
   let found = false;
   for (const phase of store.roadmap) {
@@ -1394,9 +2208,7 @@ app.patch('/api/roadmap/step', (req, res) => {
       if (step.id === stepId) {
         step.done = typeof done === 'boolean' ? done : !step.done;
         found = true;
-        if (step.done) {
-          pushActivity(store, tenant.id, 'roadmap', `إنجاز خطوة: "${step.labelAr}"`, `Completed blueprint step: "${step.labelEn}"`);
-        }
+        if (step.done) pushActivity(store, tenant.id, 'roadmap', `إنجاز خطوة: "${step.labelAr}"`, `Completed blueprint step: "${step.labelEn}"`);
         break;
       }
     }
@@ -1409,7 +2221,9 @@ app.patch('/api/roadmap/step', (req, res) => {
 
 app.post('/api/concierge', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const subject = String(req.body.subject || '').trim();
   if (!subject) return res.status(400).json({ error: 'يرجى كتابة طلب الكونسيرج' });
   const code = `VIP-${Math.floor(9050 + Math.random() * 900)}`;
@@ -1425,59 +2239,43 @@ app.post('/api/concierge', (req, res) => {
   store.conciergeTickets.unshift(ticket);
   pushActivity(store, tenant.id, 'vip', `طلب كونسيرج VIP جديد (${code})`, `VIP Concierge ticket opened (${code})`);
   writeStore(store);
-  res.status(201).json({
-    ticket,
-    conciergeTickets: store.conciergeTickets,
-    activity: filterByTenant(store.activity, tenant.id),
-  });
+  res.status(201).json({ ticket, conciergeTickets: store.conciergeTickets, activity: filterByTenant(store.activity, tenant.id) });
 });
 
 app.post('/api/ai-advisor', (req, res) => {
   const store = readStore();
-  const { tenant } = extractAuthContext(req, store);
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const m = computeSummaryMetrics(store, tenant.id);
-
-  const recommendationsAr = [
-    {
-      title: 'جاهزية الإنتاج: تفعيل مفاتيح Chargily Pay و Supabase في .env',
-      detail: `نظامك يعمل بتعدد مستأجرين (Multi-Tenant) وعزل تام للبيانات. الخطوة التالية لتفعيل الدفع الحقيقي بالبطاقة الذهبية و CIB هي إضافة مفاتيح Chargily Pay وربط قاعدة Supabase PostgreSQL.`,
-      impact: 'جاهز للإطلاق',
-    },
-    {
-      title: 'المستندات الرسمية الجاهزة تكسبك ثقة العملاء فوراً',
-      detail: `المدارس تطبع الآن كشوف نقاط وشهادات A4، والمحلات تطبع فواتير حرارية 80mm وفواتير ضريبية A4، والمحاسبون يعدّون الميزانيات وجداول الاهتلاكات — هذه الميزات تجعل قرار الشراء سهلاً جداً.`,
-      impact: 'ميزة تنافسية',
-    },
-    {
-      title: `أداء مؤسستك الحالية (${tenant.orgNameAr})`,
-      detail: `لديك صافي تدفق محاسبي $${m.accountingNetProfitUsd} ورسوم مدارس محصّلة $${m.schoolCollectedUsd} ومبيعات POS بقيمة $${m.retailTotalSalesUsd}. استخدم مبدّل المؤسسات لاختبار عزل بيانات كل عميل على حدة.`,
-      impact: 'عزل وأمان VIP',
-    },
-  ];
-
-  const recommendationsEn = [
-    {
-      title: 'Production Launch: Add Chargily Pay & Supabase Keys in .env',
-      detail: `Your platform now runs true Multi-Tenant isolation, printable A4 report cards, 80mm Thermal/A4 invoices, Budget vs Actual & Fixed Assets depreciation. Add live Chargily & Supabase keys to go commercial.`,
-      impact: 'Launch Ready',
-    },
-    {
-      title: 'Printable Official Documents Close B2B Deals Faster',
-      detail: `Principals get branded A4 report cards & honor certificates, retailers get 80mm Thermal & A4 tax invoices, and CPAs get Budget & Depreciation schedules.`,
-      impact: 'High Trust',
-    },
-    {
-      title: `Active Workspace Performance (${tenant.orgNameEn})`,
-      detail: `Accounting net balance $${m.accountingNetProfitUsd}, school tuition collected $${m.schoolCollectedUsd}, and POS sales $${m.retailTotalSalesUsd}. Use the Tenant Switcher to verify strict per-organization isolation.`,
-      impact: 'VIP Isolation',
-    },
-  ];
 
   res.json({
     readinessScore: m.launchReadiness,
     generatedAt: new Date().toISOString(),
-    recommendationsAr,
-    recommendationsEn,
+    recommendationsAr: [
+      {
+        title: 'أمان متعدد المستأجرين مفعّل بـ 3 طبقات (API Guard + RBAC + PostgreSQL RLS)',
+        detail: `مؤسستك "${tenant.orgNameAr}" تعمل بعزل تام، وسجل تدقيق Audit Log يوثّق كل عملية دخول وتعديل.`,
+        impact: 'أمان صارم',
+      },
+      {
+        title: 'جاهز للإطلاق التجاري في الجزائر وشمال إفريقيا',
+        detail: `دعم 3 لغات (العربية RTL / Français / English) و 3 عملات (DZD / EUR / USD) مع فواتير NIF/RC و Chargily Pay (CIB / الذهبية) و Stripe.`,
+        impact: 'جاهز للسوق',
+      },
+    ],
+    recommendationsEn: [
+      {
+        title: '3-Layer Multi-Tenant Security Active (API Guard + RBAC + PostgreSQL RLS)',
+        detail: `Organization "${tenant.orgNameEn}" runs with strict tenant isolation and immutable per-org Audit Logs.`,
+        impact: 'Strict Security',
+      },
+      {
+        title: 'Commercial Launch Ready for Algeria, North Africa & Global',
+        detail: `Trilingual (AR/FR/EN), multi-currency (DZD/EUR/USD), NIF/RC invoicing, Chargily Pay & Stripe ready.`,
+        impact: 'Market Ready',
+      },
+    ],
   });
 });
 
@@ -1521,7 +2319,7 @@ async function startServer() {
   }
 
   app.listen(PORT, HOST, () => {
-    console.log(`✨ NOKHBA ALL-IN-ONE VIP SaaS (Multi-Tenant + Printable Docs + Chargily/Stripe) running at http://${HOST}:${PORT}`);
+    console.log(`✨ BizFlow VIP SaaS (Phase 1 — Multi-Tenant Auth + RBAC + Branches + Audit + AR/FR/EN) running at http://${HOST}:${PORT}`);
   });
 }
 

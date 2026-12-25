@@ -14,7 +14,7 @@ import {
   X,
   Save,
 } from 'lucide-react';
-import type { AppState, SchoolGradeItem, SchoolStudent } from '../types';
+import type { AppState, Language, SchoolGradeItem, SchoolStudent } from '../types';
 import { formatMoney } from '../lib/format';
 import { t } from '../lib/i18n';
 import { api } from '../lib/api';
@@ -32,12 +32,12 @@ const computeGpa = (grades: SchoolGradeItem[] = []): number => {
   return totalCoeff > 0 ? weighted / totalCoeff : 0;
 };
 
-const getAppreciation = (gpa: number, lang: 'ar' | 'en') => {
-  if (gpa >= 16) return t(lang, 'ممتاز مع مرتبة الشرف', 'Excellent w/ Honors');
-  if (gpa >= 14) return t(lang, 'جيد جداً', 'Very Good');
-  if (gpa >= 12) return t(lang, 'جيد', 'Good');
-  if (gpa >= 10) return t(lang, 'مقبول', 'Pass');
-  return t(lang, 'يحتاج متابعة', 'Needs Support');
+const getAppreciation = (gpa: number, lang: Language) => {
+  if (gpa >= 16) return t(lang, 'ممتاز مع مرتبة الشرف', 'Excellent w/ Honors', 'Excellent avec Félicitations');
+  if (gpa >= 14) return t(lang, 'جيد جداً', 'Very Good', 'Très Bien');
+  if (gpa >= 12) return t(lang, 'جيد', 'Good', 'Bien');
+  if (gpa >= 10) return t(lang, 'مقبول', 'Pass', 'Passable');
+  return t(lang, 'يحتاج متابعة', 'Needs Support', 'À Soutenir');
 };
 
 export const SchoolsSuiteView: React.FC<SchoolsProps> = ({ state, onFullState, onToast }) => {

@@ -2,10 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { Crown, CheckCircle2, AlertCircle } from 'lucide-react';
 import type { AppState, NavTab, SaasSettings } from './types';
 import { api } from './lib/api';
-import { t } from './lib/i18n';
+import { t, getDir } from './lib/i18n';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { ExecutiveDashboard } from './components/ExecutiveDashboard';
+import { OrganizationAdminView } from './components/OrganizationAdminView';
 import { MultiSectorHubView } from './components/MultiSectorHubView';
 import { SchoolsSuiteView } from './components/SchoolsSuiteView';
 import { RetailPosSuiteView } from './components/RetailPosSuiteView';
@@ -49,7 +50,7 @@ export default function App() {
         setLoading(false);
       })
       .catch((err) => {
-        setError(err instanceof Error ? err.message : 'Failed to load VIP workspace');
+        setError(err instanceof Error ? err.message : 'Failed to load BizFlow VIP workspace');
         setLoading(false);
       });
   }, []);
@@ -58,7 +59,7 @@ export default function App() {
     if (!state) return;
     const html = document.documentElement;
     html.setAttribute('data-theme', state.settings.theme);
-    html.setAttribute('dir', state.settings.language === 'ar' ? 'rtl' : 'ltr');
+    html.setAttribute('dir', getDir(state.settings.language));
     html.setAttribute('lang', state.settings.language);
   }, [state?.settings.theme, state?.settings.language]);
 
@@ -85,7 +86,14 @@ export default function App() {
     try {
       const fresh = await api.resetDemo();
       setState(fresh);
-      showToast(t(fresh.settings.language, 'تمت استعادة بيانات المنظومة الشاملة VIP بنجاح ✓', 'All-in-One VIP workspace restored ✓'));
+      showToast(
+        t(
+          fresh.settings.language,
+          'تمت استعادة بيانات BizFlow VIP الافتراضية بنجاح ✓',
+          'BizFlow VIP demo workspace restored ✓',
+          'Données de démonstration BizFlow VIP restaurées ✓'
+        )
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error');
     }
@@ -102,7 +110,8 @@ export default function App() {
       t(
         state?.settings.language || 'ar',
         'يمكنك إرسال طلب كونسيرج VIP جديد من صندوق الكونسيرج أدناه',
-        'Submit a new VIP Concierge request in the Concierge Desk below'
+        'Submit a new VIP Concierge request in the Concierge Desk below',
+        'Soumettez une nouvelle demande au Concierge VIP ci-dessous'
       )
     );
   };
@@ -120,7 +129,7 @@ export default function App() {
           <Crown className="w-8 h-8" />
         </div>
         <div className="text-lg font-extrabold tracking-wide">
-          جاري تشغيل منظومة نُخبة الشاملة VIP (المدارس • المحلات • المحاسبة • السحابة والدفع)...
+          جاري تشغيل BizFlow VIP — منصة SaaS متعددة الشركات (Phase 1)...
         </div>
       </div>
     );
@@ -194,6 +203,15 @@ export default function App() {
                 state={state}
                 onNavigate={setActiveTab}
                 onOpenConcierge={handleQuickConcierge}
+              />
+            )}
+
+            {activeTab === 'organization' && (
+              <OrganizationAdminView
+                key={state.auth.tenant.id}
+                state={state}
+                onFullState={handleFullState}
+                onToast={showToast}
               />
             )}
 

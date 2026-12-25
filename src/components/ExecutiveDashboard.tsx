@@ -19,10 +19,13 @@ import {
   Gem,
   Compass,
   Palette,
+  Building2,
+  GitBranch,
+  Cloud,
 } from 'lucide-react';
 import type { AiAdvisorResponse, AppState, NavTab } from '../types';
 import { formatCompactMoney, formatMoney, getTierMeta } from '../lib/format';
-import { t } from '../lib/i18n';
+import { t, getLocalizedOrgName } from '../lib/i18n';
 import { api } from '../lib/api';
 import { VipMembershipCard } from './VipEmblem';
 
@@ -204,8 +207,9 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
               <span>
                 {t(
                   lang,
-                  'منظومة SaaS VIP الشاملة: مدارس • محلات • محاسبين • عيادات • شركات • وغيرها',
-                  'Unified VIP SaaS Suite: Schools • Retail POS • Accountants • Clinics • More'
+                  'BizFlow VIP — منصة إدارة الأعمال متعددة الشركات (Phase 1: عزل المستأجرين • RBAC • فروع • سجل تدقيق)',
+                  'BizFlow VIP — Multi-Tenant Business Management (Phase 1: Tenant Isolation • RBAC • Branches • Audit)',
+                  'BizFlow VIP — Gestion Multi-Entreprises (Phase 1 : Isolation • RBAC • Agences • Audit)'
                 )}
               </span>
             </div>
@@ -269,6 +273,75 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
               compact
             />
           </div>
+        </div>
+      </section>
+
+      {/* 1.5 BizFlow VIP Phase 1 — Active Tenant & RBAC Foundation Bar */}
+      <section
+        className="p-4 rounded-2xl border flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+        style={{
+          background: 'linear-gradient(135deg, var(--accent-soft), var(--bg-surface))',
+          borderColor: 'var(--accent-border-strong)',
+        }}
+      >
+        <div className="flex items-start sm:items-center gap-3">
+          <div
+            className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
+            style={{ background: 'var(--accent-gradient)', color: 'var(--accent-btn-text)' }}
+          >
+            <Building2 className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-sm font-black">
+                {t(
+                  lang,
+                  'النواة السحابية متعددة الشركات (BizFlow SaaS — Phase 1)',
+                  'Multi-Tenant SaaS Foundation (BizFlow SaaS — Phase 1)',
+                  'Fondation SaaS Multi-Entreprises (BizFlow — Phase 1)'
+                )}
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase" style={{ background: 'var(--bg-surface-elevated)', color: 'var(--accent-bright)' }}>
+                {state.auth.tenant.planCode} • {state.auth.subscriptionLifecycle?.status || state.auth.tenant.subscriptionStatus}
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase bg-emerald-500/15 text-emerald-400">
+                RBAC: {state.auth.user.role}
+              </span>
+            </div>
+            <div className="text-xs mt-1 flex items-center gap-3 flex-wrap" style={{ color: 'var(--text-secondary)' }}>
+              <span>
+                {t(lang, 'المؤسسة النشطة:', 'Active Org:', 'Organisation :')}{' '}
+                <strong>{getLocalizedOrgName(state.auth.tenant, lang)}</strong>
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <GitBranch className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+                {state.branches?.length || 1} {t(lang, 'فروع نشطة', 'active branches', 'agences')}
+              </span>
+              <span>
+                {state.members?.length || 1} {t(lang, 'عضو وصلاحيات', 'members & RBAC', 'membres & RBAC')}
+              </span>
+              <span>
+                {state.auditLogs?.length || 0} {t(lang, 'حدث في سجل التدقيق', 'audit events', 'événements audit')}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            onClick={() => onNavigate('organization')}
+            className="px-3.5 py-2 rounded-xl text-xs font-bold vip-btn-primary flex items-center gap-1.5"
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            <span>{t(lang, 'إدارة المؤسسة و RBAC والتدقيق', 'Manage Org, RBAC & Audit', 'Gérer Org, RBAC & Audit')}</span>
+          </button>
+          <button
+            onClick={() => onNavigate('cloud')}
+            className="px-3.5 py-2 rounded-xl text-xs font-bold vip-btn-secondary flex items-center gap-1.5"
+          >
+            <Cloud className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+            <span>{t(lang, 'تبديل الشركات و Chargily/Stripe', 'Switch Org & Payments', 'Changer d’Org & Paiements')}</span>
+          </button>
         </div>
       </section>
 
