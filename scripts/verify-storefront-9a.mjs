@@ -1,0 +1,162 @@
+#!/usr/bin/env node
+/**
+ * Wave 9A — EL GOLEA DEV storefront verification (public catalog + trials).
+ * Sections: 1 static wiring · 2 unit (catalog seeding + trial licensing)
+ * · 3 live dev server (:3116) — public browsing without auth, trial gating
+ * (401 guest / 201 signed-in / 409 duplicate), audit trail.
+ */
+import { spawn } from 'node:child_process';
+import { readFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
+
+let passed = 0;
+let failed = 0;
+const failures = [];
+function assert(cond, label) {
+  const n = passed + failed + 1;
+  if (cond) { passed++; console.log(`  PASS [${n}] ${label}`); }
+  else { failed++; failures.push(label); console.log(`  FAIL [${n}] ${label}`); }
+}
+
+/* ---------------- 1. Static wiring ---------------- */
+console.log('\n1. Static — storefront view, nav, API, routes, catalog');
+const viewSrc = read('src/components/DevStoreView.tsx');
+assert(/export const DevStoreView/.test(viewSrc), 'DevStoreView exported');
+assert(viewSrc.includes('getStorefrontPrograms') && viewSrc.includes('startProgramTrial'), 'View uses catalog + trial API');
+assert(viewSrc.includes('onRequireAuth'), 'View gates trial/buy behind sign-in for guests');
+assert(read('src/types.ts').includes("'dev_store'"), "NavTab includes 'dev_store'");
+assert(read('src/types.ts').includes('interface StoreProgram'), 'StoreProgram type declared');
+assert(read('src/lib/api.ts').includes('getStorefrontPrograms'), 'api.getStorefrontPrograms present');
+assert(read('src/lib/api.ts').includes('startProgramTrial'), 'api.startProgramTrial present');
+assert(read('src/components/Sidebar.tsx').includes("id: 'dev_store'"), 'Sidebar nav item present');
+assert(read('src/App.tsx').includes('DevStoreView'), 'App.tsx lazy-wires the storefront');
+assert(read('src/components/Header.tsx').includes('dev_store:'), 'Header title entry present');
+const indexSrc = read('server/index.mjs');
+assert(indexSrc.includes("app.get('/api/storefront/programs'"), 'Public catalog route present');
+assert(indexSrc.includes("app.post('/api/storefront/programs/:id/trial'"), 'Trial route present');
+assert(read('server/db.mjs').includes("'storePrograms'") && read('server/db.mjs').includes("'programLicenses'"), 'db.mjs preserves both collections');
+assert(read('server/seed.mjs').includes('programLicenses: []'), 'seed.mjs initializes collections');
+const sfSrc = read('server/storefront.mjs');
+assert(sfSrc.includes('export const TRIAL_DAYS = 14'), 'Trial length is 14 days');
+
+/* ---------------- 2. Unit — catalog + trial logic ---------------- */
+console.log('\n2. Unit — catalog seeding + trial licensing rules');
+const sf = await import('../server/storefront.mjs');
+
+const store = {};
+assert(sf.ensureStorefrontStore(store) === true, 'First ensure seeds the catalog');
+assert(store.storePrograms.length === 6, `6 programs seeded (got ${store.storePrograms.length})`);
+assert(sf.ensureStorefrontStore(store) === false, 'Second ensure does not reseed');
+const list = sf.listStorefrontPrograms(store);
+assert(list[0].id === 'phonepro' && list[0].priceDzd === 18000 && list[0].sample === true, 'PhonePro first, sample price flagged');
+assert(new Set(list.map((p) => p.category)).size === 3, 'Three categories covered');
+assert(sf.getStorefrontProgram(store, 'clinicpro')?.name === 'ClinicPro', 'getStorefrontProgram finds ClinicPro');
+assert(sf.getStorefrontProgram(store, 'nope') === null, 'Unknown program → null');
+
+const lic = sf.startProgramTrial(store, { programId: 'phonepro', tenantId: 'tnt-retail', userEmail: 'retail@nokhba.vip' });
+assert(lic.status === 'trial' && lic.source === 'storefront-trial', 'Trial license created with source tag');
+const spanDays = (Date.parse(lic.endsAt) - Date.parse(lic.startedAt)) / 86400000;
+assert(Math.abs(spanDays - 14) < 0.01, `Trial spans 14 days (got ${spanDays.toFixed(2)})`);
+
+let dupCode = '';
+try { sf.startProgramTrial(store, { programId: 'phonepro', tenantId: 'tnt-retail' }); } catch (e) { dupCode = e.code; }
+assert(dupCode === 'trial_exists', 'Duplicate active trial → trial_exists');
+
+const other = sf.startProgramTrial(store, { programId: 'phonepro', tenantId: 'tnt-school' });
+assert(other.tenantId === 'tnt-school', 'Different tenant may trial the same program');
+
+let nfCode = '';
+try { sf.startProgramTrial(store, { programId: 'nope', tenantId: 'tnt-retail' }); } catch (e) { nfCode = e.code; }
+assert(nfCode === 'program_not_found', 'Unknown program trial → program_not_found');
+
+/* ---------------- 3. Live dev server (:3116) ---------------- */
+console.log('\n3. Live dev server (:3116) — public catalog, trial gating, audit');
+
+async function req(base, p, { method = 'GET', body, token, orgId } = {}) {
+  const h = { 'Content-Type': 'application/json' };
+  if (token) h.Authorization = `Bearer ${token}`;
+  if (orgId) h['x-organization-id'] = orgId;
+  const res = await fetch(`${base}${p}`, { method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined });
+  let data = null;
+  try { data = await res.json(); } catch { data = null; }
+  return { status: res.status, data };
+}
+
+const DATA_DIR = `/tmp/elgolea-9a-dev-${Date.now()}`;
+const child = spawn('node', ['server/index.mjs'], {
+  cwd: ROOT,
+  env: { ...process.env, PORT: '3116', HOST: '127.0.0.1', NODE_ENV: 'development', DATA_DIR },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+let serverLog = '';
+child.stdout.on('data', (d) => { serverLog += d.toString(); });
+child.stderr.on('data', (d) => { serverLog += d.toString(); });
+
+const base = 'http://127.0.0.1:3116';
+try {
+  const start = Date.now();
+  let up = false;
+  while (Date.now() - start < 30000) {
+    try {
+      const r = await fetch(`${base}/api/health`);
+      if (r.ok) { up = true; break; }
+    } catch { /* retry */ }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  assert(up, 'Dev server up on :3116');
+
+  const pub = await req(base, '/api/storefront/programs');
+  assert(pub.status === 200 && pub.data?.ok === true, `Public catalog without auth (got ${pub.status})`);
+  assert(pub.data?.programs?.length === 6, `Catalog returns 6 programs (got ${pub.data?.programs?.length})`);
+  assert(pub.data?.trialDays === 14, 'Catalog advertises 14-day trial');
+  assert(pub.data?.categories?.length === 3, 'Catalog carries 3 categories');
+  const phonepro = pub.data.programs.find((p) => p.id === 'phonepro');
+  assert(phonepro && phonepro.priceDzd === 18000 && phonepro.sample === true && phonepro.featsAr.length === 3, 'PhonePro card data complete (price, sample flag, features)');
+
+  const one = await req(base, '/api/storefront/programs/smartstore');
+  assert(one.status === 200 && one.data?.program?.name === 'SMART STORE PRO', 'Public program detail resolves');
+  const missing = await req(base, '/api/storefront/programs/nope');
+  assert(missing.status === 404, `Unknown program detail → 404 (got ${missing.status})`);
+
+  const guestTrial = await req(base, '/api/storefront/programs/phonepro/trial', { method: 'POST', body: {} });
+  assert(guestTrial.status === 401, `Guest trial start refused (got ${guestTrial.status})`);
+
+  const fLogin = await req(base, '/api/auth/login', { method: 'POST', body: { email: 'founder@nokhba.vip', password: 'vip2026' } });
+  const ft = fLogin.data?.token;
+  const fOrg = fLogin.data?.tenant?.id;
+  assert(Boolean(ft), 'Founder login (dev)');
+
+  const trial = await req(base, '/api/storefront/programs/phonepro/trial', { method: 'POST', body: {}, token: ft, orgId: fOrg });
+  assert(trial.status === 201 && trial.data?.license?.status === 'trial' && trial.data?.license?.programId === 'phonepro', `Trial started signed-in (got ${trial.status})`);
+  assert(Date.parse(trial.data?.license?.endsAt) > Date.now(), 'Trial ends in the future');
+
+  const dup = await req(base, '/api/storefront/programs/phonepro/trial', { method: 'POST', body: {}, token: ft, orgId: fOrg });
+  assert(dup.status === 409 && dup.data?.license?.status === 'trial', `Duplicate trial → 409 with existing license (got ${dup.status})`);
+
+  const nf = await req(base, '/api/storefront/programs/nope/trial', { method: 'POST', body: {}, token: ft, orgId: fOrg });
+  assert(nf.status === 404, `Trial of unknown program → 404 (got ${nf.status})`);
+
+  const rLogin = await req(base, '/api/auth/login', { method: 'POST', body: { email: 'retail@nokhba.vip', password: 'vip2026' } });
+  const rt = rLogin.data?.token;
+  const rOrg = rLogin.data?.tenant?.id;
+  const trial2 = await req(base, '/api/storefront/programs/smartstore/trial', { method: 'POST', body: {}, token: rt, orgId: rOrg });
+  assert(trial2.status === 201 && trial2.data?.license?.tenantId === rOrg, 'Tenant user starts their own trial');
+
+  const storeText = existsSync(`${DATA_DIR}/store.json`) ? readFileSync(`${DATA_DIR}/store.json`, 'utf8') : '';
+  assert(storeText.includes('storefront.trial_started'), 'Trial starts recorded in audit trail');
+  assert(storeText.includes('"programLicenses"'), 'Licenses persisted in store.json');
+} catch (err) {
+  assert(false, `Live scenario threw: ${err?.message || err}`);
+  console.log(serverLog.slice(-1500));
+} finally {
+  child.kill('SIGTERM');
+  setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } }, 1500);
+}
+
+console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===`);
+if (failures.length) console.log('Failures:\n' + failures.map((f) => `  - ${f}`).join('\n'));
+process.exit(failed ? 1 : 0);

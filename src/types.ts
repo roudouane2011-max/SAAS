@@ -24,6 +24,7 @@ export type NavTab =
   | 'launch_center'
   | 'dev_center'
   | 'ai_engineering'
+  | 'dev_store'
   | 'portal'
   | 'auto_parts'
   | 'roadmap'
@@ -1760,6 +1761,39 @@ export interface AiEngineeringStatus {
   supportAi: { knowledgeBaseEntries: number; ticketsTotal: number; ticketsOpen: number; ticketsInProgress: number; ticketsResolved: number; providerMode: string };
   aiBuilder: { customReports: number; workflows: number; sandboxProposals: number };
   provider: { configured: boolean; provider: string; model: string; endpointHost: string; apiKeyMasked: string; hasKey: boolean; source: string };
+}
+
+export interface StoreProgram {
+  id: string;
+  name: string;
+  nameAr: string;
+  icon: string;
+  category: string;
+  activityAr: string;
+  activityEn: string;
+  descAr: string;
+  descEn: string;
+  featsAr: string[];
+  featsEn: string[];
+  priceDzd: number;
+  version: string;
+  sample?: boolean;
+  status?: string;
+  sortOrder?: number;
+  requirements?: { os: string; ram: string; disk: string };
+}
+
+export interface ProgramLicense {
+  id: string;
+  programId: string;
+  tenantId: string;
+  userEmail: string;
+  status: string;
+  source: string;
+  startedAt: string;
+  endsAt: string;
+  deviceLabel: string | null;
+  createdAt: string;
 }
 
 export interface AiFinding {
