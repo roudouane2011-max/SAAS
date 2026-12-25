@@ -30,6 +30,7 @@ import { VipOperationsView } from './components/VipOperationsView';
 import { LaunchCenterView } from './components/LaunchCenterView';
 import { DevCenterView } from './components/DevCenterView';
 import { CustomerPortalView } from './components/CustomerPortalView';
+import { AutoPartsView } from './components/AutoPartsView';
 import { SaasRoadmapView } from './components/SaasRoadmapView';
 import { VipBrandStudioView } from './components/VipBrandStudioView';
 import { VipMemberModal } from './components/VipMemberModal';
@@ -492,6 +493,13 @@ export default function App() {
                 onToast={showToast}
                 onNavigate={setActiveTab}
                 onRequireAuth={() => setAuthModalOpen(true)}
+              />
+            )}
+
+            {activeTab === 'auto_parts' && (
+              <AutoPartsView
+                state={state}
+                onToast={showToast}
               />
             )}
 
