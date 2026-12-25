@@ -216,6 +216,9 @@ import {
   summarizeOwnerLicensing,
   activateProgramLicense,
   installerManifestFor,
+  programPurchasePrice,
+  activateProgramPurchase,
+  listTenantProgramInvoices,
   LICENSE_TRANSFER_LIMIT,
   StorefrontError,
   STORE_CATEGORIES,
@@ -3525,6 +3528,93 @@ app.post('/api/storefront/licenses/activate', (req, res) => {
       transferLimit: LICENSE_TRANSFER_LIMIT,
     },
   });
+});
+
+// Wave 9E — EL GOLEA DEV program purchase via Chargily (CIB/Edahabia).
+// Creates a program_purchase transaction through the same gateway path as
+// platform checkout (8W: keyless production fails closed with 503, never a
+// free "paid"). Sandbox/instant-paid in dev activates immediately via
+// activatePaidTransaction's program branch; live checkouts stay pending
+// until the signed Chargily webhook confirms (8O/8V route above).
+app.post('/api/storefront/programs/:id/purchase', async (req, res) => {
+  try {
+    const store = readStore();
+    const authCtx = authorizeRequest(req, res, store);
+    if (!authCtx) return;
+    if (!authCtx.token) return res.status(401).json({ error: 'الشراء يتطلب تسجيل الدخول (401)' });
+    if (ensureStorefrontStore(store)) writeStore(store);
+    const program = (store.storePrograms || []).find((p) => p.id === req.params.id && p.status !== 'archived');
+    if (!program) return res.status(404).json({ error: 'البرنامج غير موجود (404)' });
+    const months = req.body?.months === 24 || req.body?.months === '24' ? 24 : req.body?.months === undefined || req.body?.months === 12 || req.body?.months === '12' ? 12 : 0;
+    if (!months) return res.status(400).json({ error: 'مدة الشراء يجب أن تكون 12 أو 24 شهرًا (400)' });
+    const amountDzd = programPurchasePrice(program, months);
+    const invoiceNo = `INV-PRG-${Math.floor(100000 + Math.random() * 899999)}`;
+    const email = String(req.body?.customerEmail || authCtx.user?.email || '').trim();
+    const baseUrl = getBaseUrl(req);
+    const result = await createChargilyCheckout({
+      amountDzd,
+      planName: `${program.name} — ${months} months`,
+      customerEmail: email,
+      tenantId: authCtx.tenant.id,
+      baseUrl,
+      invoiceNo,
+    });
+    const now = new Date();
+    const tx = {
+      id: `pay-${Date.now()}`,
+      tenantId: authCtx.tenant.id,
+      orgNameAr: authCtx.tenant.orgNameAr,
+      orgNameEn: authCtx.tenant.orgNameEn,
+      invoiceNo,
+      kind: 'program_purchase',
+      programId: program.id,
+      purchaseMonths: months,
+      planCode: null,
+      gateway: 'chargily',
+      billingCycle: months === 24 ? 'yearly' : 'monthly',
+      amountUsd: 0,
+      amountDzd,
+      currency: 'DZD',
+      status: result.status,
+      mode: result.mode,
+      gatewayRef: result.gatewayRef,
+      intentId: null,
+      checkoutUrl: result.checkoutUrl,
+      customerEmail: email,
+      createdAt: `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 5)}`,
+    };
+    store.paymentTransactions = store.paymentTransactions || [];
+    store.paymentTransactions.unshift(tx);
+    recordAudit(store, {
+      organizationId: authCtx.tenant.id,
+      user: authCtx.user,
+      action: 'storefront.purchase_started',
+      entity: 'program_license',
+      entityId: tx.id,
+      summaryAr: `بدء شراء ${program.name} (${months} شهرًا — ${amountDzd} دج، فاتورة ${invoiceNo}، ${result.mode})`,
+      summaryFr: `Achat ${program.name} commencé (${months} mois — ${amountDzd} DA, facture ${invoiceNo}, ${result.mode})`,
+      summaryEn: `Purchase started: ${program.name} (${months} months — ${amountDzd} DZD, invoice ${invoiceNo}, ${result.mode})`,
+      details: { programId: program.id, tenantId: authCtx.tenant.id, months, amountDzd, invoiceNo, mode: result.mode, status: result.status },
+      ip: getClientIp(req),
+    });
+    if (result.status === 'paid') {
+      activatePaidTransaction(store, tx, { actorUser: authCtx.user, ip: getClientIp(req) });
+    }
+    writeStore(store);
+    res.json({ ok: true, transaction: tx, checkoutUrl: result.checkoutUrl, status: result.status, mode: result.mode, amountDzd, months, invoiceNo });
+  } catch (err) {
+    // Wave 8W doctrine: unconfigured gateway in production -> explicit 503.
+    res.status(err instanceof GatewayNotConfiguredError ? 503 : 500).json({ error: err instanceof Error ? err.message : 'Purchase failed' });
+  }
+});
+
+app.get('/api/storefront/my-invoices', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'الفواتير تتطلب تسجيل الدخول (401)' });
+  if (ensureStorefrontStore(store)) writeStore(store);
+  res.json({ ok: true, invoices: listTenantProgramInvoices(store, authCtx.tenant.id) });
 });
 
 // Wave 9C — owner licensing console (HQ-only, same guard family as AI
@@ -7182,6 +7272,71 @@ app.get('/api/billing/transactions', (req, res) => {
 });
 
 /**
+ * Wave 9E — program-purchase activation. Reached from
+ * activatePaidTransaction for kind==='program_purchase' transactions on
+ * BOTH paths: the synchronous checkout (sandbox/instant-paid) and the
+ * signed Chargily webhook (8O). Idempotent: the webhook guards on the
+ * tx.status transition, and this stamps tx.activatedLicenseId so a retry
+ * never extends a license twice.
+ */
+function activateProgramPurchaseTx(store, tx, { actorUser, ip } = {}) {
+  if (tx.activatedLicenseId) return true;
+  const org = (store.tenants || []).find((o) => o.id === tx.tenantId);
+  const actor = actorUser || { email: 'system@elgolea.dz', fullName: 'EL GOLEA Billing Webhook' };
+  let outcome;
+  try {
+    outcome = activateProgramPurchase(store, tx);
+  } catch (err) {
+    recordAudit(store, {
+      organizationId: tx.tenantId,
+      user: actor,
+      action: 'storefront.purchase_activation_failed',
+      entity: 'program_license',
+      entityId: tx.id,
+      summaryAr: `فشل تفعيل شراء ${tx.programId} (فاتورة ${tx.invoiceNo}): ${err instanceof Error ? err.message : 'error'}`,
+      summaryFr: `Échec d’activation ${tx.programId} (facture ${tx.invoiceNo})`,
+      summaryEn: `Purchase activation failed for ${tx.programId} (invoice ${tx.invoiceNo})`,
+      details: { programId: tx.programId, invoiceNo: tx.invoiceNo, error: err instanceof Error ? err.message : String(err) },
+      ip: ip || '127.0.0.1',
+    });
+    return false;
+  }
+  tx.activatedLicenseId = outcome.license.id;
+  tx.licenseMode = outcome.mode;
+  recordAudit(store, {
+    organizationId: tx.tenantId,
+    user: actor,
+    action: 'storefront.license_purchased',
+    entity: 'program_license',
+    entityId: outcome.license.id,
+    summaryAr: `شراء مفعّل (${outcome.mode}): ترخيص ${tx.programId} أصبح فعّالًا حتى ${outcome.license.endsAt.slice(0, 10)} (فاتورة ${tx.invoiceNo}، ${tx.amountDzd} دج)`,
+    summaryFr: `Achat activé (${outcome.mode}) : licence ${tx.programId} active jusqu’au ${outcome.license.endsAt.slice(0, 10)} (facture ${tx.invoiceNo}, ${tx.amountDzd} DA)`,
+    summaryEn: `Purchase activated (${outcome.mode}): ${tx.programId} license now active until ${outcome.license.endsAt.slice(0, 10)} (invoice ${tx.invoiceNo}, ${tx.amountDzd} DZD)`,
+    details: { programId: tx.programId, licenseId: outcome.license.id, mode: outcome.mode, months: outcome.months, invoiceNo: tx.invoiceNo, amountDzd: tx.amountDzd, gateway: tx.gateway, endsAt: outcome.license.endsAt },
+    ip: ip || '127.0.0.1',
+  });
+  pushActivity(
+    store,
+    tx.tenantId,
+    'billing',
+    `تم شراء ترخيص ${tx.programId} (${outcome.months} شهرًا) — فاتورة ${tx.invoiceNo}`,
+    `Program license purchased: ${tx.programId} (${outcome.months} months) — invoice ${tx.invoiceNo}`
+  );
+  if (org) {
+    pushTenantNotification(store, org.id, {
+      severity: 'success',
+      category: 'billing',
+      titleAr: `تم تفعيل ترخيص ${tx.programId} — فاتورة ${tx.invoiceNo} ✓`,
+      titleEn: `License ${tx.programId} activated — invoice ${tx.invoiceNo} issued ✓`,
+      messageAr: `سُدّد عبر Chargily Pay (CIB/الذهبية) — ترخيصك فعّال الآن حتى ${outcome.license.endsAt.slice(0, 10)}`,
+      messageEn: `Paid via Chargily Pay (CIB/Edahabia) — your license is active until ${outcome.license.endsAt.slice(0, 10)}`,
+      targetTab: 'my_programs',
+    });
+  }
+  return true;
+}
+
+/**
  * Phase 8O — single activation path for a paid billing transaction, shared by
  * the synchronous checkout (sandbox/instant) and the gateway webhooks (live:
  * customer pays on Chargily/Stripe, provider confirms via webhook). Intent
@@ -7191,6 +7346,9 @@ app.get('/api/billing/transactions', (req, res) => {
 function activatePaidTransaction(store, tx, { actorUser, ip } = {}) {
   const org = (store.tenants || []).find((o) => o.id === tx.tenantId);
   if (!org || !tx) return false;
+  // Wave 9E: program purchases activate the EL GOLEA DEV license record,
+  // never the SaaS plan state below.
+  if (tx.kind === 'program_purchase') return activateProgramPurchaseTx(store, tx, { actorUser, ip });
   const actor = actorUser || { email: 'system@elgolea.dz', fullName: 'EL GOLEA Billing Webhook' };
   const plan = (store.plans || []).find((p) => p.code === tx.planCode);
   if (plan) plan.subscribers = Number(plan.subscribers || 0) + 1;

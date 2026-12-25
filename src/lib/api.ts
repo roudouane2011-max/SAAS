@@ -59,6 +59,7 @@ import type {
   OwnerLicensingOverview,
   DesktopActivation,
   InstallerManifest,
+  ProgramInvoice,
   AiProviderPublicConfig, NotifyProviderPublicConfig, DevCenterOverview, DevAuditPage, PortalSubscription, AutoPartsOverview, AutoPart, AutoVehicle, AutoPartSale,
   PricingCatalog,
   PricingQuote,
@@ -1443,6 +1444,12 @@ export const api = {
   getOwnerLicensingOverview: () =>
     fetch('/api/storefront/owner/overview', { headers: buildHeaders() }).then((r) =>
       handleJson<{ ok: boolean; overview: OwnerLicensingOverview }>(r)
+    ),
+  purchaseProgram: (programId: string, months: 12 | 24 = 12) =>
+    reqJson<{ ok: boolean; checkoutUrl: string; status: string; mode: string; amountDzd: number; months: number; invoiceNo: string }>(`/api/storefront/programs/${programId}/purchase`, { months }, 'POST'),
+  getMyInvoices: () =>
+    fetch('/api/storefront/my-invoices', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; invoices: ProgramInvoice[] }>(r)
     ),
   activateProgramLicense: (payload: { programId: string; deviceFingerprint: string; deviceLabel?: string }) =>
     reqJson<{ ok: boolean; activation: DesktopActivation }>('/api/storefront/licenses/activate', payload, 'POST'),

@@ -406,6 +406,8 @@ export function summarizeOwnerLicensing(store) {
     orgName: tx.orgNameAr || tx.orgNameEn || orgOf(tx.tenantId),
     invoiceNo: tx.invoiceNo || null,
     planCode: tx.planCode || null,
+    kind: tx.kind || null,
+    programName: tx.programId ? programsById.get(tx.programId)?.name || tx.programId : null,
     gateway: tx.gateway || null,
     amountDzd: Number(tx.amountDzd || 0),
     date: tx.createdAt || null,
@@ -546,4 +548,102 @@ export function installerManifestFor(store, programId) {
     publishedAt: program.installerPublishedAt || null,
     integrity: 'sha256',
   };
+}
+
+/* ---------------- Wave 9E — Chargily program purchases ---------------- */
+
+export const PROGRAM_PURCHASE_MONTHS = [12, 24];
+export const TWO_YEAR_DISCOUNT = 0.85;
+
+/** Purchasable durations mirror the storefront sheet: 1 year, or 2 years −15%. */
+export function programPurchasePrice(program, months = 12) {
+  const m = Number(months);
+  if (!PROGRAM_PURCHASE_MONTHS.includes(m)) {
+    throw new StorefrontError('invalid_duration', `months must be one of ${PROGRAM_PURCHASE_MONTHS.join(', ')}`);
+  }
+  const base = Number(program?.priceDzd || 0);
+  return m === 24 ? Math.round(base * 2 * TWO_YEAR_DISCOUNT) : Math.round(base);
+}
+
+/**
+ * Activates a PAID program-purchase transaction on the tenant's license
+ * record — the same record 9A trials, 9B account, 9C manual issue and 9D
+ * activation read/write. Live active extends from its current end; a trial
+ * record converts in place (device binding preserved); otherwise a fresh
+ * active record is created. Idempotency lives with the caller (tx status
+ * transition + activatedLicenseId stamp) — this function applies exactly
+ * one purchase span per call.
+ */
+export function activateProgramPurchase(store, tx) {
+  ensureStorefrontStore(store);
+  const program = store.storePrograms.find((p) => p.id === tx.programId && p.status !== 'archived');
+  if (!program) throw new StorefrontError('program_not_found', `Unknown program: ${tx.programId}`);
+  const months = PROGRAM_PURCHASE_MONTHS.includes(Number(tx.purchaseMonths)) ? Number(tx.purchaseMonths) : 12;
+  const now = Date.now();
+  const spanMs = months * 30 * 86400000;
+  const mine = store.programLicenses.filter((l) => l.programId === tx.programId && l.tenantId === tx.tenantId);
+  const liveActive = mine.find((l) => l.status === 'active' && Date.parse(l.endsAt) > now);
+  const trial = mine.find((l) => l.status === 'trial');
+
+  let license;
+  let mode;
+  if (liveActive) {
+    license = liveActive;
+    license.endsAt = new Date(Date.parse(license.endsAt) + spanMs).toISOString();
+    mode = 'extended';
+  } else if (trial) {
+    license = trial;
+    license.status = 'active';
+    license.startedAt = new Date(now).toISOString();
+    license.endsAt = new Date(now + spanMs).toISOString();
+    mode = 'converted';
+  } else {
+    license = {
+      id: `lic-${now}-${Math.floor(100 + Math.random() * 899)}`,
+      programId: tx.programId,
+      tenantId: tx.tenantId,
+      userEmail: tx.customerEmail || '',
+      status: 'active',
+      source: 'chargily',
+      startedAt: new Date(now).toISOString(),
+      endsAt: new Date(now + spanMs).toISOString(),
+      deviceLabel: null,
+      deviceBoundAt: null,
+      transferCount: 0,
+      lastTransferredAt: null,
+      deviceFingerprint: null,
+      lastActivatedAt: null,
+      activationCount: 0,
+      purchaseCount: 0,
+      createdAt: new Date(now).toISOString(),
+    };
+    store.programLicenses.unshift(license);
+    mode = 'created';
+  }
+  license.source = 'chargily';
+  license.lastInvoiceNo = tx.invoiceNo || null;
+  license.purchasedAt = new Date(now).toISOString();
+  license.purchaseCount = Number(license.purchaseCount || 0) + 1;
+  return { license, mode, months };
+}
+
+/** Paid program-purchase invoices for the customer account (9B panel, real in 9E). */
+export function listTenantProgramInvoices(store, tenantId) {
+  ensureStorefrontStore(store);
+  const programsById = new Map(store.storePrograms.map((p) => [p.id, p]));
+  return (Array.isArray(store.paymentTransactions) ? store.paymentTransactions : [])
+    .filter((tx) => tx.kind === 'program_purchase' && tx.tenantId === tenantId && tx.status === 'paid')
+    .map((tx) => ({
+      id: tx.id,
+      invoiceNo: tx.invoiceNo || null,
+      programId: tx.programId || null,
+      programName: programsById.get(tx.programId)?.name || tx.programId || null,
+      months: Number(tx.purchaseMonths || 12),
+      amountDzd: Number(tx.amountDzd || 0),
+      gateway: tx.gateway || null,
+      mode: tx.mode || null,
+      date: tx.createdAt || null,
+      licenseId: tx.activatedLicenseId || null,
+    }))
+    .sort((a, b) => (parseTxDate(b.date) || 0) - (parseTxDate(a.date) || 0));
 }

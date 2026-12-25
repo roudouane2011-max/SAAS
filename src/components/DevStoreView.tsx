@@ -43,8 +43,10 @@ const ALL_CAT = 'الكل';
  * Wave 9A — EL GOLEA DEV storefront (public program catalog).
  * Browsing needs no account (like pricing); starting a trial or buying
  * opens the existing sign-in gate. Trials create a real programLicenses
- * record server-side (9B customer account reads it); real payment arrives
- * in 9E — the buy button never fakes a checkout.
+ * record server-side (9B customer account reads it). Buying (9E) runs a
+ * real Chargily checkout: sandbox-instant in dev, live CIB/Edahabia with a
+ * signed webhook flipping the license active once keys are configured —
+ * keyless production answers 503, never a free "paid".
  */
 export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth }) => {
   const lang = state.settings.language;
@@ -57,6 +59,7 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
   const [activeCat, setActiveCat] = useState(ALL_CAT);
   const [selected, setSelected] = useState<StoreProgram | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [buyingMonths, setBuyingMonths] = useState<12 | 24 | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -131,13 +134,27 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
     setSelected(p);
   };
 
-  const handleBuyConfirm = () => {
-    onToast(t(
-      lang,
-      'الدفع الإلكتروني يتوفر قريبًا — للشراء الفوري تواصل مع فريقنا، وسيُفعَّل ترخيصك فور التأكيد',
-      'Online payment is coming soon — contact our team to buy now, your license activates on confirmation',
-      'Le paiement en ligne arrive bientôt — contactez notre équipe pour acheter maintenant'
-    ));
+  // Wave 9E: real Chargily purchase (12 or 24 months). Sandbox dev settles
+  // instantly (status paid → license flipped active server-side); live keys
+  // redirect to the gateway and the signed webhook activates on return.
+  const handlePurchase = async (p: StoreProgram, months: 12 | 24) => {
+    if (!isAuthed) { onRequireAuth?.(); return; }
+    setBuyingMonths(months);
+    try {
+      const res = await api.purchaseProgram(p.id, months);
+      if (res.status === 'paid') {
+        onToast(t(lang, `تم الشراء — ترخيص ${p.name} فعّال الآن (فاتورة ${res.invoiceNo})`, `${p.name} license is now active (invoice ${res.invoiceNo})`, `Licence ${p.name} activée (facture ${res.invoiceNo})`));
+        setSelected(null);
+      } else if (res.checkoutUrl) {
+        window.location.href = res.checkoutUrl;
+      } else {
+        onToast(t(lang, 'جارٍ تأكيد الدفع — سيُفعَّل ترخيصك فور التأكيد', 'Confirming payment — your license activates on confirmation', 'Confirmation en cours — activation dès confirmation'));
+      }
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : t(lang, 'تعذّر بدء الشراء', 'Failed to start purchase', 'Échec de l’achat'));
+    } finally {
+      setBuyingMonths(null);
+    }
   };
 
   const scrollToPrograms = () => {
@@ -420,10 +437,21 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
               </button>
               <button
                 type="button"
-                onClick={handleBuyConfirm}
-                className="vip-btn-secondary min-h-[52px] rounded-xl font-black text-[15px]"
+                disabled={buyingMonths !== null}
+                onClick={() => void handlePurchase(selected, 12)}
+                className="vip-btn-secondary min-h-[52px] rounded-xl font-black text-[15px] disabled:opacity-60 flex items-center justify-center gap-2"
               >
+                {buyingMonths === 12 ? <RefreshCw className="w-5 h-5 animate-spin" /> : null}
                 {t(lang, 'اشترِ الآن — ', 'Buy now — ', 'Acheter — ')}{fmtDzd(selected.priceDzd)} / {t(lang, 'سنة', 'year', 'an')}
+              </button>
+              <button
+                type="button"
+                disabled={buyingMonths !== null}
+                onClick={() => void handlePurchase(selected, 24)}
+                className="vip-btn-secondary min-h-[52px] rounded-xl font-black text-[15px] disabled:opacity-60 flex items-center justify-center gap-2"
+              >
+                {buyingMonths === 24 ? <RefreshCw className="w-5 h-5 animate-spin" /> : null}
+                {t(lang, `اشترِ سنتين — `, `Buy 2 years — `, `2 ans — `)}{fmtDzd(Math.round(selected.priceDzd * 2 * 0.85))} <span className="text-[11px] opacity-70">({t(lang, 'وفّر 15%', 'save 15%', '−15%')})</span>
               </button>
             </div>
           </div>
