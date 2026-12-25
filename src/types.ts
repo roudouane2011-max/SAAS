@@ -1805,6 +1805,25 @@ export interface ProgramLicense {
   createdAt: string;
 }
 
+export interface StoreTestimonial {
+  id: string;
+  name: string;
+  shop: string;
+  wilaya: string;
+  textAr: string;
+  textEn: string;
+  textFr: string;
+  createdAt: string;
+}
+
+export interface StorefrontPublicSettings {
+  whatsappIntl: string | null;
+  salesPhone: string;
+  notes: { ar: string; en: string; fr: string };
+  hasSalesChannel: boolean;
+  testimonials: StoreTestimonial[];
+}
+
 export interface DesktopActivation {
   token: string;
   mode: 'bound' | 'refreshed' | 'transferred';

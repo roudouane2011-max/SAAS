@@ -12,8 +12,15 @@ import {
   WifiOff,
   ShieldCheck,
   RefreshCw,
+  MessageCircle,
+  Phone,
+  CreditCard,
+  HardDrive,
+  Headphones,
+  Star,
+  ChevronDown,
 } from 'lucide-react';
-import type { AppState, NavTab, StoreProgram } from '../types';
+import type { AppState, NavTab, StoreProgram, StorefrontPublicSettings } from '../types';
 import { t } from '../lib/i18n';
 import { api } from '../lib/api';
 
@@ -33,8 +40,9 @@ const ICONS: Record<string, React.ReactNode> = {
   shirt: <Shirt className="w-7 h-7" />,
 };
 
-function fmtDzd(n: number): string {
-  return `${Math.round(n).toLocaleString('en-US')} دج`;
+function fmtDzd(n: number, lang?: string): string {
+  const suffix = lang === 'fr' ? 'DA' : lang === 'en' ? 'DZD' : 'دج';
+  return `${Math.round(n).toLocaleString('en-US')} ${suffix}`;
 }
 
 const ALL_CAT = 'الكل';
@@ -61,6 +69,10 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
   const [busyId, setBusyId] = useState<string | null>(null);
   const [buyingMonths, setBuyingMonths] = useState<12 | 24 | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
+  const [sales, setSales] = useState<StorefrontPublicSettings | null>(null);
+  const [faqOpen, setFaqOpen] = useState<number | null>(0);
+  const waLink = (text: string): string | null =>
+    sales?.whatsappIntl ? `https://wa.me/${sales.whatsappIntl}?text=${encodeURIComponent(text)}` : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -71,6 +83,7 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
         setPrograms(r.programs || []);
         setCategories([ALL_CAT, ...(r.categories || [])]);
         setTrialDays(r.trialDays || 14);
+        api.getStorefrontSettings().then((settingsRes) => { if (!cancelled) setSales(settingsRes.settings || null); }).catch(() => undefined);
       } catch (err) {
         if (!cancelled) onToast(err instanceof Error ? err.message : t(lang, 'تعذّر تحميل البرامج', 'Failed to load programs', 'Échec du chargement des programmes'));
       } finally {
@@ -164,7 +177,7 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
   const steps = [
     { ar: 'اختر البرنامج', en: 'Choose a program', fr: 'Choisissez un programme', dAr: 'قارن الخصائص والباقات والأسعار بحرية، دون إنشاء حساب.', dEn: 'Compare features, plans and prices freely, without an account.', dFr: 'Comparez fonctions, formules et prix librement, sans compte.' },
     { ar: 'جرّب أو اشترِ', en: 'Try or buy', fr: 'Essayez ou achetez', dAr: `ابدأ تجريبًا مجانيًا ${trialDays} يومًا، أو اشترِ مباشرة إن كنت واثقًا. هنا فقط يُطلب التسجيل.`, dEn: `Start a free ${trialDays}-day trial, or buy right away. Sign-in is only asked here.`, dFr: `Démarrez un essai gratuit de ${trialDays} jours, ou achetez directement. La connexion n’est demandée qu’ici.` },
-    { ar: 'سطّب على جهازك', en: 'Install on your machine', fr: 'Installez sur votre machine', dAr: 'حمّل المثبّت الموقّع من حسابك وسلّمه على حاسوب المحل. بياناتك تبقى عندك.', dEn: 'Download the signed installer from your account. Your data stays with you.', dFr: 'Téléchargez l’installateur signé depuis votre compte. Vos données restent chez vous.' },
+    { ar: 'سطّب على جهازك', en: 'Install on your machine', fr: 'Installez sur votre machine', dAr: 'حمّل مثبّت البرنامج من حسابك (مع بصمة SHA-256 للتحقق) وسلّمه على حاسوب المحل. بياناتك تبقى عندك.', dEn: 'Download the program installer from your account (with its SHA-256 fingerprint to verify) onto your shop computer. Your data stays with you.', dFr: 'Téléchargez l’installateur depuis votre compte (avec son empreinte SHA-256) sur l’ordinateur de votre boutique. Vos données restent chez vous.' },
     { ar: 'فعّل بحسابك', en: 'Activate with your account', fr: 'Activez avec votre compte', dAr: 'سجّل الدخول داخل البرنامج فيرتبط الترخيص بجهازك، وتشتري أو تجدّد لاحقًا من نفس الحساب.', dEn: 'Sign in inside the program to bind the license to your device; buy or renew later from the same account.', dFr: 'Connectez-vous dans le programme pour lier la licence à votre appareil.' },
   ];
 
@@ -200,6 +213,50 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
           </span>
         </div>
       </section>
+
+      {/* Trust badges (9F) — only claims the platform already keeps */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {[
+          { icon: <ShieldCheck className="w-5 h-5" />, ar: 'تجربة كاملة — بلا بطاقة بنكية', en: 'Full trial — no card required', fr: 'Essai complet — sans carte bancaire' },
+          { icon: <CreditCard className="w-5 h-5" />, ar: 'دفع آمن CIB/الذهبية عبر Chargily', en: 'Secure CIB/Edahabia payment via Chargily', fr: 'Paiement CIB/Edahabia sécurisé via Chargily' },
+          { icon: <HardDrive className="w-5 h-5" />, ar: 'بياناتك على جهازك — تعمل حتى بلا إنترنت', en: 'Your data stays on your machine — works offline', fr: 'Vos données restent chez vous — fonctionne hors-ligne' },
+          { icon: <Headphones className="w-5 h-5" />, ar: 'فريق محلي يردّ بالعربية والفرنسية', en: 'A local team answering in Arabic & French', fr: 'Une équipe locale répond en arabe et en français' },
+        ].map((b, i) => (
+          <div key={i} className="glass-card rounded-2xl px-3.5 py-3 flex items-center gap-2.5 text-[13px] font-bold">
+            <span style={{ color: 'var(--accent-gold)' }}>{b.icon}</span>
+            <span>{t(lang, b.ar, b.en, b.fr)}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Human sales channel (9F) — rendered only when the owner set a contact */}
+      {sales?.hasSalesChannel && (
+        <section className="glass-panel rounded-3xl p-5 flex flex-wrap items-center gap-4">
+          <div className="min-w-[220px] flex-1">
+            <h3 className="font-black text-[16px] flex items-center gap-2">
+              <Headphones className="w-5 h-5" style={{ color: 'var(--accent-gold)' }} />
+              {t(lang, 'تفضّل تتحدث مع إنسان؟', 'Prefer talking to a human?', 'Vous préférez un humain ?')}
+            </h3>
+            <p className="text-[13px] mt-1" style={{ color: 'var(--text-secondary)' }}>
+              {(lang === 'fr' ? sales.notes.fr : lang === 'en' ? sales.notes.en : sales.notes.ar) || sales.notes.ar || t(lang, 'فريق المبيعات يردّ عليك ويرافقك في الاختيار والتسطيب والتفعيل.', 'Our sales team replies and walks you through choosing, installing and activating.', 'Notre équipe vous répond et vous accompagne : choix, installation, activation.')}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2.5">
+            {waLink(t(lang, 'مرحبًا، أريد الاستفسار عن برامج EL GOLEA DEV', 'Hello, I would like to ask about EL GOLEA DEV programs', 'Bonjour, je souhaite des informations sur les programmes EL GOLEA DEV')) && (
+              <a href={waLink(t(lang, 'مرحبًا، أريد الاستفسار عن برامج EL GOLEA DEV', 'Hello, I would like to ask about EL GOLEA DEV programs', 'Bonjour, je souhaite des informations sur les programmes EL GOLEA DEV')) || '#'} target="_blank" rel="noreferrer" className="min-h-[48px] px-5 rounded-xl font-black text-[14px] text-white flex items-center gap-2 transition hover:brightness-110" style={{ background: '#1FA855' }}>
+                <MessageCircle className="w-5 h-5" />
+                {t(lang, 'واتساب', 'WhatsApp', 'WhatsApp')}
+              </a>
+            )}
+            {sales.salesPhone && (
+              <a href={`tel:${sales.salesPhone.replace(/[^\d+]/g, '')}`} className="vip-btn-secondary min-h-[48px] px-5 rounded-xl font-black text-[14px] flex items-center gap-2">
+                <Phone className="w-5 h-5" />
+                <span dir="ltr">{sales.salesPhone}</span>
+              </a>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Search + categories */}
       <div ref={gridRef} className="flex flex-wrap items-center gap-3 scroll-mt-24">
@@ -277,7 +334,7 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
                 ))}
               </ul>
               <div className="mt-auto pt-3 flex items-baseline gap-2 flex-wrap" style={{ borderTop: '1px dashed var(--border-subtle)' }}>
-                <span className="text-xl font-black" style={{ color: '#1D4ED8' }} dir="ltr">{fmtDzd(p.priceDzd)}</span>
+                <span className="text-xl font-black" style={{ color: '#1D4ED8' }} dir="ltr">{fmtDzd(p.priceDzd, lang)}</span>
                 <span className="text-[13px]" style={{ color: 'var(--text-muted)' }}>/ {t(lang, 'سنة', 'year', 'an')}</span>
                 {p.sample && (
                   <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-full border" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
@@ -347,6 +404,56 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
             )}
           </p>
         </div>
+      {/* FAQ (9F) */}
+      <section className="glass-panel rounded-3xl p-5">
+        <h3 className="font-black text-[17px] mb-3">{t(lang, 'أسئلة شائعة', 'Frequently asked questions', 'Questions fréquentes')}</h3>
+        <div className="space-y-2">
+          {[
+            { q: { ar: 'هل التجربة مجانية فعلًا؟', en: 'Is the trial really free?', fr: 'L’essai est-il vraiment gratuit ?' }, a: { ar: 'نعم — 14 يومًا كاملة دون بطاقة بنكية ودون التزام. جرّب على جهازك الحقيقي، وبياناتك تبقى عندك.', en: 'Yes — a full 14 days with no card and no commitment. Try on your real machine; your data stays yours.', fr: 'Oui — 14 jours complets, sans carte ni engagement. Essayez sur votre machine réelle ; vos données restent les vôtres.' } },
+            { q: { ar: 'كيف أدفع بعد التجربة؟', en: 'How do I pay after the trial?', fr: 'Comment payer après l’essai ?' }, a: { ar: 'بـCIB أو الذهبية عبر Chargily، أو نقدًا عند التسطيب مع فريقنا (يُفعَّل ترخيصك يدويًّا فور الدفع).', en: 'By CIB or Edahabia via Chargily, or cash on installation with our team (your license is activated manually on payment).', fr: 'Par CIB ou Edahabia via Chargily, ou en espèces à l’installation avec notre équipe (licence activée manuellement au paiement).' } },
+            { q: { ar: 'ماذا لو غيّرت الحاسوب؟', en: 'What if I change computers?', fr: 'Et si je change d’ordinateur ?' }, a: { ar: 'انقل ترخيصك من حسابك إلى الجهاز الجديد حتى 3 مرات، ثم فعّله من تطبيق سطح المكتب — دون فقدان بياناتك.', en: 'Move your license from your account to the new machine up to 3 times, then activate it in the desktop app — no data loss.', fr: 'Transférez votre licence depuis votre compte vers la nouvelle machine jusqu’à 3 fois, puis activez-la dans l’application desktop — sans perte de données.' } },
+            { q: { ar: 'هل يعمل البرنامج دون إنترنت؟', en: 'Does the program work offline?', fr: 'Le programme fonctionne-t-il hors-ligne ?' }, a: { ar: 'نعم. بعد التفعيل يعمل محليًّا بسماح 7 أيام دون اتصال، ويتجدد الترخيص عند عودة الاتصال.', en: 'Yes. After activation it runs locally with a 7-day offline grace, renewed when you reconnect.', fr: 'Oui. Après activation, il fonctionne localement avec 7 jours de grâce hors-ligne, renouvelés à la reconnexion.' } },
+            { q: { ar: 'هل يمكنني الشراء قبل التسطيب؟', en: 'Can I buy before installing?', fr: 'Puis-je acheter avant l’installation ?' }, a: { ar: 'نعم — اشترِ الآن وسيُفعَّل ترخيصك فور تأكيد الدفع، وسلّمه على حاسوب المحل وقتما تشاء.', en: 'Yes — buy now and your license activates as soon as payment is confirmed; install it on the shop computer whenever you like.', fr: 'Oui — achetez maintenant et votre licence s’active dès la confirmation ; installez-la quand vous voulez sur l’ordinateur de la boutique.' } },
+          ].map((item, i) => (
+            <div key={i} className="glass-card rounded-2xl overflow-hidden">
+              <button type="button" onClick={() => setFaqOpen(faqOpen === i ? null : i)} aria-expanded={faqOpen === i} className="w-full flex items-center justify-between gap-3 px-4 py-3.5 font-black text-[14.5px] text-start">
+                <span>{t(lang, item.q.ar, item.q.en, item.q.fr)}</span>
+                <ChevronDown className="w-5 h-5 shrink-0 transition-transform" style={{ transform: faqOpen === i ? 'rotate(180deg)' : 'none', color: 'var(--accent-gold)' }} />
+              </button>
+              {faqOpen === i && (
+                <p className="px-4 pb-4 text-[13.5px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                  {t(lang, item.a.ar, item.a.en, item.a.fr)}
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Testimonials (9F) — owner-curated real words only; section hides when empty */}
+      {sales && sales.testimonials.length > 0 && (
+        <section>
+          <h3 className="font-black text-[17px] mb-3">{t(lang, 'ماذا يقول زبائننا؟', 'What our customers say', 'Ce que disent nos clients')}</h3>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {sales.testimonials.map((tm) => (
+              <figure key={tm.id} className="glass-card rounded-3xl p-5">
+                <div className="flex gap-0.5 mb-2" aria-hidden="true">
+                  {[0, 1, 2, 3, 4].map((s) => (
+                    <Star key={s} className="w-4 h-4" style={{ color: 'var(--accent-gold)', fill: 'var(--accent-gold)' }} />
+                  ))}
+                </div>
+                <blockquote className="text-[14px] leading-relaxed font-bold">“{lang === 'fr' ? tm.textFr || tm.textAr : lang === 'en' ? tm.textEn || tm.textAr : tm.textAr}”</blockquote>
+                <figcaption className="text-[12.5px] mt-3" style={{ color: 'var(--text-muted)' }}>
+                  <strong style={{ color: 'var(--text-primary)' }}>{tm.name}</strong>
+                  {tm.shop ? ` — ${tm.shop}` : ''}
+                  {tm.wilaya ? ` · ${tm.wilaya}` : ''}
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        </section>
+      )}
+
         <p className="mt-5 text-center text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
           <span dir="ltr">EL GOLEA DEV</span> — {t(lang, 'متجر برامج سطح مكتب بتراخيص تُفعَّل من حسابك وتعمل على جهازك.', 'Desktop program store with licenses activated from your account, running on your machine.', 'Boutique de logiciels desktop avec licences activées depuis votre compte.')}
         </p>
@@ -382,7 +489,7 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
               </li>
               <li className="flex items-start gap-2 text-[13.5px]">
                 <Check className="w-4 h-4 mt-0.5 shrink-0" style={{ color: 'var(--success)' }} />
-                <span>{t(lang, 'تحديثات من داخل البرنامج ومثبّت موقّع', 'In-app updates and a signed installer', 'Mises à jour intégrées et installateur signé')}</span>
+                <span>{t(lang, 'تحديثات من داخل البرنامج ومثبّت ببصمة SHA-256 للتحقق', 'In-app updates and a SHA-256-fingerprinted installer', 'Mises à jour intégrées et installateur avec empreinte SHA-256')}</span>
               </li>
               <li className="flex items-start gap-2 text-[13.5px]">
                 <Check className="w-4 h-4 mt-0.5 shrink-0" style={{ color: 'var(--success)' }} />
@@ -409,12 +516,12 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
                   <tr style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                     <td className="py-3 px-3.5 font-bold">{t(lang, 'سنة واحدة', 'One year', 'Un an')}</td>
                     <td className="py-3 px-3.5">{t(lang, 'جهاز واحد + تحديثات', 'One device + updates', 'Un appareil + mises à jour')}</td>
-                    <td className="py-3 px-3.5 font-black">{fmtDzd(selected.priceDzd)}</td>
+                    <td className="py-3 px-3.5 font-black">{fmtDzd(selected.priceDzd, lang)}</td>
                   </tr>
                   <tr>
                     <td className="py-3 px-3.5 font-bold">{t(lang, 'سنتان', 'Two years', 'Deux ans')}</td>
                     <td className="py-3 px-3.5">{t(lang, 'جهاز واحد + تحديثات', 'One device + updates', 'Un appareil + mises à jour')} <span style={{ color: 'var(--text-muted)' }}>({t(lang, 'وفّر', 'save', 'économisez')} <span dir="ltr">15%</span>)</span></td>
-                    <td className="py-3 px-3.5 font-black">{fmtDzd(Math.round(selected.priceDzd * 2 * 0.85))}</td>
+                    <td className="py-3 px-3.5 font-black">{fmtDzd(Math.round(selected.priceDzd * 2 * 0.85), lang)}</td>
                   </tr>
                 </tbody>
               </table>
@@ -442,7 +549,7 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
                 className="vip-btn-secondary min-h-[52px] rounded-xl font-black text-[15px] disabled:opacity-60 flex items-center justify-center gap-2"
               >
                 {buyingMonths === 12 ? <RefreshCw className="w-5 h-5 animate-spin" /> : null}
-                {t(lang, 'اشترِ الآن — ', 'Buy now — ', 'Acheter — ')}{fmtDzd(selected.priceDzd)} / {t(lang, 'سنة', 'year', 'an')}
+                {t(lang, 'اشترِ الآن — ', 'Buy now — ', 'Acheter — ')}{fmtDzd(selected.priceDzd, lang)} / {t(lang, 'سنة', 'year', 'an')}
               </button>
               <button
                 type="button"
@@ -451,8 +558,14 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
                 className="vip-btn-secondary min-h-[52px] rounded-xl font-black text-[15px] disabled:opacity-60 flex items-center justify-center gap-2"
               >
                 {buyingMonths === 24 ? <RefreshCw className="w-5 h-5 animate-spin" /> : null}
-                {t(lang, `اشترِ سنتين — `, `Buy 2 years — `, `2 ans — `)}{fmtDzd(Math.round(selected.priceDzd * 2 * 0.85))} <span className="text-[11px] opacity-70">({t(lang, 'وفّر 15%', 'save 15%', '−15%')})</span>
+                {t(lang, `اشترِ سنتين — `, `Buy 2 years — `, `2 ans — `)}{fmtDzd(Math.round(selected.priceDzd * 2 * 0.85), lang)} <span className="text-[11px] opacity-70">({t(lang, 'وفّر 15%', 'save 15%', '−15%')})</span>
               </button>
+              {sales?.whatsappIntl && (
+                <a href={waLink(t(lang, `مرحبًا، أريد الاستفسار عن برنامج ${selected.name}`, `Hello, I would like to ask about ${selected.name}`, `Bonjour, je souhaite des informations sur ${selected.name}`)) || '#'} target="_blank" rel="noreferrer" className="min-h-[52px] rounded-xl font-black text-[15px] flex items-center justify-center gap-2 text-white transition hover:brightness-110" style={{ background: '#1FA855' }}>
+                  <MessageCircle className="w-5 h-5" />
+                  {t(lang, 'اسألنا على واتساب عن هذا البرنامج', 'Ask us on WhatsApp about this program', 'Demandez-nous sur WhatsApp')}
+                </a>
+              )}
             </div>
           </div>
         </div>

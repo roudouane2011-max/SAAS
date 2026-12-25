@@ -19,6 +19,7 @@
  */
 
 import { issueOfflineLicense, OFFLINE_GRACE_DAYS } from './offlineLicense.mjs';
+import { normalizeAlgerianPhone } from './launchCenter.mjs';
 
 export const TRIAL_DAYS = 14;
 /* Wave 9B: device transfers per license are capped to protect the license
@@ -102,6 +103,12 @@ export function ensureStorefrontStore(store) {
     store.storefrontSeeded = true;
     seededNow = true;
   }
+  // Wave 9F: human sales channel settings + owner-curated testimonials
+  // (lazy defaults — empty channel stays hidden until the owner sets it).
+  if (!store.storefrontSettings || typeof store.storefrontSettings !== 'object') {
+    store.storefrontSettings = { whatsappNumber: '', salesPhone: '', noteAr: '', noteEn: '', noteFr: '' };
+  }
+  if (!Array.isArray(store.storeTestimonials)) store.storeTestimonials = [];
   return seededNow;
 }
 
@@ -646,4 +653,76 @@ export function listTenantProgramInvoices(store, tenantId) {
       licenseId: tx.activatedLicenseId || null,
     }))
     .sort((a, b) => (parseTxDate(b.date) || 0) - (parseTxDate(a.date) || 0));
+}
+
+/* --------- Wave 9F — human sales channel + testimonials (market touches) --------- */
+
+/**
+ * Owner-managed sales contact for the public storefront. The WhatsApp
+ * number is stored in normalized national form (0XXXXXXXXX) via the shared
+ * Algerian-mobile normalizer and exposed publicly only as international
+ * digits ready for wa.me links. Empty = channel hidden (never fake numbers).
+ */
+export function updateStorefrontSettings(store, patch = {}) {
+  ensureStorefrontStore(store);
+  const s = store.storefrontSettings;
+  if (patch.whatsappNumber !== undefined) {
+    const raw = String(patch.whatsappNumber).trim();
+    if (raw === '') {
+      s.whatsappNumber = '';
+    } else {
+      const national = normalizeAlgerianPhone(raw);
+      if (!national) throw new StorefrontError('invalid_whatsapp', 'WhatsApp number must be a valid Algerian mobile (05/06/07…)');
+      s.whatsappNumber = national;
+    }
+  }
+  if (patch.salesPhone !== undefined) s.salesPhone = String(patch.salesPhone).trim().slice(0, 40);
+  for (const key of ['noteAr', 'noteEn', 'noteFr']) {
+    if (patch[key] !== undefined) s[key] = String(patch[key]).trim().slice(0, 200);
+  }
+  s.updatedAt = new Date().toISOString();
+  return s;
+}
+
+export function getPublicStorefrontSettings(store) {
+  ensureStorefrontStore(store);
+  const s = store.storefrontSettings;
+  const national = s.whatsappNumber ? normalizeAlgerianPhone(s.whatsappNumber) : null;
+  const whatsappIntl = national ? `213${national.slice(1)}` : null;
+  return {
+    whatsappIntl,
+    salesPhone: s.salesPhone || '',
+    notes: { ar: s.noteAr || '', en: s.noteEn || '', fr: s.noteFr || '' },
+    hasSalesChannel: Boolean(whatsappIntl || s.salesPhone),
+    testimonials: store.storeTestimonials.map((t) => ({ ...t })),
+  };
+}
+
+/** Owner-curated testimonials only — the storefront never invents social proof. */
+export function addStoreTestimonial(store, { name = '', shop = '', wilaya = '', textAr = '', textEn = '', textFr = '' } = {}) {
+  ensureStorefrontStore(store);
+  const clean = (v, max) => String(v || '').trim().slice(0, max);
+  const testimonial = {
+    id: `tst-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+    name: clean(name, 60),
+    shop: clean(shop, 60),
+    wilaya: clean(wilaya, 40),
+    textAr: clean(textAr, 400),
+    textEn: clean(textEn, 400),
+    textFr: clean(textFr, 400),
+    createdAt: new Date().toISOString(),
+  };
+  if (!testimonial.name || !testimonial.textAr) {
+    throw new StorefrontError('invalid_testimonial', 'A testimonial needs a name and Arabic text');
+  }
+  store.storeTestimonials.unshift(testimonial);
+  return testimonial;
+}
+
+export function removeStoreTestimonial(store, id) {
+  ensureStorefrontStore(store);
+  const idx = store.storeTestimonials.findIndex((t) => t.id === id);
+  if (idx < 0) return false;
+  store.storeTestimonials.splice(idx, 1);
+  return true;
 }

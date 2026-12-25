@@ -14,8 +14,11 @@ import {
   X,
   ShieldCheck,
   RefreshCw,
+  MessageCircle,
+  Phone,
+  Headphones,
 } from 'lucide-react';
-import type { AppState, MyProgramLicense, NavTab, ProgramInvoice } from '../types';
+import type { AppState, MyProgramLicense, NavTab, ProgramInvoice, StorefrontPublicSettings } from '../types';
 import { t } from '../lib/i18n';
 import { api } from '../lib/api';
 
@@ -42,8 +45,9 @@ function fmtDate(ts: string | null | undefined, lang: string): string {
   return d.toLocaleDateString(lang === 'ar' ? 'ar-DZ' : 'en-GB', { dateStyle: 'medium' });
 }
 
-function fmtDzd(n: number): string {
-  return `${Math.round(n).toLocaleString('en-US')} دج`;
+function fmtDzd(n: number, lang?: string): string {
+  const suffix = lang === 'fr' ? 'DA' : lang === 'en' ? 'DZD' : 'دج';
+  return `${Math.round(n).toLocaleString('en-US')} ${suffix}`;
 }
 
 const badgeCls = (s: string) =>
@@ -73,6 +77,7 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
   const [needsAuth, setNeedsAuth] = useState(!isAuthed);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [invoices, setInvoices] = useState<ProgramInvoice[]>([]);
+  const [sales, setSales] = useState<StorefrontPublicSettings | null>(null);
   const [deviceTarget, setDeviceTarget] = useState<MyProgramLicense | null>(null);
   const [deviceName, setDeviceName] = useState('');
 
@@ -80,13 +85,15 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
     if (!isAuthed) { setNeedsAuth(true); setLoading(false); return; }
     setLoading(true);
     try {
-      const [r, inv] = await Promise.all([
+      const [r, inv, salesRes] = await Promise.all([
         api.getMyLicenses(),
         api.getMyInvoices().catch(() => ({ ok: true, invoices: [] as ProgramInvoice[] })),
+        api.getStorefrontSettings().catch(() => null),
       ]);
       setLicenses(r.licenses || []);
       setTransferLimit(r.transferLimit || 3);
       setInvoices(inv.invoices || []);
+      setSales(salesRes?.settings || null);
       setNeedsAuth(false);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
@@ -308,10 +315,10 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
                     >
                       {busyId === l.id ? <RefreshCw className="w-4 h-4 animate-spin" /> : null}
                       {l.effectiveStatus === 'trial'
-                        ? `${t(lang, 'اشترِ الآن — ', 'Buy now — ', 'Acheter — ')}${p ? fmtDzd(p.priceDzd) : ''} / ${t(lang, 'سنة', 'year', 'an')}`
+                        ? `${t(lang, 'اشترِ الآن — ', 'Buy now — ', 'Acheter — ')}${p ? fmtDzd(p.priceDzd, lang) : ''} / ${t(lang, 'سنة', 'year', 'an')}`
                         : l.effectiveStatus === 'expired'
-                          ? `${t(lang, 'تجديد الترخيص', 'Renew license', 'Renouveler la licence')}${p ? ` — ${fmtDzd(p.priceDzd)}` : ''}`
-                          : `${t(lang, 'تجديد مبكر', 'Renew early', 'Renouveler tôt')}${p ? ` — ${fmtDzd(p.priceDzd)}` : ''}`}
+                          ? `${t(lang, 'تجديد الترخيص', 'Renew license', 'Renouveler la licence')}${p ? ` — ${fmtDzd(p.priceDzd, lang)}` : ''}`
+                          : `${t(lang, 'تجديد مبكر', 'Renew early', 'Renouveler tôt')}${p ? ` — ${fmtDzd(p.priceDzd, lang)}` : ''}`}
                     </button>
                     <div className="grid grid-cols-2 gap-2.5">
                       {p?.installerUrl && p?.installerSha256 ? (
@@ -407,13 +414,42 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
                       {inv.months} {t(lang, 'شهرًا', 'months', 'mois')} · {inv.gateway || ''} · {fmtDate(inv.date ? inv.date.replace(' ', 'T') : inv.date, lang)}
                     </p>
                   </div>
-                  <span className="font-black text-[14px]" style={{ color: 'var(--text-primary)' }}>{fmtDzd(inv.amountDzd)}</span>
+                  <span className="font-black text-[14px]" style={{ color: 'var(--text-primary)' }}>{fmtDzd(inv.amountDzd, lang)}</span>
                 </li>
               ))}
             </ul>
           )}
         </section>
       </div>
+
+      {/* Human help (9F) — only when the owner published a sales channel */}
+      {sales?.hasSalesChannel && (
+        <section className="glass-panel rounded-2xl p-5 flex flex-wrap items-center gap-4">
+          <div className="min-w-[220px] flex-1">
+            <h4 className="font-black text-[15px] flex items-center gap-2">
+              <Headphones className="w-5 h-5" style={{ color: 'var(--accent-gold)' }} />
+              {t(lang, 'تحتاج مساعدة بشرية؟', 'Need a human?', 'Besoin d’un humain ?')}
+            </h4>
+            <p className="text-[12.5px] mt-1" style={{ color: 'var(--text-secondary)' }}>
+              {(lang === 'fr' ? sales.notes.fr : lang === 'en' ? sales.notes.en : sales.notes.ar) || sales.notes.ar || t(lang, 'فريقنا يرافقك في الشراء والتفعيل ونقل الجهاز.', 'Our team helps with buying, activation and device transfers.', 'Notre équipe vous aide : achat, activation et transferts.')}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2.5">
+            {sales.whatsappIntl && (
+              <a href={`https://wa.me/${sales.whatsappIntl}?text=${encodeURIComponent(t(lang, 'مرحبًا، أحتاج مساعدة بخصوص ترخيصي في EL GOLEA DEV', 'Hello, I need help with my EL GOLEA DEV license', 'Bonjour, j’ai besoin d’aide pour ma licence EL GOLEA DEV'))}`} target="_blank" rel="noreferrer" className="min-h-[44px] px-4 rounded-xl font-black text-[13px] text-white flex items-center gap-2 transition hover:brightness-110" style={{ background: '#1FA855' }}>
+                <MessageCircle className="w-4.5 h-4.5" />
+                {t(lang, 'واتساب', 'WhatsApp', 'WhatsApp')}
+              </a>
+            )}
+            {sales.salesPhone && (
+              <a href={`tel:${sales.salesPhone.replace(/[^\d+]/g, '')}`} className="vip-btn-secondary min-h-[44px] px-4 rounded-xl font-black text-[13px] flex items-center gap-2">
+                <Phone className="w-4.5 h-4.5" />
+                <span dir="ltr">{sales.salesPhone}</span>
+              </a>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Downloads */}
       <section className="glass-panel rounded-2xl p-5">

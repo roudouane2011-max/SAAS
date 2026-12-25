@@ -13,8 +13,10 @@ import {
   KeyRound,
   CreditCard,
   X,
+  Trash2,
+  MessageCircle,
 } from 'lucide-react';
-import type { AppState, OwnerLicensingOverview, OwnerLicenseRow, StoreProgram } from '../types';
+import type { AppState, OwnerLicensingOverview, OwnerLicenseRow, StoreProgram, StoreTestimonial } from '../types';
 import { t } from '../lib/i18n';
 import { api } from '../lib/api';
 
@@ -24,8 +26,9 @@ interface Props {
   onRequireAuth?: () => void;
 }
 
-function fmtDzd(n: number): string {
-  return `${Math.round(n).toLocaleString('en-US')} دج`;
+function fmtDzd(n: number, lang?: string): string {
+  const suffix = lang === 'fr' ? 'DA' : lang === 'en' ? 'DZD' : 'دج';
+  return `${Math.round(n).toLocaleString('en-US')} ${suffix}`;
 }
 
 function fmtDate(ts: string | null | undefined, lang: string): string {
@@ -69,6 +72,14 @@ export function OwnerLicensingView({ state, onToast, onRequireAuth }: Props) {
   const [issueMonths, setIssueMonths] = useState(12);
   const [issueDevice, setIssueDevice] = useState('');
   const [issuing, setIssuing] = useState(false);
+  const [salesPhoneDraft, setSalesPhoneDraft] = useState('');
+  const [whatsappDraft, setWhatsappDraft] = useState<string | null>(null);
+  const [noteDrafts, setNoteDrafts] = useState<{ ar: string; en: string; fr: string }>({ ar: '', en: '', fr: '' });
+  const [salesSaving, setSalesSaving] = useState(false);
+  const [whatsappIntl, setWhatsappIntl] = useState<string | null>(null);
+  const [testimonials, setTestimonials] = useState<StoreTestimonial[]>([]);
+  const [tDraft, setTDraft] = useState({ name: '', shop: '', wilaya: '', textAr: '', textEn: '', textFr: '' });
+  const [tBusy, setTBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -129,6 +140,66 @@ export function OwnerLicensingView({ state, onToast, onRequireAuth }: Props) {
       onToast(e instanceof Error ? e.message : 'error');
     } finally {
       setSavingId(null);
+    }
+  }
+
+  const loadSales = useCallback(async () => {
+    try {
+      const r = await api.getStorefrontSettings();
+      setTestimonials(r.settings.testimonials || []);
+      setWhatsappIntl(r.settings.whatsappIntl || null);
+      setSalesPhoneDraft(r.settings.salesPhone || '');
+      setNoteDrafts({ ar: r.settings.notes?.ar || '', en: r.settings.notes?.en || '', fr: r.settings.notes?.fr || '' });
+    } catch { /* owner panels stay empty until settings load succeeds */ }
+  }, []);
+
+  useEffect(() => { void loadSales(); }, [loadSales]);
+
+  async function saveSales() {
+    setSalesSaving(true);
+    try {
+      const patch: { whatsappNumber?: string; salesPhone: string; noteAr: string; noteEn: string; noteFr: string } = {
+        salesPhone: salesPhoneDraft,
+        noteAr: noteDrafts.ar,
+        noteEn: noteDrafts.en,
+        noteFr: noteDrafts.fr,
+      };
+      if (whatsappDraft !== null) patch.whatsappNumber = whatsappDraft;
+      const r = await api.updateOwnerStoreSettings(patch);
+      setWhatsappIntl(r.settings.whatsappIntl || null);
+      setWhatsappDraft(null);
+      onToast(t(lang as never, 'حُفظت قناة البيع — تظهر في المتجر فورًا', 'Sales channel saved — live on the storefront now', 'Canal de vente enregistré — visible en boutique'));
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : 'error');
+    } finally {
+      setSalesSaving(false);
+    }
+  }
+
+  async function addTestimonial() {
+    if (!tDraft.name.trim() || !tDraft.textAr.trim()) {
+      onToast(t(lang as never, 'الاسم والنص العربي مطلوبان', 'Name and Arabic text are required', 'Nom et texte arabe requis'));
+      return;
+    }
+    setTBusy(true);
+    try {
+      await api.addOwnerTestimonial({ name: tDraft.name.trim(), shop: tDraft.shop.trim() || undefined, wilaya: tDraft.wilaya.trim() || undefined, textAr: tDraft.textAr.trim(), textEn: tDraft.textEn.trim() || undefined, textFr: tDraft.textFr.trim() || undefined });
+      setTDraft({ name: '', shop: '', wilaya: '', textAr: '', textEn: '', textFr: '' });
+      onToast(t(lang as never, 'أُضيفت الشهادة للمتجر', 'Testimonial published', 'Témoignage publié'));
+      await loadSales();
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : 'error');
+    } finally {
+      setTBusy(false);
+    }
+  }
+
+  async function removeTestimonial(id: string) {
+    try {
+      await api.removeOwnerTestimonial(id);
+      await loadSales();
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : 'error');
     }
   }
 
@@ -243,7 +314,7 @@ export function OwnerLicensingView({ state, onToast, onRequireAuth }: Props) {
             <Kpi
               icon={<Banknote className="w-4 h-4" />}
               label={t(lang as never, 'مبيعات هذا الشهر', 'This-month sales', 'Ventes ce mois')}
-              value={fmtDzd(k.monthSalesDzd)}
+              value={fmtDzd(k.monthSalesDzd, lang)}
               sub={`${k.monthSalesCount} × ${t(lang as never, 'دفعة مؤكدة (DZD)', 'paid DZD payments', 'paiements DZD confirmés')}`}
             />
             <Kpi
@@ -370,6 +441,115 @@ export function OwnerLicensingView({ state, onToast, onRequireAuth }: Props) {
           </div>
 
           <div className="glass-panel rounded-3xl p-5">
+            <h3 className="font-black mb-1 flex items-center gap-2">
+              <MessageCircle className="w-5 h-5" />
+              {t(lang as never, 'قناة البيع البشرية (واتساب / هاتف)', 'Human sales channel (WhatsApp / phone)', 'Canal de vente humain (WhatsApp / téléphone)')}
+            </h3>
+            <p className="text-xs opacity-60 mb-3">
+              {t(lang as never, 'تظهر أزرار التواصل في المتجر وحساب الزبون فور الحفظ. اترك الرقم فارغًا لإخفاء القناة — لا تُنشر أرقام وهمية أبدًا.', 'Contact buttons appear on the storefront and customer account as soon as you save. Leave the number empty to hide the channel — fake numbers are never published.', 'Les boutons de contact apparaissent dès l’enregistrement. Laissez vide pour masquer — aucun faux numéro publié.')}
+            </p>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="text-xs">
+                {t(lang as never, 'رقم واتساب', 'WhatsApp number', 'Numéro WhatsApp')}
+                {whatsappIntl ? <span className="block opacity-60" dir="ltr">wa.me/{whatsappIntl}</span> : null}
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={whatsappDraft ?? ''}
+                  placeholder="0550 12 34 56"
+                  onChange={(e) => setWhatsappDraft(e.target.value)}
+                  className="vip-input w-44 rounded-lg px-2 py-1.5 text-sm mt-1 block"
+                />
+              </label>
+              <label className="text-xs">
+                {t(lang as never, 'هاتف العرض', 'Display phone', 'Téléphone affiché')}
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={salesPhoneDraft}
+                  onChange={(e) => setSalesPhoneDraft(e.target.value)}
+                  className="vip-input w-40 rounded-lg px-2 py-1.5 text-sm mt-1 block"
+                />
+              </label>
+              <label className="text-xs">
+                {t(lang as never, 'ملاحظة (عربية)', 'Note (Arabic)', 'Note (arabe)')}
+                <input
+                  type="text"
+                  value={noteDrafts.ar}
+                  onChange={(e) => setNoteDrafts((d) => ({ ...d, ar: e.target.value }))}
+                  className="vip-input w-56 rounded-lg px-2 py-1.5 text-sm mt-1 block"
+                />
+              </label>
+              <label className="text-xs">
+                {t(lang as never, 'ملاحظة (Français)', 'Note (French)', 'Note (français)')}
+                <input
+                  type="text"
+                  value={noteDrafts.fr}
+                  onChange={(e) => setNoteDrafts((d) => ({ ...d, fr: e.target.value }))}
+                  className="vip-input w-56 rounded-lg px-2 py-1.5 text-sm mt-1 block"
+                />
+              </label>
+              <button
+                type="button"
+                disabled={salesSaving}
+                onClick={() => void saveSales()}
+                className="px-4 py-1.5 rounded-full text-xs font-bold disabled:opacity-50"
+                style={{ background: 'var(--accent-gold)', color: 'var(--text-inverse)' }}
+              >
+                {salesSaving ? t(lang as never, 'جارٍ الحفظ…', 'Saving…', 'Enregistrement…') : t(lang as never, 'حفظ قناة البيع', 'Save sales channel', 'Enregistrer')}
+              </button>
+            </div>
+          </div>
+
+          <div className="glass-panel rounded-3xl p-5">
+            <h3 className="font-black mb-1">{t(lang as never, 'شهادات الزبائن', 'Customer testimonials', 'Témoignages clients')}</h3>
+            <p className="text-xs opacity-60 mb-3">
+              {t(lang as never, 'تظهر في المتجر كما كُتبت هنا — كلمات زبائن حقيقية فقط، تُدار منك وحدك.', 'Shown on the storefront exactly as written here — real customer words only, managed by you alone.', 'Affichés tels quels — paroles de vrais clients uniquement, gérées par vous.')}
+            </p>
+            {testimonials.length === 0 ? (
+              <p className="text-sm opacity-60 mb-3">{t(lang as never, 'لا شهادات منشورة بعد — قسم الشهادات مخفي من المتجر حتى تضيف أول شهادة حقيقية.', 'No testimonials published yet — the section stays hidden until you add the first real one.', 'Aucun témoignage publié — la section reste masquée.')}</p>
+            ) : (
+              <div className="space-y-2 mb-4">
+                {testimonials.map((tm) => (
+                  <div key={tm.id} className="glass-card rounded-2xl px-3.5 py-2.5 flex items-center gap-3 text-sm">
+                    <span className="font-bold">{tm.name}</span>
+                    <span className="opacity-60 truncate">“{tm.textAr}”</span>
+                    <button type="button" onClick={() => void removeTestimonial(tm.id)} aria-label="delete testimonial" className="ms-auto opacity-70 hover:opacity-100 shrink-0">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2 items-end">
+              <label className="text-xs">{t(lang as never, 'الاسم', 'Name', 'Nom')}
+                <input type="text" value={tDraft.name} onChange={(e) => setTDraft((d) => ({ ...d, name: e.target.value }))} className="vip-input w-36 rounded-lg px-2 py-1.5 text-sm mt-1 block" />
+              </label>
+              <label className="text-xs">{t(lang as never, 'المحل', 'Shop', 'Boutique')}
+                <input type="text" value={tDraft.shop} onChange={(e) => setTDraft((d) => ({ ...d, shop: e.target.value }))} className="vip-input w-36 rounded-lg px-2 py-1.5 text-sm mt-1 block" />
+              </label>
+              <label className="text-xs">{t(lang as never, 'الولاية', 'Wilaya', 'Wilaya')}
+                <input type="text" value={tDraft.wilaya} onChange={(e) => setTDraft((d) => ({ ...d, wilaya: e.target.value }))} className="vip-input w-28 rounded-lg px-2 py-1.5 text-sm mt-1 block" />
+              </label>
+              <label className="text-xs flex-1 min-w-[220px]">{t(lang as never, 'النص (عربية — مطلوب)', 'Text (Arabic — required)', 'Texte (arabe — requis)')}
+                <input type="text" value={tDraft.textAr} onChange={(e) => setTDraft((d) => ({ ...d, textAr: e.target.value }))} className="vip-input w-full rounded-lg px-2 py-1.5 text-sm mt-1 block" />
+              </label>
+              <label className="text-xs flex-1 min-w-[180px]">{t(lang as never, 'النص (Français)', 'Text (French)', 'Texte (français)')}
+                <input type="text" value={tDraft.textFr} onChange={(e) => setTDraft((d) => ({ ...d, textFr: e.target.value }))} className="vip-input w-full rounded-lg px-2 py-1.5 text-sm mt-1 block" />
+              </label>
+              <button
+                type="button"
+                disabled={tBusy}
+                onClick={() => void addTestimonial()}
+                className="px-4 py-1.5 rounded-full text-xs font-bold disabled:opacity-50"
+                style={{ background: 'var(--accent-gold)', color: 'var(--text-inverse)' }}
+              >
+                {t(lang as never, 'نشر الشهادة', 'Publish testimonial', 'Publier')}
+              </button>
+            </div>
+          </div>
+
+          <div className="glass-panel rounded-3xl p-5">
             <div className="flex flex-wrap items-center gap-2 mb-3">
               <h3 className="font-black">{t(lang as never, 'العملاء والتراخيص', 'Customers & licenses', 'Clients & licences')}</h3>
               <span className="text-xs opacity-60">({filtered.length}/{overview.customers.length})</span>
@@ -466,7 +646,7 @@ export function OwnerLicensingView({ state, onToast, onRequireAuth }: Props) {
                     <span className="font-bold">{p.orgName}</span>
                     <span className="opacity-60">{p.programName || p.planCode || ''}</span>
                     <span className="glass-chip px-2 py-0.5 rounded-full text-[11px]">{p.gateway || ''}</span>
-                    <span className="ms-auto font-black">{fmtDzd(p.amountDzd)}</span>
+                    <span className="ms-auto font-black">{fmtDzd(p.amountDzd, lang)}</span>
                     <span className="text-xs opacity-50">{fmtDate(p.date, lang)}</span>
                   </div>
                 ))}
