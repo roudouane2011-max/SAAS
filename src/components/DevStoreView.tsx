@@ -207,7 +207,7 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
               className="min-h-[44px] px-4 rounded-full border-2 text-[13px] font-bold transition"
               style={{
                 borderColor: c === activeCat ? '#1D4ED8' : 'var(--border-subtle)',
-                background: c === activeCat ? '#1D4ED8' : 'var(--surface)',
+                background: c === activeCat ? '#1D4ED8' : 'var(--glass-bg-soft)',
                 color: c === activeCat ? '#fff' : 'var(--text-primary)',
               }}
             >
@@ -240,7 +240,7 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
       ) : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {filtered.map((p) => (
-            <article key={p.id} className="rounded-2xl border p-5 flex flex-col gap-2.5" style={{ borderColor: 'var(--border-subtle)', background: 'var(--surface)' }}>
+            <article key={p.id} className="rounded-2xl border p-5 flex flex-col gap-2.5 glass-card" style={{ borderColor: 'var(--glass-border-soft)' }}>
               <div className="flex items-center gap-3">
                 <span className="w-14 h-14 rounded-2xl flex items-center justify-center shrink-0" style={{ background: 'rgba(29,78,216,0.10)', color: '#1D4ED8' }}>
                   {ICONS[p.icon] || <ShieldCheck className="w-7 h-7" />}
@@ -309,7 +309,7 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
         </p>
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {steps.map((s, i) => (
-            <div key={s.ar} className="rounded-2xl border p-5" style={{ borderColor: 'var(--border-subtle)', background: 'var(--surface)' }}>
+            <div key={s.ar} className="rounded-2xl border p-5 glass-card" style={{ borderColor: 'var(--glass-border-soft)' }}>
               <div className="w-11 h-11 rounded-full flex items-center justify-center font-black text-lg text-white mb-3" style={{ background: '#1D4ED8' }} dir="ltr">{i + 1}</div>
               <h4 className="font-black text-[15px] mb-1.5" style={{ color: 'var(--text-primary)' }}>{t(lang, s.ar, s.en, s.fr)}</h4>
               <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>{t(lang, s.dAr, s.dEn, s.dFr)}</p>
@@ -339,8 +339,8 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
       {selected && (
         <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-5" style={{ background: 'rgba(8,18,38,0.55)' }} role="dialog" aria-modal="true" onClick={() => setSelected(null)}>
           <div
-            className="w-full sm:max-w-[640px] max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-6"
-            style={{ background: 'var(--surface)', color: 'var(--text-primary)' }}
+            className="w-full sm:max-w-[640px] max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-6 glass-panel"
+            style={{ color: 'var(--text-primary)' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start gap-3 mb-2">
