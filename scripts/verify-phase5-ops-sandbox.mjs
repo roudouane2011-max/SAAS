@@ -62,18 +62,18 @@ async function run() {
   const viewerLogin = await req('/api/auth/login', { method: 'POST', body: { email: 'consultant@bizflow.dz', password: 'vip2026' } });
   const viewerToken = viewerLogin.data.token;
 
-  // 1. Schema v9, 27 Drizzle/PG16 Tables, 24 RLS Policies & State Hydration
-  console.log('1. Schema v9, 27 Drizzle/PG16 Tables, 24 RLS Policies & Hydration');
+  // 1. Schema v10, 34 Drizzle/PG16 Tables, 31 RLS Policies & State Hydration
+  console.log('1. Schema v10, 34 Drizzle/PG16 Tables, 31 RLS Policies & Hydration');
   const dbStatus = await req('/api/platform/db-status', { token: hqToken, orgId: 'tnt-founder' });
   assert(
-    dbStatus.status === 200 && dbStatus.data.database?.schemaTables === 27 && dbStatus.data.database?.rlsReady === true,
-    'GET /api/platform/db-status confirms 27 Drizzle/PG16 tables & RLS readiness'
+    dbStatus.status === 200 && dbStatus.data.database?.schemaTables === 34 && dbStatus.data.database?.rlsReady === true,
+    'GET /api/platform/db-status confirms 34 Drizzle/PG16 tables & RLS readiness'
   );
 
   const dbSync = await req('/api/platform/db-sync', { method: 'POST', token: hqToken, orgId: 'tnt-founder' });
   assert(
-    dbSync.status === 200 && dbSync.data.sync?.rlsPolicyCount === 24,
-    'POST /api/platform/db-sync validates 27 tables & 24 PostgreSQL RLS policies'
+    dbSync.status === 200 && dbSync.data.sync?.rlsPolicyCount === 31,
+    'POST /api/platform/db-sync validates 34 tables & 31 PostgreSQL RLS policies'
   );
 
   const retailState = await req('/api/state', { token: retailToken, orgId: retailOrgId });
@@ -173,9 +173,9 @@ async function run() {
     `GET /api/platform/acer-diagnostics confirms RSS=${acerDiag.data.diagnostics?.hostProfile?.rssMb}MB safe, school server isolated, Ollama disabled`
   );
   assert(
-    acerDiag.data.diagnostics?.database?.schemaTables === 27 &&
-      acerDiag.data.diagnostics?.database?.rlsPolicyCount === 24,
-    'Acer diagnostics reports 27 Drizzle/PG16 tables & 24 RLS policies'
+    acerDiag.data.diagnostics?.database?.schemaTables === 34 &&
+      acerDiag.data.diagnostics?.database?.rlsPolicyCount === 31,
+    'Acer diagnostics reports 34 Drizzle/PG16 tables & 31 RLS policies'
   );
 
   const checklist = await req('/api/onboarding/checklist', { token: retailToken, orgId: retailOrgId });

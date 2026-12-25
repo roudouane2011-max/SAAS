@@ -21,6 +21,7 @@ import {
   Repeat,
   Wand2,
   Zap,
+  Truck,
 } from 'lucide-react';
 import type { AppState, NavTab } from '../types';
 import { t, getLocalizedOrgName } from '../lib/i18n';
@@ -146,11 +147,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
         },
         {
           id: 'clinics',
-          labelAr: 'العيادات والحجوزات',
-          labelFr: 'Cliniques & RDV',
+          labelAr: 'العيادات والأسنان (ClinicPro)',
+          labelFr: 'Cliniques & Dentaire',
           icon: <Stethoscope className="w-[17px] h-[17px]" />,
-          labelEn: 'Clinics & Bookings',
-          badge: `${metrics.clinicAppointmentsCount}`,
+          labelEn: 'Clinics & Dental Pro',
+          badge: `${(state.clinicPublicBookings || []).length || metrics.clinicAppointmentsCount}`,
+        },
+        {
+          id: 'delivery_wassalni',
+          labelAr: 'التوصيل والمندوبين (وصلني 58)',
+          labelFr: 'Livraison & Livreurs (58)',
+          icon: <Truck className="w-[17px] h-[17px]" />,
+          labelEn: 'Delivery & Couriers (58)',
+          badge: `${(state.deliveryOrders || []).filter((o) => ['pending', 'assigned', 'picked_up', 'in_transit'].includes(o.status)).length || '58'}`,
         },
         {
           id: 'clients',

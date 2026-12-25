@@ -67,6 +67,14 @@ function migrateAndHydrate(raw) {
     'bizflowFlexyOperators',
     'bizflowFlexyLedger',
     'bizflowProRecords',
+    'clinicPublicBookings',
+    'clinicDentalRecords',
+    'clinicDentalLabOrders',
+    'clinicPrescriptions',
+    'clinicRemindersLog',
+    'deliveryDrivers',
+    'deliveryOrders',
+    'deliveryPromos',
   ];
   for (const key of arrayKeys) {
     if (!Array.isArray(raw[key])) {

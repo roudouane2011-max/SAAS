@@ -534,6 +534,135 @@ CREATE TABLE IF NOT EXISTS bizflow_pro_records (
 );
 CREATE INDEX IF NOT EXISTS idx_pro_records_org_type ON bizflow_pro_records(organization_id, record_type, created_at DESC);
 
+-- Phase 6 Wave 6C (ClinicPro) & Wave 6D (Wassalni 58) — 5 tables -> 32 tables / 29 RLS policies
+CREATE TABLE IF NOT EXISTS clinic_public_bookings (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  booking_code TEXT NOT NULL,
+  patient_name TEXT NOT NULL,
+  phone_normalized TEXT NOT NULL,
+  birth_date TEXT,
+  visit_date TEXT NOT NULL,
+  visit_time TEXT NOT NULL,
+  reason TEXT,
+  matched_existing_patient BOOLEAN NOT NULL DEFAULT FALSE,
+  booking_source TEXT NOT NULL DEFAULT 'PUBLIC_ONLINE',
+  status TEXT NOT NULL DEFAULT 'BOOKED',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, booking_code)
+);
+CREATE INDEX IF NOT EXISTS idx_clinic_bookings_org ON clinic_public_bookings(organization_id, visit_date, status);
+
+CREATE TABLE IF NOT EXISTS clinic_dental_records (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  patient_name TEXT NOT NULL,
+  dentition TEXT NOT NULL DEFAULT 'ADULT' CHECK (dentition IN ('ADULT', 'CHILD')),
+  tooth_number INTEGER NOT NULL,
+  condition TEXT NOT NULL DEFAULT 'HEALTHY',
+  note TEXT,
+  lab_order JSONB,
+  updated_by TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_clinic_dental_org ON clinic_dental_records(organization_id, patient_name, tooth_number);
+
+CREATE TABLE IF NOT EXISTS clinic_prescriptions (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  rx_no TEXT NOT NULL,
+  patient_name TEXT NOT NULL,
+  patient_phone TEXT,
+  doctor_name TEXT NOT NULL,
+  items JSONB NOT NULL DEFAULT '[]'::jsonb,
+  notes TEXT,
+  created_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, rx_no)
+);
+CREATE INDEX IF NOT EXISTS idx_clinic_rx_org ON clinic_prescriptions(organization_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS clinic_reminders_log (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  booking_code TEXT,
+  patient_name TEXT NOT NULL,
+  phone_normalized TEXT NOT NULL,
+  channel TEXT NOT NULL CHECK (channel IN ('whatsapp', 'sms')),
+  message_text TEXT NOT NULL,
+  wa_link TEXT,
+  status TEXT NOT NULL DEFAULT 'sent',
+  dedupe_key TEXT NOT NULL,
+  sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_clinic_rem_org ON clinic_reminders_log(organization_id, dedupe_key, sent_at DESC);
+
+CREATE TABLE IF NOT EXISTS delivery_drivers (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  driver_code TEXT NOT NULL,
+  full_name TEXT NOT NULL,
+  phone_normalized TEXT NOT NULL,
+  vehicle_type TEXT NOT NULL DEFAULT 'moto' CHECK (vehicle_type IN ('bike', 'moto', 'car', 'van')),
+  wilaya_code TEXT NOT NULL DEFAULT '47',
+  commune TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'available' CHECK (status IN ('available', 'on_delivery', 'offline')),
+  rating NUMERIC(3,2) NOT NULL DEFAULT 4.90,
+  completed_deliveries INTEGER NOT NULL DEFAULT 0,
+  wallet_balance_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  total_earnings_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, driver_code)
+);
+CREATE INDEX IF NOT EXISTS idx_delivery_drivers_org ON delivery_drivers(organization_id, status, wilaya_code);
+
+CREATE TABLE IF NOT EXISTS delivery_orders (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  order_no TEXT NOT NULL,
+  order_type TEXT NOT NULL DEFAULT 'local' CHECK (order_type IN ('local', 'intercity')),
+  sender_name TEXT NOT NULL,
+  sender_phone TEXT NOT NULL,
+  pickup_wilaya TEXT NOT NULL,
+  pickup_commune TEXT NOT NULL,
+  receiver_name TEXT NOT NULL,
+  receiver_phone TEXT NOT NULL,
+  dropoff_wilaya TEXT NOT NULL,
+  dropoff_commune TEXT NOT NULL,
+  package_desc TEXT NOT NULL,
+  vehicle_type TEXT NOT NULL DEFAULT 'moto',
+  distance_km NUMERIC(10,2) NOT NULL DEFAULT 0,
+  base_fare_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  per_km_rate_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  intercity_surcharge_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  promo_code TEXT,
+  discount_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  total_price_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  driver_share_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  eta_minutes INTEGER NOT NULL DEFAULT 30,
+  assigned_driver_id TEXT REFERENCES delivery_drivers(id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'assigned', 'picked_up', 'in_transit', 'delivered', 'cancelled')),
+  payment_method TEXT NOT NULL DEFAULT 'cash_on_delivery',
+  route_waypoints JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, order_no)
+);
+CREATE INDEX IF NOT EXISTS idx_delivery_orders_org ON delivery_orders(organization_id, status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS delivery_promos (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  discount_type TEXT NOT NULL DEFAULT 'percent' CHECK (discount_type IN ('percent', 'flat')),
+  value NUMERIC(10,2) NOT NULL,
+  max_discount_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  usage_limit INTEGER NOT NULL DEFAULT 100,
+  used_count INTEGER NOT NULL DEFAULT 0,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, code)
+);
+
 -- ============================================================================
 -- 4. ROW LEVEL SECURITY (RLS) — STRICT TENANT ISOLATION AT DATABASE ENGINE LEVEL
 -- ============================================================================
@@ -562,6 +691,13 @@ ALTER TABLE bizflow_returns ENABLE ROW LEVEL SECURITY;
 ALTER TABLE bizflow_approvals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE bizflow_flexy_ledger ENABLE ROW LEVEL SECURITY;
 ALTER TABLE bizflow_pro_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clinic_public_bookings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clinic_dental_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clinic_prescriptions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE clinic_reminders_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE delivery_drivers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE delivery_orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE delivery_promos ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS tenant_isolation_branches ON branches;
 CREATE POLICY tenant_isolation_branches ON branches
@@ -680,5 +816,40 @@ CREATE POLICY tenant_isolation_flexy_ledger ON bizflow_flexy_ledger
 
 DROP POLICY IF EXISTS tenant_isolation_pro_records ON bizflow_pro_records;
 CREATE POLICY tenant_isolation_pro_records ON bizflow_pro_records
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_clinic_public_bookings ON clinic_public_bookings;
+CREATE POLICY tenant_isolation_clinic_public_bookings ON clinic_public_bookings
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_clinic_dental_records ON clinic_dental_records;
+CREATE POLICY tenant_isolation_clinic_dental_records ON clinic_dental_records
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_clinic_prescriptions ON clinic_prescriptions;
+CREATE POLICY tenant_isolation_clinic_prescriptions ON clinic_prescriptions
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_clinic_reminders_log ON clinic_reminders_log;
+CREATE POLICY tenant_isolation_clinic_reminders_log ON clinic_reminders_log
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_delivery_drivers ON delivery_drivers;
+CREATE POLICY tenant_isolation_delivery_drivers ON delivery_drivers
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_delivery_orders ON delivery_orders;
+CREATE POLICY tenant_isolation_delivery_orders ON delivery_orders
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_delivery_promos ON delivery_promos;
+CREATE POLICY tenant_isolation_delivery_promos ON delivery_promos
   USING (organization_id = current_org_id())
   WITH CHECK (organization_id = current_org_id());

@@ -16,6 +16,7 @@ import { RetailPosSuiteView } from './components/RetailPosSuiteView';
 import { CommerceProHubView } from './components/CommerceProHubView';
 import { AccountingSuiteView } from './components/AccountingSuiteView';
 import { ClinicsSuiteView } from './components/ClinicsSuiteView';
+import { DeliveryWassalniView } from './components/DeliveryWassalniView';
 import { VipClientsView } from './components/VipClientsView';
 import { CloudBillingTenantsView } from './components/CloudBillingTenantsView';
 import { VipBillingView } from './components/VipBillingView';
@@ -338,7 +339,16 @@ export default function App() {
             {activeTab === 'clinics' && (
               <ClinicsSuiteView
                 state={state}
+                onFullState={handleFullState}
                 onStatePatch={handleStatePatch}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'delivery_wassalni' && (
+              <DeliveryWassalniView
+                state={state}
+                onFullState={handleFullState}
                 onToast={showToast}
               />
             )}
