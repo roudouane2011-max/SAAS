@@ -5,3 +5,7 @@ exports/
 .env
 .DS_Store
 *.log
+
+# Tauri desktop build artifacts (Phase 8B)
+src-tauri/target/
+src-tauri/gen/

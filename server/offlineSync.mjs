@@ -18,6 +18,16 @@ import { ensurePhase6Store, formatArabicTafqeet, randomId } from './phase6Suite.
 
 export const SYNC_OPERATION_KINDS = ['market_quick_sale', 'school_tuition'];
 
+// Origin devices allowed on sync receipts (Phase 8B: desktop SQLite joins PWA).
+// Anything else from a client is sanitized to 'api' — a device label is
+// metadata, never trusted input.
+export const SYNC_SOURCES = ['web-pwa', 'tauri-sqlite', 'flutter', 'api'];
+
+export function sanitizeSyncSource(raw) {
+  const v = String(raw || '').trim();
+  return SYNC_SOURCES.includes(v) ? v : 'api';
+}
+
 export function ensureSyncStore(store) {
   store.syncReceipts = Array.isArray(store.syncReceipts) ? store.syncReceipts : [];
   return store.syncReceipts;
@@ -175,11 +185,13 @@ export function pushSyncOperations(store, tenantId, operations, createdBy = 'sys
     const clientOpId = String(op?.clientOpId || '').trim();
     const kind = String(op?.kind || '').trim();
     const payload = op?.payload && typeof op.payload === 'object' ? op.payload : {};
+    const source = sanitizeSyncSource(op?.source);
 
     if (!clientOpId) {
       receipts.push({
         clientOpId: null,
         kind,
+        source,
         status: 'failed',
         error: 'clientOpId is required',
         refId: null,
@@ -200,6 +212,7 @@ export function pushSyncOperations(store, tenantId, operations, createdBy = 'sys
       tenantId,
       clientOpId,
       kind,
+      source,
       status: 'failed',
       refId: null,
       refNo: null,
@@ -248,7 +261,13 @@ export function pushSyncOperations(store, tenantId, operations, createdBy = 'sys
 export function getSyncStatus(store, tenantId) {
   ensureSyncStore(store);
   const mine = store.syncReceipts.filter((r) => r.tenantId === tenantId);
+  const bySource = {};
+  for (const r of mine) {
+    const src = SYNC_SOURCES.includes(r.source) ? r.source : 'api';
+    bySource[src] = (bySource[src] || 0) + 1;
+  }
   return {
+    bySource,
     totalReceipts: mine.length,
     applied: mine.filter((r) => r.status === 'applied').length,
     failed: mine.filter((r) => r.status === 'failed').length,

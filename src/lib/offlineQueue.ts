@@ -1,34 +1,22 @@
 /**
- * EL GOLEA CLOUD — Phase 8A: Offline Operation Queue (IndexedDB)
+ * EL GOLEA CLOUD — Offline Operation Queue (Phase 8A/8B)
  * --------------------------------------------------------------------------
- * Cashier actions performed while offline are stored locally (device DB)
- * and pushed idempotently to /api/sync/push when connectivity returns.
- * Server guarantees exactly-once application via clientOpId receipts.
+ * Cashier actions performed while offline are stored in the DEVICE database
+ * (IndexedDB on web/PWA, SQLite inside the Tauri desktop app — see
+ * deviceOpsStore.ts) and pushed idempotently to /api/sync/push when
+ * connectivity returns. The server guarantees exactly-once application via
+ * clientOpId receipts, and records the origin `source` of each operation
+ * (web-pwa | tauri-sqlite) on its cloud receipt.
  */
 import { api } from './api';
 import type { SyncOperationInput } from '../types';
+import {
+  getDeviceOpsAdapter,
+  deviceSource,
+  type DeviceQueuedOperation,
+} from './deviceOpsStore';
 
-const DB_NAME = 'elgolea-offline-v1';
-const STORE_NAME = 'ops';
-
-export interface QueuedOperation extends SyncOperationInput {
-  queuedAt: string;
-  attempts: number;
-}
-
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, { keyPath: 'clientOpId' });
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
+export type QueuedOperation = DeviceQueuedOperation;
 
 export async function enqueueOfflineOperation(
   kind: SyncOperationInput['kind'],
@@ -38,31 +26,19 @@ export async function enqueueOfflineOperation(
     clientOpId: `op-${Date.now()}-${Math.floor(100000 + Math.random() * 899999)}`,
     kind,
     payload,
+    source: deviceSource(),
     queuedAt: new Date().toISOString(),
     attempts: 0,
   };
-  const db = await openDb();
-  await new Promise<void>((resolve, reject) => {
-    const t = db.transaction(STORE_NAME, 'readwrite');
-    t.objectStore(STORE_NAME).put(op);
-    t.oncomplete = () => resolve();
-    t.onerror = () => reject(t.error);
-  });
-  db.close();
+  const adapter = await getDeviceOpsAdapter();
+  await adapter.enqueue(op);
   return op;
 }
 
 export async function pendingOfflineOperations(): Promise<QueuedOperation[]> {
   try {
-    const db = await openDb();
-    const all = await new Promise<QueuedOperation[]>((resolve, reject) => {
-      const t = db.transaction(STORE_NAME, 'readonly');
-      const req = t.objectStore(STORE_NAME).getAll();
-      req.onsuccess = () => resolve((req.result as QueuedOperation[]) || []);
-      req.onerror = () => reject(req.error);
-    });
-    db.close();
-    return all.sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
+    const adapter = await getDeviceOpsAdapter();
+    return await adapter.pending();
   } catch {
     return [];
   }
@@ -70,15 +46,8 @@ export async function pendingOfflineOperations(): Promise<QueuedOperation[]> {
 
 export async function removeOfflineOperations(clientOpIds: string[]): Promise<void> {
   if (!clientOpIds.length) return;
-  const db = await openDb();
-  await new Promise<void>((resolve, reject) => {
-    const t = db.transaction(STORE_NAME, 'readwrite');
-    const store = t.objectStore(STORE_NAME);
-    for (const id of clientOpIds) store.delete(id);
-    t.oncomplete = () => resolve();
-    t.onerror = () => reject(t.error);
-  });
-  db.close();
+  const adapter = await getDeviceOpsAdapter();
+  await adapter.remove(clientOpIds);
 }
 
 export interface FlushResult {
@@ -100,7 +69,7 @@ export async function flushOfflineQueue(): Promise<FlushResult> {
   try {
     const batch = pending.slice(0, 50);
     const res = await api.pushSyncOperations(
-      batch.map((o) => ({ clientOpId: o.clientOpId, kind: o.kind, payload: o.payload }))
+      batch.map((o) => ({ clientOpId: o.clientOpId, kind: o.kind, payload: o.payload, source: o.source }))
     );
     const terminalIds = batch.map((o) => o.clientOpId);
     await removeOfflineOperations(terminalIds);
@@ -144,4 +113,3 @@ export function initOfflineAutoSync(onFlushed?: (r: FlushResult) => void): () =>
     if (typeof window !== 'undefined') window.removeEventListener('online', handler);
   };
 }
-

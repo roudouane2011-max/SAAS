@@ -913,6 +913,14 @@ export const LaunchCenterView: React.FC<Props> = ({ state, onFullState, onToast 
             {' · '}{t(lang, 'وُصّلات سحابية', 'Reçus cloud', 'Cloud receipts')}: <b>{syncStatus?.totalReceipts ?? '—'}</b>
             {' · '}{t(lang, 'طُبّقت', 'Appliqués', 'Applied')}: <b className="text-emerald-400">{syncStatus?.applied ?? '—'}</b>
             {' · '}{t(lang, 'فشلت', 'Échecs', 'Failed')}: <b className="text-rose-400">{syncStatus?.failed ?? '—'}</b>
+            {syncStatus?.bySource && Object.keys(syncStatus.bySource).length > 0 && (
+              <span>
+                {' · '}
+                {Object.entries(syncStatus.bySource)
+                  .map(([src, n]) => `${src}: ${n}`)
+                  .join(' · ')}
+              </span>
+            )}
           </span>
         </div>
         {syncStatus?.recent?.length ? (
