@@ -1768,6 +1768,102 @@ export interface AiProviderPublicConfig {
   updatedAt: string | null;
 }
 
+export interface PricingAddon {
+  key: string;
+  nameAr: string;
+  nameEn: string;
+  percent: number;
+  category: string;
+}
+
+export interface PricingPlanInfo {
+  planCode: string;
+  monthlyDzd: number;
+  yearlyDzd: number;
+  priceUsd: number;
+  maxUsers: number;
+  maxBranches: number;
+  maxInvoicesMonthly: number;
+}
+
+export interface PricingCatalog {
+  plans: PricingPlanInfo[];
+  addons: PricingAddon[];
+}
+
+export interface PricingQuoteAddon extends PricingAddon {
+  amountDzd: number;
+}
+
+export interface PricingQuote {
+  planCode: string;
+  baseDzd: number;
+  addons: PricingQuoteAddon[];
+  addonsPercent: number;
+  subtotalDzd: number;
+  promoPercent: number;
+  discountDzd: number;
+  monthlyDzd: number;
+  yearlyDzd: number;
+}
+
+export interface PlatformPromo {
+  code: string;
+  percent: number;
+  active: boolean;
+  uses: number;
+  maxUses: number | null;
+  note?: string;
+  createdAt: string;
+  expiresAt: string;
+  lastAppliedAt?: string | null;
+}
+
+export interface TenantFinanceRow {
+  tenantId: string;
+  orgNameAr: string;
+  orgNameEn: string;
+  industry: string;
+  planCode: string;
+  status: string;
+  addonKeys: string[];
+  promoCode: string | null;
+  promoPercent: number;
+  monthlyDzd: number;
+  yearlyDzd: number;
+  addonAmountDzd: number;
+  discountDzd: number;
+}
+
+export interface FinanceExpiringItem {
+  tenantId: string;
+  orgNameAr: string;
+  status: string;
+  endsAt: string;
+  daysLeft: number;
+  monthlyDzd: number;
+}
+
+export interface FinanceSummary {
+  generatedAt: string;
+  tenantCount: number;
+  payingCount: number;
+  trialCount: number;
+  byStatus: Record<string, number>;
+  byPlan: Record<string, number>;
+  mrrDzd: number;
+  arrDzd: number;
+  arpuDzd: number;
+  trialPotentialMrrDzd: number;
+  addonRevenueMrrDzd: number;
+  promoDiscountMrrDzd: number;
+  addonAttach: Record<string, number>;
+  expiringSoon: FinanceExpiringItem[];
+  expiringRevenueDzd: number;
+  topTenantSharePercent: number;
+  rows: TenantFinanceRow[];
+}
+
 export interface LaunchPreflightResult {
   preflightId: string;
   generatedAt: string;

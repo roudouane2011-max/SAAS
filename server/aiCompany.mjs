@@ -13,6 +13,7 @@
  * Guardrail respected: no local model runtime is assumed on the 8GB Acer
  * (`localOllamaAllowedNow: false` stands) — agents here are software workers.
  */
+import { summarizeFinance, findPromoOpportunities } from './pricing.mjs';
 
 export const AI_FINDING_STATUSES = ['new', 'acknowledged', 'resolved', 'dismissed'];
 export const AI_SEVERITIES = ['info', 'warning', 'critical'];
@@ -65,6 +66,22 @@ export const AI_AGENT_SEEDS = [
     roleAr: 'يستخرج اقتراحات الزبائن من التذاكر ويرصد الأنماط المتكررة لتطوير المنصة',
     roleEn: 'Mines customer suggestions from tickets and spots recurring patterns for platform improvement',
     skills: ['improvement_mining'],
+  },
+  {
+    id: 'finance-economist',
+    nameAr: 'الخبير المالي والاقتصادي',
+    nameEn: 'Finance Economist',
+    roleAr: 'يحسب إيرادات المنصة (MRR/ARR/ARPU)، يراقب الاشتراكات المنتهية والمتأخرة، ويقيس التصاق الإضافات المدفوعة',
+    roleEn: 'Computes platform revenue (MRR/ARR/ARPU), watches expiring and past-due subscriptions, measures paid add-on attach',
+    skills: ['finance_watch'],
+  },
+  {
+    id: 'offers-promoter',
+    nameAr: 'خبير العروض والترويجات',
+    nameEn: 'Offers & Promotions Expert',
+    roleAr: 'يرصد فرص تحويل التجارب واسترجاع المتوقفين وترقية الزبائن بالإضافات، ويقترح أكواد خصم بأرقام دقيقة',
+    roleEn: 'Spots trial conversions, win-backs and add-on upsells, and proposes discount codes with exact numbers',
+    skills: ['promo_watch'],
   },
 ];
 
@@ -357,6 +374,131 @@ const SKILLS = {
         suggestions[0]?.id || ''
       ),
     ];
+  },
+
+  finance_watch(store, agent) {
+    const fin = summarizeFinance(store);
+    const fmt = (n) => Number(n || 0).toLocaleString('en-US');
+    const out = [];
+    const attachLine = Object.entries(fin.addonAttach).map(([k, v]) => `${k}: ${v}`).join(' · ') || '—';
+    out.push(
+      finding(
+        agent, 'finance_watch', 'info',
+        `لقطة مالية: إيرادات شهرية ${fmt(fin.mrrDzd)} دج`,
+        `Finance snapshot: MRR ${fmt(fin.mrrDzd)} DZD`,
+        `الملخص:\n• إيرادات شهرية متكررة (MRR): ${fmt(fin.mrrDzd)} دج · سنوي (ARR): ${fmt(fin.arrDzd)} دج\n• متوسط الإيراد لكل زبون دافع (ARPU): ${fmt(fin.arpuDzd)} دج · زبائن دافعون: ${fin.payingCount} · تجارب: ${fin.trialCount} (قيمة محتملة ${fmt(fin.trialPotentialMrrDzd)} دج/شهر)\n• إيرادات الإضافات المدفوعة: ${fmt(fin.addonRevenueMrrDzd)} دج/شهر · خصومات الترويجات: ${fmt(fin.promoDiscountMrrDzd)} دج/شهر\n• التصاق الإضافات: ${attachLine}\n• أكبر زبون يمثل ${fin.topTenantSharePercent}% من الإيرادات.`,
+        `Summary:\n• MRR: ${fmt(fin.mrrDzd)} DZD · ARR: ${fmt(fin.arrDzd)} DZD\n• ARPU: ${fmt(fin.arpuDzd)} DZD · paying tenants: ${fin.payingCount} · trials: ${fin.trialCount} (potential ${fmt(fin.trialPotentialMrrDzd)} DZD/mo)\n• Paid add-on revenue: ${fmt(fin.addonRevenueMrrDzd)} DZD/mo · promo discounts: ${fmt(fin.promoDiscountMrrDzd)} DZD/mo\n• Add-on attach: ${attachLine}\n• Top tenant share: ${fin.topTenantSharePercent}% of revenue.`,
+        ''
+      )
+    );
+    const pastDue = fin.rows.filter((r) => r.status === 'past_due');
+    if (pastDue.length > 0) {
+      const atRisk = pastDue.reduce((s2, r) => s2 + r.monthlyDzd, 0);
+      out.push(
+        finding(
+          agent, 'finance_watch', atRisk >= 10000 ? 'critical' : 'warning',
+          `اشتراكات متأخرة الدفع: ${fmt(atRisk)} دج/شهر معرّضة للخطر`,
+          `Past-due subscriptions: ${fmt(atRisk)} DZD/mo at risk`,
+          `المؤسسات المتأخرة:\n${pastDue.slice(0, 5).map((r) => `• ${r.orgNameAr} — ${fmt(r.monthlyDzd)} دج/شهر`).join('\n')}\nإجراء مقترح: تذكير بالدفع + عرض استرجاع (انظر خبير العروض).`,
+          `Past-due tenants:\n${pastDue.slice(0, 5).map((r) => `• ${r.orgNameEn} — ${fmt(r.monthlyDzd)} DZD/mo`).join('\n')}\nSuggested action: payment reminder + win-back offer (see Offers agent).`,
+          pastDue[0].tenantId
+        )
+      );
+    }
+    const expiring = fin.expiringSoon.filter((e) => e.status === 'active' || e.status === 'past_due');
+    if (expiring.length > 0) {
+      out.push(
+        finding(
+          agent, 'finance_watch', 'warning',
+          `إيرادات تنتهي خلال 30 يوماً: ${fmt(fin.expiringRevenueDzd)} دج/شهر`,
+          `Revenue expiring within 30 days: ${fmt(fin.expiringRevenueDzd)} DZD/mo`,
+          `${expiring.slice(0, 5).map((e) => `• ${e.orgNameAr} — ينتهي بعد ${e.daysLeft} يوم (${fmt(e.monthlyDzd)} دج/شهر)`).join('\n')}\nبادر بتجديدها قبل الانتهاء.`,
+          `${expiring.slice(0, 5).map((e) => `• ${e.orgNameEn} — ends in ${e.daysLeft} day(s) (${fmt(e.monthlyDzd)} DZD/mo)`).join('\n')}\nRenew before expiry.`,
+          expiring[0].tenantId
+        )
+      );
+    }
+    if (fin.topTenantSharePercent >= 60 && fin.payingCount >= 2) {
+      out.push(
+        finding(
+          agent, 'finance_watch', 'warning',
+          `تركّز الإيرادات: زبون واحد = ${fin.topTenantSharePercent}% من MRR`,
+          `Revenue concentration: one tenant = ${fin.topTenantSharePercent}% of MRR`,
+          'فقدان أكبر زبون سيضرب الإيرادات مباشرة. ركّز على تجديد عقده وتوسيع قاعدة الزبائن.',
+          'Losing the top tenant would hit revenue directly. Secure its renewal and grow the base.',
+          ''
+        )
+      );
+    }
+    return out;
+  },
+
+  promo_watch(store, agent) {
+    const opp = findPromoOpportunities(store);
+    const fmt = (n) => Number(n || 0).toLocaleString('en-US');
+    const out = [];
+    if (opp.trialConversions.length > 0) {
+      const urgent = opp.trialConversions.some((c) => c.daysLeft <= 7);
+      out.push(
+        finding(
+          agent, 'promo_watch', urgent ? 'warning' : 'info',
+          `فرصة تحويل تجارب: ${opp.trialConversions.length} تجربة تنتهي قريباً`,
+          `Trial conversion opportunity: ${opp.trialConversions.length} expiring trial(s)`,
+          `اقتراح: كود ${opp.trialConversions[0].suggestedCode} (−${opp.trialConversions[0].suggestedPercent}%) لتسريع التحويل:\n${opp.trialConversions.slice(0, 5).map((c) => `• ${c.orgNameAr} — باقي ${c.daysLeft} يوم`).join('\n')}\nأنشئ الكود من لوحة العروض أدناه بعد موافقتك.`,
+          `Suggestion: code ${opp.trialConversions[0].suggestedCode} (−${opp.trialConversions[0].suggestedPercent}%) to speed conversion:\n${opp.trialConversions.slice(0, 5).map((c) => `• ${c.orgNameEn} — ${c.daysLeft} day(s) left`).join('\n')}\nCreate the code in the Promotions panel below once approved.`,
+          opp.trialConversions[0].tenantId
+        )
+      );
+    }
+    if (opp.winbacks.length > 0) {
+      out.push(
+        finding(
+          agent, 'promo_watch', 'warning',
+          `عرض استرجاع: ${opp.winbacks.length} مؤسسة متوقفة/متأخرة`,
+          `Win-back offer: ${opp.winbacks.length} stopped/past-due tenant(s)`,
+          `اقتراح: كود ${opp.winbacks[0].suggestedCode} (−${opp.winbacks[0].suggestedPercent}%) مع رسالة تذكير:\n${opp.winbacks.slice(0, 5).map((w) => `• ${w.orgNameAr} (${w.status})`).join('\n')}`,
+          `Suggestion: code ${opp.winbacks[0].suggestedCode} (−${opp.winbacks[0].suggestedPercent}%) with a reminder message:\n${opp.winbacks.slice(0, 5).map((w) => `• ${w.orgNameEn} (${w.status})`).join('\n')}`,
+          opp.winbacks[0].tenantId
+        )
+      );
+    }
+    if (opp.upsells.length > 0) {
+      out.push(
+        finding(
+          agent, 'promo_watch', 'info',
+          `فرصة ترقية بالإضافات: ${opp.upsells.length} زبون دافع بلا إضافات`,
+          `Add-on upsell: ${opp.upsells.length} paying tenant(s) without add-ons`,
+          `إضافات مقترحة حسب نشاط كل زبون (تُحسب كنسبة من سعر خطته):\n${opp.upsells.slice(0, 5).map((u) => `• ${u.orgNameAr} (${u.planCode}) ← ${u.addonNameAr} +${u.addonPercent}% ≈ +${fmt(u.extraMonthlyDzd)} دج/شهر`).join('\n')}\nفعّلها من قسم التسعير بعد موافقة الزبون.`,
+          `Suggested add-ons by tenant activity (billed as % of plan price):\n${opp.upsells.slice(0, 5).map((u) => `• ${u.orgNameEn} (${u.planCode}) ← ${u.addonNameEn} +${u.addonPercent}% ≈ +${fmt(u.extraMonthlyDzd)} DZD/mo`).join('\n')}\nActivate them in the Pricing section after customer approval.`,
+          opp.upsells[0].tenantId
+        )
+      );
+    }
+    if (opp.expiredPromosToRenew.length > 0) {
+      out.push(
+        finding(
+          agent, 'promo_watch', 'info',
+          `عروض منتهية ناجحة تستحق التجديد: ${opp.expiredPromosToRenew.length}`,
+          `Successful expired promos to renew: ${opp.expiredPromosToRenew.length}`,
+          `${opp.expiredPromosToRenew.slice(0, 5).map((pr) => `• ${pr.code} (−${pr.percent}%) — استعمالات سابقة: ${pr.uses}`).join('\n')}\nجدّدها من لوحة العروض إن بقي العرض مناسباً.`,
+          `${opp.expiredPromosToRenew.slice(0, 5).map((pr) => `• ${pr.code} (−${pr.percent}%) — past uses: ${pr.uses}`).join('\n')}\nRenew it in the Promotions panel if still relevant.`,
+          opp.expiredPromosToRenew[0].code
+        )
+      );
+    }
+    if (out.length === 0) {
+      out.push(
+        finding(
+          agent, 'promo_watch', 'info',
+          'لا فرص ترويجية عاجلة الآن',
+          'No urgent promotions right now',
+          'لا تجارب قاربة على الانتهاء، لا اشتراكات متوقفة، وكل الزبائن الدافعين لديهم إضافات مفعّلة أو خطط مناسبة.',
+          'No trials near expiry, no stopped subscriptions, and paying tenants already carry add-ons or fit their plans.',
+          ''
+        )
+      );
+    }
+    return out;
   },
 };
 

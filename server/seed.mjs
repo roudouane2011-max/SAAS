@@ -3612,4 +3612,5 @@ export const INITIAL_SEED = {
   aiAgents: [],
   aiFindings: [],
   aiProviderConfig: null,
+  platformPromos: [],
 };
