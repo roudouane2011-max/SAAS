@@ -1,5 +1,24 @@
 import type { AiAdvisorResponse, AppState, SaasSettings } from '../types';
 
+let authToken: string | null = localStorage.getItem('nokhba_vip_token');
+let activeTenantId: string | null = localStorage.getItem('nokhba_vip_tenant');
+
+export function setAuthCredentials(token: string | null, tenantId: string | null) {
+  authToken = token;
+  activeTenantId = tenantId;
+  if (token) localStorage.setItem('nokhba_vip_token', token);
+  else localStorage.removeItem('nokhba_vip_token');
+  if (tenantId) localStorage.setItem('nokhba_vip_tenant', tenantId);
+  else localStorage.removeItem('nokhba_vip_tenant');
+}
+
+function buildHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+  if (activeTenantId) headers['X-Tenant-Id'] = activeTenantId;
+  return headers;
+}
+
 async function handleJson<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
@@ -8,48 +27,94 @@ async function handleJson<T>(res: Response): Promise<T> {
   return res.json();
 }
 
-const postJson = <T>(url: string, body?: unknown, method = 'POST') =>
+const reqJson = <T>(url: string, body?: unknown, method = 'POST') =>
   fetch(url, {
     method,
-    headers: { 'Content-Type': 'application/json' },
+    headers: buildHeaders(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     body: body !== undefined ? JSON.stringify(body) : undefined,
   }).then((r) => handleJson<T>(r));
 
 export const api = {
-  getState: () => fetch('/api/state').then((r) => handleJson<AppState>(r)),
+  getState: () =>
+    fetch('/api/state', { headers: buildHeaders() }).then((r) => handleJson<AppState>(r)),
 
-  resetDemo: () => postJson<AppState>('/api/reset'),
+  resetDemo: () => {
+    setAuthCredentials(null, null);
+    return reqJson<AppState>('/api/reset');
+  },
 
+  // Multi-Tenant Auth
+  login: (email: string, password: string) =>
+    reqJson<{ ok: boolean; token: string; user: AppState['auth']['user']; tenant: AppState['auth']['tenant']; state: AppState }>(
+      '/api/auth/login',
+      { email, password }
+    ),
+
+  registerTenant: (payload: {
+    orgNameAr: string;
+    orgNameEn?: string;
+    fullName: string;
+    email: string;
+    password: string;
+    industry: string;
+    paymentProvider: 'chargily' | 'stripe';
+  }) =>
+    reqJson<{ ok: boolean; token: string; user: AppState['auth']['user']; tenant: AppState['auth']['tenant']; state: AppState }>(
+      '/api/auth/register',
+      payload
+    ),
+
+  switchTenant: (tenantId: string) =>
+    reqJson<{ ok: boolean; token: string; user: AppState['auth']['user']; tenant: AppState['auth']['tenant']; state: AppState }>(
+      '/api/auth/switch-tenant',
+      { tenantId }
+    ),
+
+  getSchemaSql: () => fetch('/api/cloud/schema-sql').then((r) => handleJson<{ ok: boolean; sql: string }>(r)),
+
+  // Real Chargily / Stripe Billing Checkout
+  createBillingCheckout: (payload: {
+    planId?: string;
+    planCode?: string;
+    gateway: 'chargily' | 'stripe';
+    billingCycle: 'monthly' | 'yearly';
+    customerEmail?: string;
+  }) =>
+    reqJson<{
+      ok: boolean;
+      transaction: AppState['paymentTransactions'][number];
+      plans: AppState['plans'];
+      paymentTransactions: AppState['paymentTransactions'];
+      activity: AppState['activity'];
+      metrics: AppState['metrics'];
+    }>('/api/billing/checkout', payload),
+
+  // Settings
   updateSettings: (patch: Partial<SaasSettings>) =>
-    postJson<{ settings: SaasSettings; metrics: AppState['metrics'] }>('/api/settings', patch, 'PUT'),
+    reqJson<{ settings: SaasSettings; metrics: AppState['metrics'] }>('/api/settings', patch, 'PUT'),
 
   // Clients CRM
   addClient: (payload: Record<string, unknown>) =>
-    postJson<{
-      clients: AppState['clients'];
-      activity: AppState['activity'];
-      metrics: AppState['metrics'];
-    }>('/api/clients', payload),
-
-  updateClient: (id: string, patch: Record<string, unknown>) =>
-    postJson<{
-      clients: AppState['clients'];
-      activity: AppState['activity'];
-      metrics: AppState['metrics'];
-    }>(`/api/clients/${id}`, patch, 'PATCH'),
-
-  deleteClient: (id: string) =>
-    fetch(`/api/clients/${id}`, { method: 'DELETE' }).then((r) =>
-      handleJson<{
-        clients: AppState['clients'];
-        activity: AppState['activity'];
-        metrics: AppState['metrics'];
-      }>(r)
+    reqJson<{ clients: AppState['clients']; activity: AppState['activity']; metrics: AppState['metrics'] }>(
+      '/api/clients',
+      payload
     ),
 
-  // 1. Schools Module
+  updateClient: (id: string, patch: Record<string, unknown>) =>
+    reqJson<{ clients: AppState['clients']; activity: AppState['activity']; metrics: AppState['metrics'] }>(
+      `/api/clients/${id}`,
+      patch,
+      'PATCH'
+    ),
+
+  deleteClient: (id: string) =>
+    fetch(`/api/clients/${id}`, { method: 'DELETE', headers: buildHeaders() }).then((r) =>
+      handleJson<{ clients: AppState['clients']; activity: AppState['activity']; metrics: AppState['metrics'] }>(r)
+    ),
+
+  // Schools
   addSchoolStudent: (payload: Record<string, unknown>) =>
-    postJson<{
+    reqJson<{
       schoolStudents: AppState['schoolStudents'];
       schoolClasses: AppState['schoolClasses'];
       activity: AppState['activity'];
@@ -57,36 +122,37 @@ export const api = {
     }>('/api/schools/students', payload),
 
   updateSchoolStudent: (id: string, patch: Record<string, unknown>) =>
-    postJson<{
+    reqJson<{
+      student: AppState['schoolStudents'][number];
       schoolStudents: AppState['schoolStudents'];
       activity: AppState['activity'];
       metrics: AppState['metrics'];
     }>(`/api/schools/students/${id}`, patch, 'PATCH'),
 
   deleteSchoolStudent: (id: string) =>
-    fetch(`/api/schools/students/${id}`, { method: 'DELETE' }).then((r) =>
+    fetch(`/api/schools/students/${id}`, { method: 'DELETE', headers: buildHeaders() }).then((r) =>
       handleJson<{ schoolStudents: AppState['schoolStudents']; metrics: AppState['metrics'] }>(r)
     ),
 
   addSchoolClass: (payload: Record<string, unknown>) =>
-    postJson<{ schoolClasses: AppState['schoolClasses'] }>('/api/schools/classes', payload),
+    reqJson<{ schoolClasses: AppState['schoolClasses'] }>('/api/schools/classes', payload),
 
-  // 2. Retail Stores & POS Module
+  // Retail POS
   addRetailProduct: (payload: Record<string, unknown>) =>
-    postJson<{ retailProducts: AppState['retailProducts']; metrics: AppState['metrics'] }>(
+    reqJson<{ retailProducts: AppState['retailProducts']; metrics: AppState['metrics'] }>(
       '/api/retail/products',
       payload
     ),
 
   updateRetailProduct: (id: string, patch: Record<string, unknown>) =>
-    postJson<{ retailProducts: AppState['retailProducts']; metrics: AppState['metrics'] }>(
+    reqJson<{ retailProducts: AppState['retailProducts']; metrics: AppState['metrics'] }>(
       `/api/retail/products/${id}`,
       patch,
       'PATCH'
     ),
 
   deleteRetailProduct: (id: string) =>
-    fetch(`/api/retail/products/${id}`, { method: 'DELETE' }).then((r) =>
+    fetch(`/api/retail/products/${id}`, { method: 'DELETE', headers: buildHeaders() }).then((r) =>
       handleJson<{ retailProducts: AppState['retailProducts']; metrics: AppState['metrics'] }>(r)
     ),
 
@@ -95,8 +161,10 @@ export const api = {
     qty: number;
     customerName: string;
     paymentMethod: 'cash' | 'cib' | 'card';
+    discountPct?: number;
+    tvaPct?: number;
   }) =>
-    postJson<{
+    reqJson<{
       sale: AppState['retailSales'][number];
       retailProducts: AppState['retailProducts'];
       retailSales: AppState['retailSales'];
@@ -104,73 +172,114 @@ export const api = {
       metrics: AppState['metrics'];
     }>('/api/retail/sale', payload),
 
-  // 3. Accountants & Financial Ledger Module
+  // Accounting, Budgets & Fixed Assets
   addAccountingEntry: (payload: Record<string, unknown>) =>
-    postJson<{
+    reqJson<{
       accountingEntries: AppState['accountingEntries'];
       activity: AppState['activity'];
       metrics: AppState['metrics'];
     }>('/api/accounting/entries', payload),
 
   deleteAccountingEntry: (id: string) =>
-    fetch(`/api/accounting/entries/${id}`, { method: 'DELETE' }).then((r) =>
+    fetch(`/api/accounting/entries/${id}`, { method: 'DELETE', headers: buildHeaders() }).then((r) =>
       handleJson<{ accountingEntries: AppState['accountingEntries']; metrics: AppState['metrics'] }>(r)
     ),
 
   addAccountantFiling: (payload: Record<string, unknown>) =>
-    postJson<{ accountantFilings: AppState['accountantFilings'] }>('/api/accounting/filings', payload),
+    reqJson<{ accountantFilings: AppState['accountantFilings'] }>('/api/accounting/filings', payload),
 
   toggleAccountantFiling: (id: string, status?: string) =>
-    postJson<{
-      accountantFilings: AppState['accountantFilings'];
-      activity: AppState['activity'];
-    }>(`/api/accounting/filings/${id}`, { status }, 'PATCH'),
+    reqJson<{ accountantFilings: AppState['accountantFilings']; activity: AppState['activity'] }>(
+      `/api/accounting/filings/${id}`,
+      { status },
+      'PATCH'
+    ),
 
-  // 4. Clinics & Appointments Module
+  addAccountingBudget: (payload: Record<string, unknown>) =>
+    reqJson<{ accountingBudgets: AppState['accountingBudgets']; metrics: AppState['metrics'] }>(
+      '/api/accounting/budgets',
+      payload
+    ),
+
+  updateAccountingBudget: (id: string, patch: Record<string, unknown>) =>
+    reqJson<{ accountingBudgets: AppState['accountingBudgets']; metrics: AppState['metrics'] }>(
+      `/api/accounting/budgets/${id}`,
+      patch,
+      'PATCH'
+    ),
+
+  deleteAccountingBudget: (id: string) =>
+    fetch(`/api/accounting/budgets/${id}`, { method: 'DELETE', headers: buildHeaders() }).then((r) =>
+      handleJson<{ accountingBudgets: AppState['accountingBudgets']; metrics: AppState['metrics'] }>(r)
+    ),
+
+  addFixedAsset: (payload: Record<string, unknown>) =>
+    reqJson<{ fixedAssets: AppState['fixedAssets']; metrics: AppState['metrics'] }>(
+      '/api/accounting/assets',
+      payload
+    ),
+
+  deleteFixedAsset: (id: string) =>
+    fetch(`/api/accounting/assets/${id}`, { method: 'DELETE', headers: buildHeaders() }).then((r) =>
+      handleJson<{ fixedAssets: AppState['fixedAssets']; metrics: AppState['metrics'] }>(r)
+    ),
+
+  postAssetDepreciation: (id: string) =>
+    reqJson<{
+      ok: boolean;
+      annualDep: number;
+      fixedAssets: AppState['fixedAssets'];
+      accountingEntries: AppState['accountingEntries'];
+      activity: AppState['activity'];
+      metrics: AppState['metrics'];
+    }>(`/api/accounting/assets/${id}/post-depreciation`, {}),
+
+  // Clinics
   addClinicAppointment: (payload: Record<string, unknown>) =>
-    postJson<{
+    reqJson<{
       clinicAppointments: AppState['clinicAppointments'];
       activity: AppState['activity'];
       metrics: AppState['metrics'];
     }>('/api/clinics/appointments', payload),
 
   updateClinicAppointment: (id: string, patch: Record<string, unknown>) =>
-    postJson<{
-      clinicAppointments: AppState['clinicAppointments'];
-      metrics: AppState['metrics'];
-    }>(`/api/clinics/appointments/${id}`, patch, 'PATCH'),
+    reqJson<{ clinicAppointments: AppState['clinicAppointments']; metrics: AppState['metrics'] }>(
+      `/api/clinics/appointments/${id}`,
+      patch,
+      'PATCH'
+    ),
 
   deleteClinicAppointment: (id: string) =>
-    fetch(`/api/clinics/appointments/${id}`, { method: 'DELETE' }).then((r) =>
+    fetch(`/api/clinics/appointments/${id}`, { method: 'DELETE', headers: buildHeaders() }).then((r) =>
       handleJson<{ clinicAppointments: AppState['clinicAppointments']; metrics: AppState['metrics'] }>(r)
     ),
 
-  // 5. Extra / Custom Sectors ("وغيرها")
+  // Custom Sectors
   addCustomSector: (payload: Record<string, unknown>) =>
-    postJson<{
+    reqJson<{
       customSectors: AppState['customSectors'];
       activity: AppState['activity'];
       metrics: AppState['metrics'];
     }>('/api/sectors', payload),
 
   updateCustomSector: (id: string, patch: Record<string, unknown>) =>
-    postJson<{ customSectors: AppState['customSectors']; metrics: AppState['metrics'] }>(
+    reqJson<{ customSectors: AppState['customSectors']; metrics: AppState['metrics'] }>(
       `/api/sectors/${id}`,
       patch,
       'PATCH'
     ),
 
   deleteCustomSector: (id: string) =>
-    fetch(`/api/sectors/${id}`, { method: 'DELETE' }).then((r) =>
+    fetch(`/api/sectors/${id}`, { method: 'DELETE', headers: buildHeaders() }).then((r) =>
       handleJson<{ customSectors: AppState['customSectors']; metrics: AppState['metrics'] }>(r)
     ),
 
-  // Plans & Billing
+  // Plans, Ops, Roadmap, Concierge, AI
   subscribePlan: (
     planId: string,
     payload: { billingCycle: 'monthly' | 'yearly'; paymentGateway: 'stripe' | 'chargily' }
   ) =>
-    postJson<{
+    reqJson<{
       ok: boolean;
       invoiceNumber: string;
       plans: AppState['plans'];
@@ -178,35 +287,34 @@ export const api = {
       metrics: AppState['metrics'];
     }>(`/api/plans/${planId}/subscribe`, payload),
 
-  // Operations & Roadmap & Concierge & AI Advisor
   addTask: (payload: Record<string, unknown>) =>
-    postJson<{ tasks: AppState['tasks']; metrics: AppState['metrics'] }>('/api/tasks', payload),
+    reqJson<{ tasks: AppState['tasks']; metrics: AppState['metrics'] }>('/api/tasks', payload),
 
   updateTask: (id: string, patch: Record<string, unknown>) =>
-    postJson<{
-      tasks: AppState['tasks'];
-      activity: AppState['activity'];
-      metrics: AppState['metrics'];
-    }>(`/api/tasks/${id}`, patch, 'PATCH'),
+    reqJson<{ tasks: AppState['tasks']; activity: AppState['activity']; metrics: AppState['metrics'] }>(
+      `/api/tasks/${id}`,
+      patch,
+      'PATCH'
+    ),
 
   deleteTask: (id: string) =>
-    fetch(`/api/tasks/${id}`, { method: 'DELETE' }).then((r) =>
+    fetch(`/api/tasks/${id}`, { method: 'DELETE', headers: buildHeaders() }).then((r) =>
       handleJson<{ tasks: AppState['tasks']; metrics: AppState['metrics'] }>(r)
     ),
 
   toggleRoadmapStep: (stepId: string, done: boolean) =>
-    postJson<{
-      roadmap: AppState['roadmap'];
-      activity: AppState['activity'];
-      metrics: AppState['metrics'];
-    }>('/api/roadmap/step', { stepId, done }, 'PATCH'),
+    reqJson<{ roadmap: AppState['roadmap']; activity: AppState['activity']; metrics: AppState['metrics'] }>(
+      '/api/roadmap/step',
+      { stepId, done },
+      'PATCH'
+    ),
 
   createConciergeTicket: (subject: string) =>
-    postJson<{
+    reqJson<{
       ticket: AppState['conciergeTickets'][number];
       conciergeTickets: AppState['conciergeTickets'];
       activity: AppState['activity'];
     }>('/api/concierge', { subject }),
 
-  getAiAdvisor: () => postJson<AiAdvisorResponse>('/api/ai-advisor'),
+  getAiAdvisor: () => reqJson<AiAdvisorResponse>('/api/ai-advisor'),
 };

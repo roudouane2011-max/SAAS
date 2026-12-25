@@ -7,6 +7,7 @@ import {
   Calculator,
   Stethoscope,
   Users,
+  Cloud,
   CreditCard,
   KanbanSquare,
   Compass,
@@ -15,6 +16,7 @@ import {
   Crown,
   X,
   Headphones,
+  ShieldCheck,
 } from 'lucide-react';
 import type { AppState, NavTab } from '../types';
 import { t } from '../lib/i18n';
@@ -25,6 +27,7 @@ interface SidebarProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   onOpenMemberModal: () => void;
+  onOpenAuthModal: () => void;
   onQuickConcierge: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
@@ -35,11 +38,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   onSelectTab,
   onOpenMemberModal,
+  onOpenAuthModal,
   onQuickConcierge,
   mobileOpen,
   onCloseMobile,
 }) => {
-  const { settings, metrics } = state;
+  const { settings, metrics, auth } = state;
   const lang = settings.language;
   const brandName = lang === 'ar' ? settings.brandNameAr : settings.brandNameEn;
 
@@ -73,22 +77,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
       items: [
         {
           id: 'schools',
-          labelAr: 'المدارس الخاصة VIP',
-          labelEn: 'Private Schools VIP',
+          labelAr: 'المدارس وكشوف النقاط',
+          labelEn: 'Schools & Report Cards',
           icon: <GraduationCap className="w-[17px] h-[17px]" />,
           badge: `${metrics.schoolStudentsCount}`,
         },
         {
           id: 'retail',
-          labelAr: 'المحلات التجارية و POS',
-          labelEn: 'Retail Stores & POS',
+          labelAr: 'المحلات وفواتير POS',
+          labelEn: 'Retail & POS Invoices',
           icon: <Store className="w-[17px] h-[17px]" />,
           badge: metrics.retailLowStockCount > 0 ? `!${metrics.retailLowStockCount}` : undefined,
         },
         {
           id: 'accounting',
-          labelAr: 'المحاسبين والمالية',
-          labelEn: 'Accountants & Tax',
+          labelAr: 'المحاسبة والميزانية والاهتلاك',
+          labelEn: 'Accounting & Depreciation',
           icon: <Calculator className="w-[17px] h-[17px]" />,
         },
         {
@@ -107,9 +111,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ],
     },
     {
-      titleAr: 'إدارة وتطوير الـ SaaS',
-      titleEn: 'SaaS Growth & Brand',
+      titleAr: 'السحابة والدفع وإدارة الـ SaaS',
+      titleEn: 'Cloud, Billing & SaaS Ops',
       items: [
+        {
+          id: 'cloud',
+          labelAr: 'المؤسسات والدفع السحابي',
+          labelEn: 'Tenants, Chargily & Stripe',
+          icon: <Cloud className="w-[17px] h-[17px]" />,
+          badge: 'LIVE',
+        },
         {
           id: 'billing',
           labelAr: 'الباقات والأرباح',
@@ -158,9 +169,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           <VipEmblem size="md" />
           <div className="min-w-0">
-            <div className="font-extrabold text-sm tracking-tight truncate">
-              {brandName}
-            </div>
+            <div className="font-extrabold text-sm tracking-tight truncate">{brandName}</div>
             <div className="flex items-center gap-1.5 mt-0.5">
               <span
                 className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full"
@@ -186,6 +195,36 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
       </div>
 
+      {/* Active Tenant Isolation Switcher Card */}
+      <div className="px-3 pb-2">
+        <button
+          onClick={() => {
+            onOpenAuthModal();
+            onCloseMobile();
+          }}
+          className="w-full p-2.5 rounded-xl border text-start transition-all hover:opacity-95 flex items-center gap-2.5"
+          style={{
+            background: 'var(--bg-surface)',
+            borderColor: 'var(--accent-border)',
+          }}
+        >
+          <div
+            className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+            style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }}
+          >
+            <ShieldCheck className="w-4 h-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[10px] font-bold" style={{ color: 'var(--accent-bright)' }}>
+              {t(lang, 'المؤسسة النشطة (معزولة)', 'Active Tenant')}
+            </div>
+            <div className="text-xs font-extrabold truncate">
+              {lang === 'ar' ? auth.tenant.orgNameAr : auth.tenant.orgNameEn}
+            </div>
+          </div>
+        </button>
+      </div>
+
       <div className="mx-4 h-px" style={{ background: 'var(--border-subtle)' }} />
 
       {/* Grouped Navigation Links */}
@@ -201,6 +240,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {group.items.map((item) => {
               const active = activeTab === item.id;
               const isWarningBadge = item.id === 'retail' && item.badge?.startsWith('!');
+              const isLiveBadge = item.id === 'cloud';
               return (
                 <button
                   key={item.id}
@@ -227,14 +267,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       style={{
                         background: isWarningBadge
                           ? 'rgba(245, 158, 11, 0.2)'
-                          : item.id === 'roadmap'
+                          : item.id === 'roadmap' || isLiveBadge
                             ? 'var(--accent-gradient)'
                             : 'var(--bg-surface-elevated)',
-                        color: isWarningBadge
-                          ? 'var(--warning)'
-                          : item.id === 'roadmap'
+                        color:
+                          item.id === 'roadmap' || isLiveBadge
                             ? 'var(--accent-btn-text)'
-                            : 'var(--text-secondary)',
+                            : isWarningBadge
+                              ? 'var(--warning)'
+                              : 'var(--text-secondary)',
                       }}
                     >
                       {item.badge}
@@ -298,14 +339,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      <aside className="hidden lg:block shrink-0 sticky top-0 h-screen">{navContent}</aside>
+      <aside className="hidden lg:block shrink-0 sticky top-0 h-screen no-print">{navContent}</aside>
 
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-black/65 backdrop-blur-sm"
-            onClick={onCloseMobile}
-          />
+        <div className="fixed inset-0 z-50 lg:hidden flex no-print">
+          <div className="fixed inset-0 bg-black/65 backdrop-blur-sm" onClick={onCloseMobile} />
           <div className="relative z-10 h-full">{navContent}</div>
         </div>
       )}

@@ -9,7 +9,8 @@ import {
   Store,
   Calculator,
   Stethoscope,
-  Grid2x2,
+  Cloud,
+  Building2,
 } from 'lucide-react';
 import type { AppState, Currency, NavTab, VipTheme } from '../types';
 import { t } from '../lib/i18n';
@@ -23,16 +24,18 @@ interface HeaderProps {
   onUpdateSettings: (patch: Partial<AppState['settings']>) => void;
   onQuickAddClient: () => void;
   onOpenMemberModal: () => void;
+  onOpenAuthModal: () => void;
 }
 
 const TAB_TITLES: Record<NavTab, { ar: string; en: string }> = {
   dashboard: { ar: 'لوحة القيادة الشاملة VIP', en: 'Executive All-in-One VIP' },
   hub: { ar: 'مركز القطاعات والمنظومات (وغيرها)', en: 'Multi-Industry Suites Hub' },
-  schools: { ar: 'برنامج المدارس الخاصة VIP', en: 'Private Schools VIP Suite' },
-  retail: { ar: 'برنامج المحلات التجارية و POS', en: 'Retail Stores & POS Suite' },
-  accounting: { ar: 'برنامج المحاسبين والمالية VIP', en: 'Accountants & Tax Suite' },
+  schools: { ar: 'المدارس الخاصة وكشوف النقاط A4', en: 'Private Schools & A4 Report Cards' },
+  retail: { ar: 'المحلات التجارية و POS (حراري و A4)', en: 'Retail POS (Thermal 80mm & A4)' },
+  accounting: { ar: 'المحاسبة والميزانية وجدول الاهتلاكات', en: 'Accounting, Budgets & Depreciation' },
   clinics: { ar: 'برنامج العيادات والحجوزات VIP', en: 'Clinics & Bookings Suite' },
   clients: { ar: 'العملاء والكونسيرج VIP', en: 'VIP Clients & Concierge CRM' },
+  cloud: { ar: 'المؤسسات والدفع السحابي (Chargily & Stripe)', en: 'Multi-Tenants, Chargily & Stripe Cloud' },
   billing: { ar: 'الباقات والفوترة والأرباح', en: 'VIP Plans, Billing & Profit' },
   operations: { ar: 'مركز العمليات والإطلاق', en: 'Launch Operations Board' },
   roadmap: { ar: 'خارطة طريق بناء SaaS VIP', en: 'SaaS VIP Execution Playbook' },
@@ -47,8 +50,9 @@ export const Header: React.FC<HeaderProps> = ({
   onUpdateSettings,
   onQuickAddClient,
   onOpenMemberModal,
+  onOpenAuthModal,
 }) => {
-  const { settings, metrics } = state;
+  const { settings, metrics, auth } = state;
   const lang = settings.language;
 
   const currencies: { id: Currency; label: string }[] = [
@@ -62,12 +66,12 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'retail', labelAr: 'محلات POS', labelEn: 'Retail POS', icon: <Store className="w-3.5 h-3.5" /> },
     { id: 'accounting', labelAr: 'محاسبين', labelEn: 'CPAs', icon: <Calculator className="w-3.5 h-3.5" /> },
     { id: 'clinics', labelAr: 'عيادات', labelEn: 'Clinics', icon: <Stethoscope className="w-3.5 h-3.5" /> },
-    { id: 'hub', labelAr: 'المزيد', labelEn: 'More+', icon: <Grid2x2 className="w-3.5 h-3.5" /> },
+    { id: 'cloud', labelAr: 'السحابة والدفع', labelEn: 'Cloud/Pay', icon: <Cloud className="w-3.5 h-3.5" /> },
   ];
 
   return (
     <header
-      className="sticky top-0 z-30 border-b px-4 sm:px-6 lg:px-8 py-3 backdrop-blur-xl"
+      className="sticky top-0 z-30 border-b px-4 sm:px-6 lg:px-8 py-3 backdrop-blur-xl no-print"
       style={{
         background: 'color-mix(in srgb, var(--bg-canvas) 86%, transparent)',
         borderColor: 'var(--border-subtle)',
@@ -90,7 +94,7 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
               <span className="inline-flex items-center gap-1 theme-emerald-text font-semibold">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                {t(lang, `${metrics.sectorsCount} قطاعات متصلة 99.98%`, `${metrics.sectorsCount} Verticals Live 99.98%`)}
+                {lang === 'ar' ? auth.tenant.orgNameAr : auth.tenant.orgNameEn}
               </span>
               <span className="hidden sm:inline">•</span>
               <span className="hidden sm:inline font-mono" dir="ltr">
@@ -100,7 +104,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Quick Sector Switcher Pills (desktop) */}
+        {/* Quick Sector Switcher Pills */}
         <div className="hidden 2xl:flex items-center gap-1">
           {quickSectors.map((sec) => {
             const active = activeTab === sec.id;
@@ -141,9 +145,7 @@ export const Header: React.FC<HeaderProps> = ({
                   style={{
                     background: th.swatch,
                     transform: active ? 'scale(1.18)' : 'scale(1)',
-                    boxShadow: active
-                      ? '0 0 0 2px var(--bg-canvas), 0 0 0 3.5px var(--accent-primary)'
-                      : 'none',
+                    boxShadow: active ? '0 0 0 2px var(--bg-canvas), 0 0 0 3.5px var(--accent-primary)' : 'none',
                   }}
                 />
               );
@@ -182,10 +184,20 @@ export const Header: React.FC<HeaderProps> = ({
             <span>{lang === 'ar' ? 'EN' : 'عربي'}</span>
           </button>
 
+          {/* Multi-Tenant Login / Switcher Button */}
+          <button
+            onClick={onOpenAuthModal}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors vip-btn-secondary"
+            title={t(lang, 'تسجيل الدخول / تبديل المؤسسة المستأجرة', 'Login / Switch Tenant')}
+          >
+            <Building2 className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+            <span className="hidden sm:inline">{t(lang, 'دخول / مؤسسة', 'Tenant Auth')}</span>
+          </button>
+
           {/* Founder VIP Pass */}
           <button
             onClick={onOpenMemberModal}
-            className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors"
+            className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors"
             style={{
               background: 'var(--accent-soft)',
               borderColor: 'var(--accent-border)',

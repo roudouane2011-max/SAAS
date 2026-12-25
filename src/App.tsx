@@ -12,17 +12,20 @@ import { RetailPosSuiteView } from './components/RetailPosSuiteView';
 import { AccountingSuiteView } from './components/AccountingSuiteView';
 import { ClinicsSuiteView } from './components/ClinicsSuiteView';
 import { VipClientsView } from './components/VipClientsView';
+import { CloudBillingTenantsView } from './components/CloudBillingTenantsView';
 import { VipBillingView } from './components/VipBillingView';
 import { VipOperationsView } from './components/VipOperationsView';
 import { SaasRoadmapView } from './components/SaasRoadmapView';
 import { VipBrandStudioView } from './components/VipBrandStudioView';
 import { VipMemberModal } from './components/VipMemberModal';
+import { VipAuthModal } from './components/VipAuthModal';
 
 export default function App() {
   const [state, setState] = useState<AppState | null>(null);
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [memberModalOpen, setMemberModalOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [openAddClientOnMount, setOpenAddClientOnMount] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +37,7 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 3400);
+    const timer = setTimeout(() => setToast(null), 3600);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -61,6 +64,10 @@ export default function App() {
 
   const handleStatePatch = (patch: Partial<AppState>) => {
     setState((prev) => (prev ? { ...prev, ...patch } : prev));
+  };
+
+  const handleFullState = (next: AppState) => {
+    setState(next);
   };
 
   const handleUpdateSettings = async (patch: Partial<SaasSettings>) => {
@@ -113,7 +120,7 @@ export default function App() {
           <Crown className="w-8 h-8" />
         </div>
         <div className="text-lg font-extrabold tracking-wide">
-          جاري تشغيل منظومة نُخبة الشاملة VIP (المدارس • المحلات • المحاسبة • العيادات)...
+          جاري تشغيل منظومة نُخبة الشاملة VIP (المدارس • المحلات • المحاسبة • السحابة والدفع)...
         </div>
       </div>
     );
@@ -140,7 +147,7 @@ export default function App() {
       style={{ background: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
     >
       {state.settings.ambientGlow && (
-        <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
+        <div className="pointer-events-none fixed inset-0 overflow-hidden z-0 no-print">
           <div
             className="absolute -top-32 end-[-6rem] w-[460px] h-[460px] rounded-full blur-[120px]"
             style={{ background: 'var(--ambient-1)' }}
@@ -161,6 +168,7 @@ export default function App() {
             setOpenAddClientOnMount(false);
           }}
           onOpenMemberModal={() => setMemberModalOpen(true)}
+          onOpenAuthModal={() => setAuthModalOpen(true)}
           onQuickConcierge={handleQuickConcierge}
           mobileOpen={mobileMenuOpen}
           onCloseMobile={() => setMobileMenuOpen(false)}
@@ -176,6 +184,7 @@ export default function App() {
           onUpdateSettings={handleUpdateSettings}
           onQuickAddClient={handleQuickAddClient}
           onOpenMemberModal={() => setMemberModalOpen(true)}
+          onOpenAuthModal={() => setAuthModalOpen(true)}
         />
 
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6">
@@ -200,7 +209,7 @@ export default function App() {
             {activeTab === 'schools' && (
               <SchoolsSuiteView
                 state={state}
-                onStatePatch={handleStatePatch}
+                onFullState={handleFullState}
                 onToast={showToast}
               />
             )}
@@ -208,7 +217,7 @@ export default function App() {
             {activeTab === 'retail' && (
               <RetailPosSuiteView
                 state={state}
-                onStatePatch={handleStatePatch}
+                onFullState={handleFullState}
                 onToast={showToast}
               />
             )}
@@ -216,7 +225,7 @@ export default function App() {
             {activeTab === 'accounting' && (
               <AccountingSuiteView
                 state={state}
-                onStatePatch={handleStatePatch}
+                onFullState={handleFullState}
                 onToast={showToast}
               />
             )}
@@ -239,10 +248,20 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'cloud' && (
+              <CloudBillingTenantsView
+                state={state}
+                onFullState={handleFullState}
+                onOpenAuthModal={() => setAuthModalOpen(true)}
+                onToast={showToast}
+              />
+            )}
+
             {activeTab === 'billing' && (
               <VipBillingView
                 state={state}
                 onStatePatch={handleStatePatch}
+                onNavigate={setActiveTab}
                 onToast={showToast}
               />
             )}
@@ -281,8 +300,16 @@ export default function App() {
         state={state}
       />
 
+      <VipAuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        state={state}
+        onFullState={handleFullState}
+        onToast={showToast}
+      />
+
       {toast && (
-        <div className="fixed bottom-5 end-5 z-50 max-w-md animate-floatSlow">
+        <div className="fixed bottom-5 end-5 z-50 max-w-md animate-floatSlow no-print">
           <div
             className="px-4 py-3 rounded-2xl border shadow-2xl flex items-center gap-2.5 text-xs sm:text-sm font-bold"
             style={{

@@ -19,12 +19,14 @@ import { api } from '../lib/api';
 interface BillingViewProps {
   state: AppState;
   onStatePatch: (patch: Partial<AppState>) => void;
+  onNavigate: (tab: AppState extends never ? never : 'cloud') => void;
   onToast: (msg: string) => void;
 }
 
 export const VipBillingView: React.FC<BillingViewProps> = ({
   state,
   onStatePatch,
+  onNavigate,
   onToast,
 }) => {
   const { settings, plans } = state;
@@ -54,22 +56,25 @@ export const VipBillingView: React.FC<BillingViewProps> = ({
     if (!checkoutPlan) return;
     setProcessing(true);
     try {
-      const res = await api.subscribePlan(checkoutPlan.id, {
+      const res = await api.createBillingCheckout({
+        planId: checkoutPlan.id,
+        gateway,
         billingCycle,
-        paymentGateway: gateway,
+        customerEmail: state.auth.user.email,
       });
       onStatePatch({
         plans: res.plans,
+        paymentTransactions: res.paymentTransactions,
         activity: res.activity,
         metrics: res.metrics,
       });
-      setLastInvoice(res.invoiceNumber);
+      setLastInvoice(`${res.transaction.invoiceNo} (${res.transaction.gatewayRef})`);
       setCheckoutPlan(null);
       onToast(
         t(
           lang,
-          `تمت محاكاة الاشتراك VIP بنجاح! رقم الفاتورة: ${res.invoiceNumber}`,
-          `VIP subscription simulated! Invoice: ${res.invoiceNumber}`
+          `تمت عملية الدفع عبر ${gateway === 'chargily' ? 'Chargily Pay (CIB / الذهبية)' : 'Stripe Global'}! رقم الفاتورة: ${res.transaction.invoiceNo}`,
+          `Payment completed via ${gateway === 'chargily' ? 'Chargily Pay (CIB/Edahabia)' : 'Stripe Global'}! Invoice: ${res.transaction.invoiceNo}`
         )
       );
     } catch (err) {
@@ -105,6 +110,12 @@ export const VipBillingView: React.FC<BillingViewProps> = ({
         </div>
 
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 shrink-0">
+          <button
+            onClick={() => onNavigate('cloud')}
+            className="px-3.5 py-2 rounded-xl text-xs font-bold vip-btn-secondary flex items-center gap-1.5"
+          >
+            <span>⚙️ {t(lang, 'إعداد مفاتيح Chargily / Stripe و Supabase', 'Gateway Keys & Supabase Setup')}</span>
+          </button>
           <div
             className="inline-flex rounded-xl p-1 border text-xs font-bold"
             style={{

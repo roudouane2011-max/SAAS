@@ -9,6 +9,7 @@ export type NavTab =
   | 'accounting'
   | 'clinics'
   | 'clients'
+  | 'cloud'
   | 'billing'
   | 'operations'
   | 'roadmap'
@@ -18,6 +19,60 @@ export type ClientTier = 'DIAMOND' | 'PLATINUM' | 'GOLD' | 'PRO';
 export type ClientStatus = 'vip_concierge' | 'active' | 'trial';
 export type TaskStage = 'todo' | 'in_progress' | 'done';
 export type TaskPriority = 'vip' | 'high' | 'medium';
+export type TenantIndustry = 'schools' | 'retail' | 'accounting' | 'clinics' | 'business' | 'all-in-one';
+
+export interface Tenant {
+  id: string;
+  slug: string;
+  orgNameAr: string;
+  orgNameEn: string;
+  industry: TenantIndustry;
+  planCode: string;
+  subscriptionStatus: 'active' | 'trial' | 'past_due' | 'cancelled';
+  paymentProvider: 'chargily' | 'stripe' | 'manual';
+  customDomain?: string;
+  createdAt: string;
+}
+
+export interface AuthUser {
+  id: string;
+  tenantId: string;
+  fullName: string;
+  fullNameEn?: string;
+  email: string;
+  role: 'founder' | 'admin' | 'accountant' | 'teacher' | 'cashier';
+  isDemoSession?: boolean;
+}
+
+export interface AuthInfo {
+  user: AuthUser;
+  tenant: Tenant;
+  isAuthenticated: boolean;
+}
+
+export interface BillingConfig {
+  chargily: {
+    configured: boolean;
+    mode: 'live' | 'sandbox';
+    currency: string;
+    methods: string[];
+    webhookUrl: string;
+    hasWebhookSecret: boolean;
+  };
+  stripe: {
+    configured: boolean;
+    mode: 'live' | 'sandbox';
+    currency: string;
+    methods: string[];
+    webhookUrl: string;
+    hasWebhookSecret: boolean;
+  };
+  database: {
+    postgresConfigured: boolean;
+    supabaseConfigured: boolean;
+    mode: string;
+  };
+}
 
 export interface SaasSettings {
   brandNameAr: string;
@@ -33,6 +88,15 @@ export interface SaasSettings {
   ambientGlow: boolean;
   glassEffect: boolean;
   founderTier: string;
+  schoolNameAr?: string;
+  schoolNameEn?: string;
+  academicYear?: string;
+  storeNameAr?: string;
+  storeNameEn?: string;
+  storeTaxId?: string;
+  storeRc?: string;
+  storeAddressAr?: string;
+  storeAddressEn?: string;
 }
 
 export interface VipClient {
@@ -131,6 +195,13 @@ export interface MonthlyPoint {
 }
 
 // 1. Schools Module Types
+export interface SchoolGradeItem {
+  subjectAr: string;
+  subjectEn: string;
+  score: number;
+  coeff: number;
+}
+
 export interface SchoolClass {
   id: string;
   nameAr: string;
@@ -154,6 +225,10 @@ export interface SchoolStudent {
   feePaidUsd: number;
   attendance: 'present' | 'absent' | 'late';
   enrolledAt: string;
+  academicYear?: string;
+  termAr?: string;
+  termEn?: string;
+  grades: SchoolGradeItem[];
 }
 
 // 2. Retail Stores & POS Module Types
@@ -173,17 +248,28 @@ export interface RetailProduct {
 export interface RetailSale {
   id: string;
   invoiceNo: string;
+  sku?: string;
   itemNameAr: string;
   itemNameEn: string;
   qty: number;
+  unitPriceUsd?: number;
+  subtotalUsd?: number;
+  discountPct?: number;
+  tvaPct?: number;
+  tvaAmountUsd?: number;
   totalUsd: number;
   profitUsd: number;
   customerName: string;
   paymentMethod: 'cash' | 'cib' | 'card';
+  storeNameAr?: string;
+  storeNameEn?: string;
+  storeTaxId?: string;
+  storeRc?: string;
+  storeAddressAr?: string;
   createdAt: string;
 }
 
-// 3. Accountants & Financial Ledger Module Types
+// 3. Accountants, Budgets & Fixed Assets Types
 export interface AccountingEntry {
   id: string;
   type: 'income' | 'expense';
@@ -206,7 +292,31 @@ export interface AccountantFiling {
   status: 'completed' | 'in_progress' | 'pending';
 }
 
-// 4. Clinics & Appointments Module Types
+export interface AccountingBudget {
+  id: string;
+  categoryAr: string;
+  categoryEn: string;
+  plannedUsd: number;
+  actualUsd: number;
+  period: string;
+}
+
+export interface FixedAsset {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  categoryAr: string;
+  categoryEn: string;
+  acquisitionValueUsd: number;
+  salvageValueUsd: number;
+  usefulLifeYears: number;
+  method: 'straight_line' | 'declining';
+  purchaseDate: string;
+  accumulatedDepreciationUsd: number;
+  postedToLedger: boolean;
+}
+
+// 4. Clinics & 5. Extra Sectors & Payments Types
 export interface ClinicAppointment {
   id: string;
   patientName: string;
@@ -219,7 +329,6 @@ export interface ClinicAppointment {
   status: 'confirmed' | 'waiting' | 'completed' | 'cancelled';
 }
 
-// 5. Custom & Extra Sectors ("وغيرها") Module Types
 export interface CustomSector {
   id: string;
   nameAr: string;
@@ -231,6 +340,34 @@ export interface CustomSector {
   activeAccounts: number;
   growthPct: number;
   status: 'active' | 'vip_concierge';
+}
+
+export interface PaymentTransaction {
+  id: string;
+  tenantId: string;
+  orgNameAr: string;
+  orgNameEn: string;
+  invoiceNo: string;
+  planCode: string;
+  gateway: 'chargily' | 'stripe';
+  billingCycle: 'monthly' | 'yearly';
+  amountUsd: number;
+  amountDzd: number;
+  currency: string;
+  status: 'paid' | 'pending' | 'failed';
+  mode: 'live' | 'sandbox';
+  gatewayRef: string;
+  checkoutUrl?: string;
+  customerEmail: string;
+  createdAt: string;
+}
+
+export interface DemoAccountInfo {
+  email: string;
+  role: string;
+  tenantId: string;
+  fullName: string;
+  tenant: Tenant | null;
 }
 
 export interface SummaryMetrics {
@@ -248,7 +385,6 @@ export interface SummaryMetrics {
   totalSteps: number;
   launchReadiness: number;
   monthlyHistory: MonthlyPoint[];
-  // Multi-Industry Aggregated Metrics
   sectorsCount: number;
   schoolStudentsCount: number;
   schoolCollectedUsd: number;
@@ -260,12 +396,20 @@ export interface SummaryMetrics {
   accountingIncomeUsd: number;
   accountingExpenseUsd: number;
   accountingNetProfitUsd: number;
+  budgetPlannedUsd: number;
+  budgetActualUsd: number;
+  fixedAssetsTotalUsd: number;
+  fixedAssetsNetBookUsd: number;
   clinicAppointmentsCount: number;
   clinicRevenueUsd: number;
   customSectorsRevUsd: number;
 }
 
 export interface AppState {
+  auth: AuthInfo;
+  tenants: Tenant[];
+  demoAccounts: DemoAccountInfo[];
+  billingConfig: BillingConfig;
   settings: SaasSettings;
   clients: VipClient[];
   plans: SaasPlan[];
@@ -274,15 +418,17 @@ export interface AppState {
   conciergeTickets: ConciergeTicket[];
   activity: ActivityEvent[];
   monthlyHistory: MonthlyPoint[];
-  // Multi-Industry Modules
   schoolClasses: SchoolClass[];
   schoolStudents: SchoolStudent[];
   retailProducts: RetailProduct[];
   retailSales: RetailSale[];
   accountingEntries: AccountingEntry[];
   accountantFilings: AccountantFiling[];
+  accountingBudgets: AccountingBudget[];
+  fixedAssets: FixedAsset[];
   clinicAppointments: ClinicAppointment[];
   customSectors: CustomSector[];
+  paymentTransactions: PaymentTransaction[];
   metrics: SummaryMetrics;
 }
 

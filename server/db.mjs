@@ -16,8 +16,11 @@ function hydrateStore(raw) {
   if (!raw || typeof raw !== 'object') return seed;
   const merged = { ...seed, ...raw };
   merged.settings = { ...seed.settings, ...(raw.settings || {}) };
-  // Ensure newly added multi-industry collections exist even on older store.json
+  merged.tenantSettings = { ...seed.tenantSettings, ...(raw.tenantSettings || {}) };
+
   const arrayKeys = [
+    'tenants',
+    'users',
     'clients',
     'plans',
     'tasks',
@@ -31,14 +34,57 @@ function hydrateStore(raw) {
     'retailSales',
     'accountingEntries',
     'accountantFilings',
+    'accountingBudgets',
+    'fixedAssets',
     'clinicAppointments',
     'customSectors',
+    'paymentTransactions',
   ];
   for (const key of arrayKeys) {
     if (!Array.isArray(raw[key])) {
       merged[key] = seed[key];
     }
   }
+
+  // Ensure every operational record has a tenantId for strict isolation
+  const tenantScopedKeys = [
+    'clients',
+    'activity',
+    'schoolClasses',
+    'schoolStudents',
+    'retailProducts',
+    'retailSales',
+    'accountingEntries',
+    'accountantFilings',
+    'accountingBudgets',
+    'fixedAssets',
+    'clinicAppointments',
+    'customSectors',
+    'paymentTransactions',
+  ];
+  for (const key of tenantScopedKeys) {
+    merged[key] = merged[key].map((item) =>
+      item && !item.tenantId ? { ...item, tenantId: 'tnt-founder' } : item
+    );
+  }
+
+  // Ensure schoolStudents have grades array
+  const seedStudentMap = new Map((seed.schoolStudents || []).map((s) => [s.id, s]));
+  merged.schoolStudents = merged.schoolStudents.map((st) => ({
+    academicYear: '2025 / 2026',
+    termAr: 'الفصل الأول',
+    termEn: 'Semester 1',
+    grades: seedStudentMap.get(st.id)?.grades || [
+      { subjectAr: 'اللغة العربية وآدابها', subjectEn: 'Arabic Language', score: 16, coeff: 3 },
+      { subjectAr: 'الرياضيات', subjectEn: 'Mathematics', score: 16, coeff: 3 },
+      { subjectAr: 'العلوم الطبيعية', subjectEn: 'Natural Sciences', score: 16, coeff: 2 },
+      { subjectAr: 'اللغة الفرنسية', subjectEn: 'French Language', score: 15, coeff: 2 },
+      { subjectAr: 'اللغة الإنجليزية', subjectEn: 'English Language', score: 16, coeff: 2 },
+      { subjectAr: 'التربية الإسلامية والمدنية', subjectEn: 'Islamic & Civic Ed.', score: 17, coeff: 1 },
+    ],
+    ...st,
+  }));
+
   return merged;
 }
 
@@ -54,8 +100,11 @@ export function readStore() {
     }
     const raw = fs.readFileSync(STORE_PATH, 'utf-8');
     const parsed = JSON.parse(raw);
-    const hydrated = hydrateStore(parsed);
-    return hydrated;
+    if (!parsed || Number(parsed.schemaVersion || 0) < (seed.schemaVersion || 2)) {
+      writeStore(seed);
+      return seed;
+    }
+    return hydrateStore(parsed);
   } catch {
     const seed = cloneSeed();
     writeStore(seed);
@@ -77,25 +126,105 @@ export function resetStore() {
   return seed;
 }
 
-export function computeSummaryMetrics(store) {
-  const clients = store.clients || [];
+export function getTenantSettings(store, tenantId) {
+  const base = {
+    ...INITIAL_SEED.settings,
+    ...(store.settings || {}),
+  };
+  if (tenantId && store.tenantSettings && store.tenantSettings[tenantId]) {
+    return { ...base, ...store.tenantSettings[tenantId] };
+  }
+  const tenant = (store.tenants || []).find((t) => t.id === tenantId);
+  if (tenant) {
+    return {
+      ...base,
+      brandNameAr: tenant.orgNameAr,
+      brandNameEn: tenant.orgNameEn,
+    };
+  }
+  return base;
+}
+
+export function saveTenantSettings(store, tenantId, patch) {
+  const allowed = [
+    'brandNameAr',
+    'brandNameEn',
+    'taglineAr',
+    'taglineEn',
+    'founderName',
+    'founderNameEn',
+    'founderEmail',
+    'theme',
+    'language',
+    'currency',
+    'ambientGlow',
+    'glassEffect',
+    'schoolNameAr',
+    'schoolNameEn',
+    'academicYear',
+    'storeNameAr',
+    'storeNameEn',
+    'storeTaxId',
+    'storeRc',
+    'storeAddressAr',
+    'storeAddressEn',
+  ];
+  store.tenantSettings = store.tenantSettings || {};
+  const current = getTenantSettings(store, tenantId);
+  const next = { ...current };
+  for (const key of allowed) {
+    if (patch[key] !== undefined) next[key] = patch[key];
+  }
+  store.tenantSettings[tenantId] = next;
+  if (tenantId === 'tnt-founder') {
+    store.settings = { ...(store.settings || {}), ...next };
+  }
+  return next;
+}
+
+/**
+ * Strictly filters any tenant-scoped collection by active tenantId.
+ * When active tenant is 'tnt-founder' (HQ Super-Admin), returns HQ records.
+ * When active tenant is a specific organization (School / Retail / CPA / Clinic / New Org),
+ * returns ONLY that tenant's isolated records!
+ */
+export function filterByTenant(items, tenantId) {
+  const list = Array.isArray(items) ? items : [];
+  if (!tenantId) return list;
+  if (tenantId === 'tnt-founder') {
+    return list.filter((item) => !item.tenantId || item.tenantId === 'tnt-founder');
+  }
+  return list.filter((item) => item.tenantId === tenantId);
+}
+
+export function computeSummaryMetrics(store, tenantId = 'tnt-founder') {
+  const isHq = tenantId === 'tnt-founder';
+  const clients = filterByTenant(store.clients, tenantId);
   const plans = store.plans || [];
-  const schoolStudents = store.schoolStudents || [];
-  const retailProducts = store.retailProducts || [];
-  const retailSales = store.retailSales || [];
-  const accountingEntries = store.accountingEntries || [];
-  const clinicAppointments = store.clinicAppointments || [];
-  const customSectors = store.customSectors || [];
+  const schoolStudents = filterByTenant(store.schoolStudents, tenantId);
+  const retailProducts = filterByTenant(store.retailProducts, tenantId);
+  const retailSales = filterByTenant(store.retailSales, tenantId);
+  const accountingEntries = filterByTenant(store.accountingEntries, tenantId);
+  const accountingBudgets = filterByTenant(store.accountingBudgets, tenantId);
+  const fixedAssets = filterByTenant(store.fixedAssets, tenantId);
+  const clinicAppointments = filterByTenant(store.clinicAppointments, tenantId);
+  const customSectors = filterByTenant(store.customSectors, tenantId);
+  const paymentTransactions = isHq ? (store.paymentTransactions || []) : filterByTenant(store.paymentTransactions, tenantId);
 
   const directClientMrrUsd = clients.reduce((acc, c) => acc + Number(c.mrrUsd || 0), 0);
-  const planMrrUsd = plans.reduce((acc, p) => acc + Number(p.subscribers || 0) * Number(p.priceMonthlyUsd || 0), 0);
+  const planMrrUsd = isHq
+    ? plans.reduce((acc, p) => acc + Number(p.subscribers || 0) * Number(p.priceMonthlyUsd || 0), 0)
+    : paymentTransactions
+        .filter((p) => p.status === 'paid')
+        .reduce((acc, p) => acc + Number(p.amountUsd || 0), 0);
+
   const totalMrrUsd = Math.round(directClientMrrUsd + planMrrUsd);
   const totalArrUsd = totalMrrUsd * 12;
 
   const vipClientsCount =
-    plans.filter((p) => p.vip).reduce((acc, p) => acc + Number(p.subscribers || 0), 0) +
+    (isHq ? plans.filter((p) => p.vip).reduce((acc, p) => acc + Number(p.subscribers || 0), 0) : 0) +
     clients.filter((c) => c.tier === 'DIAMOND' || c.tier === 'PLATINUM').length;
-  const totalSubscribers = plans.reduce((acc, p) => acc + Number(p.subscribers || 0), 0) + clients.length;
+  const totalSubscribers = (isHq ? plans.reduce((acc, p) => acc + Number(p.subscribers || 0), 0) : 0) + clients.length;
 
   const allSteps = (store.roadmap || []).flatMap((p) => p.steps || []);
   const completedSteps = allSteps.filter((s) => s.done).length;
@@ -106,7 +235,7 @@ export function computeSummaryMetrics(store) {
 
   const launchReadiness = Math.min(
     100,
-    Math.round(roadmapPercent * 0.6 + Math.min(clients.length * 2.5, 20) + Math.min(tasksProgress * 0.2, 20))
+    Math.round(roadmapPercent * 0.6 + Math.min((isHq ? 6 : clients.length) * 2.5, 20) + Math.min(tasksProgress * 0.2, 20))
   );
 
   // Schools metrics
@@ -134,19 +263,26 @@ export function computeSummaryMetrics(store) {
     .reduce((acc, e) => acc + Number(e.amountUsd || 0), 0);
   const accountingNetProfitUsd = accountingIncomeUsd - accountingExpenseUsd;
 
+  const budgetPlannedUsd = accountingBudgets.reduce((acc, b) => acc + Number(b.plannedUsd || 0), 0);
+  const budgetActualUsd = accountingBudgets.reduce((acc, b) => acc + Number(b.actualUsd || 0), 0);
+  const fixedAssetsTotalUsd = fixedAssets.reduce((acc, a) => acc + Number(a.acquisitionValueUsd || 0), 0);
+  const fixedAssetsNetBookUsd = fixedAssets.reduce(
+    (acc, a) => acc + Math.max(Number(a.salvageValueUsd || 0), Number(a.acquisitionValueUsd || 0) - Number(a.accumulatedDepreciationUsd || 0)),
+    0
+  );
+
   // Clinics metrics
   const clinicAppointmentsCount = clinicAppointments.length;
   const clinicRevenueUsd = clinicAppointments
     .filter((a) => a.status !== 'cancelled')
     .reduce((acc, a) => acc + Number(a.feeUsd || 0), 0);
 
-  // Custom sectors metrics
   const customSectorsRevUsd = customSectors.reduce((acc, s) => acc + Number(s.monthlyRevUsd || 0), 0);
-  const sectorsCount = 5 + customSectors.length; // Schools + Retail + Accounting + Clinics + CRM + Custom
+  const sectorsCount = isHq ? 5 + customSectors.length : customSectors.length + 1;
 
   const monthlyHistory = (store.monthlyHistory || []).map((item, idx, arr) =>
     idx === arr.length - 1
-      ? { ...item, mrrUsd: totalMrrUsd, vipClients: vipClientsCount }
+      ? { ...item, mrrUsd: totalMrrUsd, vipClients: Math.max(vipClientsCount, clients.length) }
       : item
   );
 
@@ -176,6 +312,10 @@ export function computeSummaryMetrics(store) {
     accountingIncomeUsd,
     accountingExpenseUsd,
     accountingNetProfitUsd,
+    budgetPlannedUsd,
+    budgetActualUsd,
+    fixedAssetsTotalUsd,
+    fixedAssetsNetBookUsd,
     clinicAppointmentsCount,
     clinicRevenueUsd,
     customSectorsRevUsd,
