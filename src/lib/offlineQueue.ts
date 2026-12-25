@@ -97,6 +97,30 @@ export async function flushOfflineQueue(): Promise<FlushResult> {
   }
 }
 
+/** True when the browser reports no connectivity. */
+export function isBrowserOffline(): boolean {
+  return typeof navigator !== 'undefined' && !navigator.onLine;
+}
+
+/** True for transport failures (offline / unreachable), false for server rejections (HTTP errors carry a message). */
+export function isNetworkFailure(err: unknown): boolean {
+  return err instanceof TypeError;
+}
+
+/**
+ * Queues an operation on this device for later idempotent sync.
+ * License-guarded: throws OFFLINE_LICENSE_EXPIRED after the 7-day grace.
+ * Opportunistically flushes (no-op offline; queue is kept on any failure).
+ */
+export async function queueForLaterSync(
+  kind: SyncOperationInput['kind'],
+  payload: Record<string, unknown>
+): Promise<boolean> {
+  await enqueueOfflineOperation(kind, payload);
+  void flushOfflineQueue().catch(() => undefined);
+  return true;
+}
+
 export function registerServiceWorker(): void {
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {

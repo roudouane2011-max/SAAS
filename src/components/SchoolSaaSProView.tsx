@@ -19,6 +19,7 @@ import type { AppState, Language } from '../types';
 import { t } from '../lib/i18n';
 import { formatDzd, formatNumber } from '../lib/format';
 import { api } from '../lib/api';
+import { isBrowserOffline, isNetworkFailure, queueForLaterSync } from '../lib/offlineQueue';
 
 interface Props {
   state: AppState;
@@ -81,11 +82,11 @@ export const SchoolSaaSProView: React.FC<Props> = ({ state, onFullState, onToast
     return { expected, collected, remaining };
   }, [tuitions]);
 
-  const runAction = async (fn: () => Promise<void>, okMsg: string) => {
+  const runAction = async (fn: () => Promise<void>, okMsg: string | (() => string)) => {
     setBusy(true);
     try {
       await fn();
-      onToast(okMsg);
+      onToast(typeof okMsg === 'function' ? okMsg() : okMsg);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'حدث خطأ أثناء العملية');
     } finally {
@@ -267,21 +268,38 @@ export const SchoolSaaSProView: React.FC<Props> = ({ state, onFullState, onToast
             </div>
             <button
               disabled={busy || !tStudent.trim()}
-              onClick={() =>
-                runAction(async () => {
-                  const res = await api.createSchoolTuitionFee({
+              onClick={() => {
+                let queuedOfflineMsg: string | null = null;
+                return runAction(async () => {
+                  const payload = {
                     studentName: tStudent,
                     classNameAr: tClass,
                     termAr: tTerm,
                     amountDzd: Number(tAmount),
                     paidDzd: Number(tPaid),
                     paymentMethod: tMethod,
-                  });
-                  setLastTafqeet(res.tafqeetAr);
-                  onFullState(res.state);
-                  setTStudent('');
-                }, 'تم إصدار وصل الرسوم الدراسية وتسجيل المبلغ ✓')
-              }
+                  };
+                  if (isBrowserOffline()) {
+                    await queueForLaterSync('school_tuition', payload);
+                    queuedOfflineMsg = 'حُفظ الإيصال محلياً على الجهاز وسيُزامَن تلقائياً عند عودة الاتصال ✓';
+                    setTStudent('');
+                    setLastTafqeet('');
+                    return;
+                  }
+                  try {
+                    const res = await api.createSchoolTuitionFee(payload);
+                    setLastTafqeet(res.tafqeetAr);
+                    onFullState(res.state);
+                    setTStudent('');
+                  } catch (err) {
+                    if (!isNetworkFailure(err)) throw err;
+                    await queueForLaterSync('school_tuition', payload);
+                    queuedOfflineMsg = 'انقطع الاتصال — حُفظ الإيصال محلياً وسيُزامَن تلقائياً ✓';
+                    setTStudent('');
+                    setLastTafqeet('');
+                  }
+                }, () => queuedOfflineMsg ?? 'تم إصدار وصل الرسوم الدراسية وتسجيل المبلغ ✓');
+              }}
               className="w-full py-2.5 rounded-2xl font-black text-xs bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 cursor-pointer"
             >
               {t(lang, 'تسجيل التحصيل وإصدار الوصل', 'Enregistrer l’Encaissement', 'Record Tuition Payment')}
