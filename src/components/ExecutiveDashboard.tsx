@@ -7,13 +7,18 @@ import {
   Sparkles,
   ArrowUpLeft,
   ArrowUpRight,
-  Compass,
-  Palette,
+  GraduationCap,
+  Store,
+  Calculator,
+  Stethoscope,
+  Grid2x2,
   RefreshCw,
   Receipt,
   CheckCircle2,
   Clock,
   Gem,
+  Compass,
+  Palette,
 } from 'lucide-react';
 import type { AiAdvisorResponse, AppState, NavTab } from '../types';
 import { formatCompactMoney, formatMoney, getTierMeta } from '../lib/format';
@@ -48,7 +53,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
       const res = await api.getAiAdvisor();
       setAdvisor(res);
     } catch {
-      // silent fallback
+      // silent
     } finally {
       setAdvisorLoading(false);
     }
@@ -56,31 +61,28 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
 
   useEffect(() => {
     loadAdvisor();
-  }, [metrics.mrrUsd, metrics.launchReadiness]);
+  }, [metrics.mrrUsd, metrics.launchReadiness, metrics.retailTotalSalesUsd, metrics.schoolStudentsCount]);
 
   const history = useMemo(() => {
     const base = metrics.monthlyHistory || [];
-    if (base.length >= 6) return base;
-    return state.monthlyHistory || [];
+    return base.length >= 6 ? base : state.monthlyHistory || [];
   }, [metrics.monthlyHistory, state.monthlyHistory]);
 
-  // SVG Chart Calculations
   const chartW = 620;
-  const chartH = 240;
+  const chartH = 230;
   const padX = 46;
-  const padTop = 26;
-  const padBottom = 38;
+  const padTop = 24;
+  const padBottom = 36;
   const innerW = chartW - padX * 2;
   const innerH = chartH - padTop - padBottom;
 
   const values = history.map((d) => (chartMetric === 'mrr' ? d.mrrUsd : d.vipClients));
   const maxVal = Math.max(...values, 10) * 1.15;
-  const minVal = 0;
 
   const points = history.map((d, idx) => {
     const x = padX + (idx / Math.max(1, history.length - 1)) * innerW;
     const val = chartMetric === 'mrr' ? d.mrrUsd : d.vipClients;
-    const y = padTop + innerH - ((val - minVal) / (maxVal - minVal)) * innerH;
+    const y = padTop + innerH - (val / maxVal) * innerH;
     return { x, y, data: d, val };
   });
 
@@ -93,13 +95,16 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
       ? `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${(padTop + innerH).toFixed(1)} L ${points[0].x.toFixed(1)} ${(padTop + innerH).toFixed(1)} Z`
       : '';
 
-  const topVipClients = useMemo(
-    () => [...clients].sort((a, b) => b.mrrUsd - a.mrrUsd).slice(0, 5),
-    [clients]
-  );
-
   const activityIcon = (type: string) => {
     switch (type) {
+      case 'school':
+        return <GraduationCap className="w-4 h-4 theme-amber-text" />;
+      case 'retail':
+        return <Store className="w-4 h-4 theme-emerald-text" />;
+      case 'accounting':
+        return <Calculator className="w-4 h-4" style={{ color: 'var(--accent-bright)' }} />;
+      case 'clinic':
+        return <Stethoscope className="w-4 h-4 text-sky-400" />;
       case 'vip':
         return <Crown className="w-4 h-4 theme-amber-text" />;
       case 'billing':
@@ -110,6 +115,70 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
         return <Users className="w-4 h-4 theme-amber-text" />;
     }
   };
+
+  const ArrowIcon = isRtl ? ArrowUpLeft : ArrowUpRight;
+
+  const sectorCards: {
+    tab: NavTab;
+    titleAr: string;
+    titleEn: string;
+    statAr: string;
+    statEn: string;
+    subAr: string;
+    subEn: string;
+    icon: React.ReactNode;
+  }[] = [
+    {
+      tab: 'schools',
+      titleAr: 'المدارس الخاصة VIP',
+      titleEn: 'Private Schools VIP',
+      statAr: `${metrics.schoolStudentsCount} تلميذ`,
+      statEn: `${metrics.schoolStudentsCount} Students`,
+      subAr: `رسوم محصّلة: ${formatMoney(metrics.schoolCollectedUsd, currency, lang)}`,
+      subEn: `Collected: ${formatMoney(metrics.schoolCollectedUsd, currency, lang)}`,
+      icon: <GraduationCap className="w-5 h-5" />,
+    },
+    {
+      tab: 'retail',
+      titleAr: 'المحلات التجارية و POS',
+      titleEn: 'Retail Stores & POS',
+      statAr: formatMoney(metrics.retailTotalSalesUsd, currency, lang),
+      statEn: formatMoney(metrics.retailTotalSalesUsd, currency, lang),
+      subAr: `أرباح: ${formatMoney(metrics.retailTotalProfitUsd, currency, lang)}`,
+      subEn: `Profit: ${formatMoney(metrics.retailTotalProfitUsd, currency, lang)}`,
+      icon: <Store className="w-5 h-5" />,
+    },
+    {
+      tab: 'accounting',
+      titleAr: 'المحاسبين والمالية',
+      titleEn: 'Accountants & Tax',
+      statAr: formatMoney(metrics.accountingNetProfitUsd, currency, lang),
+      statEn: formatMoney(metrics.accountingNetProfitUsd, currency, lang),
+      subAr: `صافي الربح • ${state.accountantFilings.length} ملفات جباية`,
+      subEn: `Net Profit • ${state.accountantFilings.length} tax filings`,
+      icon: <Calculator className="w-5 h-5" />,
+    },
+    {
+      tab: 'clinics',
+      titleAr: 'العيادات والحجوزات',
+      titleEn: 'Clinics & Bookings',
+      statAr: `${metrics.clinicAppointmentsCount} موعد`,
+      statEn: `${metrics.clinicAppointmentsCount} Bookings`,
+      subAr: `إيراد الكشوفات: ${formatMoney(metrics.clinicRevenueUsd, currency, lang)}`,
+      subEn: `Revenue: ${formatMoney(metrics.clinicRevenueUsd, currency, lang)}`,
+      icon: <Stethoscope className="w-5 h-5" />,
+    },
+    {
+      tab: 'hub',
+      titleAr: 'قطاعات إضافية ("وغيرها")',
+      titleEn: 'More Verticals (& Custom)',
+      statAr: `${metrics.sectorsCount} قطاعات`,
+      statEn: `${metrics.sectorsCount} Sectors`,
+      subAr: 'مطاعم، عقارات، أندية + إضافة قطاعك',
+      subEn: 'Dining, Real Estate, Gyms + Build Yours',
+      icon: <Grid2x2 className="w-5 h-5" />,
+    },
+  ];
 
   return (
     <div className="space-y-6">
@@ -123,7 +192,8 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
 
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-3 max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold border"
+            <div
+              className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold border"
               style={{
                 background: 'var(--accent-soft)',
                 borderColor: 'var(--accent-border-strong)',
@@ -134,51 +204,64 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
               <span>
                 {t(
                   lang,
-                  'منصة SaaS VIP جاهزة للتخصيص والإطلاق التجاري',
-                  'Live VIP SaaS Blueprint & Executive Command Center'
+                  'منظومة SaaS VIP الشاملة: مدارس • محلات • محاسبين • عيادات • شركات • وغيرها',
+                  'Unified VIP SaaS Suite: Schools • Retail POS • Accountants • Clinics • More'
                 )}
               </span>
             </div>
 
             <h2 className="text-2xl sm:text-3xl font-black leading-tight tracking-tight">
-              {t(lang, 'مرحباً بك في مقعد القيادة VIP — ', 'Welcome to your VIP Command Center — ')}
+              {t(lang, 'مرحباً بك في مركز القيادة الشامل VIP — ', 'Welcome to Your All-in-One VIP Command Center — ')}
               <span className="vip-gold-text">
                 {lang === 'ar' ? settings.founderName : settings.founderNameEn}
               </span>
             </h2>
 
-            <p className="text-sm sm:text-base leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+            <p className="text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
               {lang === 'ar'
-                ? 'لقد جهّزنا لك منصة SaaS متكاملة بواجهة VIP فاخرة تشمل لوحة القيادة، إدارة العملاء والكونسيرج، باقات الاشتراك (Stripe + Chargily Pay)، وحاسبة الأرباح، بالإضافة إلى خارطة طريق تفاعلية من 7 مراحل تنفيذية لبناء مشروعك وإطلاقه باحتراف.'
-                : 'Your full-stack VIP SaaS platform is live — featuring an Executive Dashboard, VIP CRM & Concierge, Tiered Billing (Stripe + Chargily Pay), Revenue Simulator, and an interactive 7-phase SaaS Launch Playbook.'}
+                ? 'تم بناء وتفعيل جميع البرامج التي طلبتها داخل منصة واحدة متكاملة بواجهة VIP فاخرة: برامج المدارس الخاصة، المحلات التجارية ونقطة البيع POS، المحاسبين والقيود والضرائب TVA/G50، العيادات والحجوزات، الشركات والكونسيرج، مع إمكانية إضافة أي قطاع آخر تريده.'
+                : 'Every requested business system is live inside one unified luxury VIP platform: Private Schools, Retail Stores & POS, Accountants & VAT/TVA Ledger, Clinics & Bookings, Corporate CRM & Concierge, plus unlimited custom verticals.'}
             </p>
 
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <button
-                onClick={() => onNavigate('roadmap')}
+                onClick={() => onNavigate('hub')}
                 className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm vip-btn-primary"
               >
-                <Compass className="w-4 h-4" />
-                <span>{t(lang, 'استكشف خطوات التنفيذ (7 مراحل)', 'Explore 7-Phase SaaS Playbook')}</span>
+                <Grid2x2 className="w-4 h-4" />
+                <span>{t(lang, 'تصفح كل القطاعات والبرامج', 'Explore All Suites & Verticals')}</span>
+              </button>
+              <button
+                onClick={() => onNavigate('schools')}
+                className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm vip-btn-secondary"
+              >
+                <GraduationCap className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
+                <span>{t(lang, 'المدارس', 'Schools')}</span>
+              </button>
+              <button
+                onClick={() => onNavigate('retail')}
+                className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm vip-btn-secondary"
+              >
+                <Store className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
+                <span>{t(lang, 'المحلات و POS', 'Retail POS')}</span>
+              </button>
+              <button
+                onClick={() => onNavigate('accounting')}
+                className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm vip-btn-secondary"
+              >
+                <Calculator className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
+                <span>{t(lang, 'المحاسبين', 'Accountants')}</span>
               </button>
               <button
                 onClick={() => onNavigate('studio')}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm vip-btn-secondary"
+                className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm vip-btn-secondary"
               >
                 <Palette className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-                <span>{t(lang, 'خصّص هويتك وألوان VIP', 'Customize VIP Brand & Themes')}</span>
-              </button>
-              <button
-                onClick={onOpenConcierge}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm vip-btn-secondary"
-              >
-                <Crown className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-                <span>{t(lang, 'طلب كونسيرج VIP', 'VIP Concierge Desk')}</span>
+                <span>{t(lang, 'تخصيص الهوية', 'Brand Studio')}</span>
               </button>
             </div>
           </div>
 
-          {/* Compact VIP Card Preview on Desktop Hero */}
           <div className="w-full lg:w-[340px] shrink-0">
             <VipMembershipCard
               settings={settings}
@@ -189,17 +272,48 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
         </div>
       </section>
 
-      {/* 2. Executive KPI Cards */}
+      {/* 2. Multi-Industry Operational Suites Quick Launcher */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+        {sectorCards.map((sc) => (
+          <button
+            key={sc.tab}
+            onClick={() => onNavigate(sc.tab)}
+            className="vip-surface-gold vip-card-hover p-4 text-start flex flex-col justify-between gap-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div
+                className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }}
+              >
+                {sc.icon}
+              </div>
+              <ArrowIcon className="w-4 h-4" style={{ color: 'var(--text-muted)' }} />
+            </div>
+            <div>
+              <div className="text-xs font-bold" style={{ color: 'var(--text-secondary)' }}>
+                {lang === 'ar' ? sc.titleAr : sc.titleEn}
+              </div>
+              <div className="text-lg font-black font-mono mt-1 vip-gold-text truncate" dir="ltr">
+                {lang === 'ar' ? sc.statAr : sc.statEn}
+              </div>
+              <div className="text-[11px] mt-1 truncate" style={{ color: 'var(--text-muted)' }}>
+                {lang === 'ar' ? sc.subAr : sc.subEn}
+              </div>
+            </div>
+          </button>
+        ))}
+      </section>
+
+      {/* 3. Executive Aggregate SaaS KPIs */}
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {/* KPI 1: MRR */}
-        <div className="vip-surface-gold vip-card-hover p-5 relative overflow-hidden">
+        <div className="vip-surface-gold vip-card-hover p-5">
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                {t(lang, 'الإيراد الشهري المتكرر (MRR)', 'Monthly Recurring Revenue (MRR)')}
+                {t(lang, 'الإيراد الشهري الشامل (SaaS MRR)', 'Unified SaaS MRR')}
               </div>
-              <div className="mt-2 text-2xl sm:text-[26px] font-black font-mono tracking-tight" dir="ltr">
-                <span className="vip-gold-text">{formatMoney(metrics.mrrUsd, currency, lang)}</span>
+              <div className="mt-2 text-2xl font-black font-mono tracking-tight vip-gold-text" dir="ltr">
+                {formatMoney(metrics.mrrUsd, currency, lang)}
               </div>
             </div>
             <div
@@ -209,53 +323,24 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
               <TrendingUp className="w-5 h-5" />
             </div>
           </div>
-          <div className="mt-4 flex items-center justify-between text-xs">
+          <div className="mt-3 flex items-center justify-between text-xs">
             <span className="inline-flex items-center gap-1 font-bold theme-emerald-text bg-emerald-500/10 px-2 py-0.5 rounded-full">
-              {isRtl ? <ArrowUpLeft className="w-3.5 h-3.5" /> : <ArrowUpRight className="w-3.5 h-3.5" />}
+              <ArrowIcon className="w-3.5 h-3.5" />
               +{metrics.growthRate}%
             </span>
             <span style={{ color: 'var(--text-muted)' }}>
-              {t(lang, 'نمو شهري متسارع', 'MoM VIP Growth')}
+              ARR {formatCompactMoney(metrics.arrUsd, currency, lang)}
             </span>
           </div>
         </div>
 
-        {/* KPI 2: ARR */}
         <div className="vip-surface-gold vip-card-hover p-5">
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                {t(lang, 'الإيراد السنوي المتوقع (ARR)', 'Annual Run Rate (ARR)')}
+                {t(lang, 'المؤسسات والمشتركون VIP', 'Organizations & VIP Subs')}
               </div>
-              <div className="mt-2 text-2xl sm:text-[26px] font-black font-mono tracking-tight" dir="ltr">
-                {formatCompactMoney(metrics.arrUsd, currency, lang)}
-              </div>
-            </div>
-            <div
-              className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
-              style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }}
-            >
-              <Crown className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-4 flex items-center justify-between text-xs">
-            <span className="font-bold" style={{ color: 'var(--accent-bright)' }}>
-              12× MRR {t(lang, 'مضاعف سنوي', 'Annualized')}
-            </span>
-            <span style={{ color: 'var(--text-muted)' }}>
-              {t(lang, 'قيمة سوقية عالية', 'Enterprise Valuation')}
-            </span>
-          </div>
-        </div>
-
-        {/* KPI 3: VIP Subscribers */}
-        <div className="vip-surface-gold vip-card-hover p-5">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                {t(lang, 'المشتركون وعملاء VIP', 'Subscribers & VIP Accounts')}
-              </div>
-              <div className="mt-2 text-2xl sm:text-[26px] font-black font-mono tracking-tight">
+              <div className="mt-2 text-2xl font-black font-mono tracking-tight">
                 {metrics.totalSubscribers}
               </div>
             </div>
@@ -266,24 +351,50 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
               <Users className="w-5 h-5" />
             </div>
           </div>
-          <div className="mt-4 flex items-center justify-between text-xs">
+          <div className="mt-3 flex items-center justify-between text-xs">
             <span className="font-bold theme-amber-text">
-              {metrics.vipClientsCount} {t(lang, 'عميل VIP / ماسي', 'VIP / Diamond')}
+              {metrics.vipClientsCount} {t(lang, 'حساب VIP / ماسي', 'VIP / Diamond')}
             </span>
             <span style={{ color: 'var(--text-muted)' }}>
-              {metrics.activeClientsCount} {t(lang, 'حساب مباشر بالـ CRM', 'direct CRM accounts')}
+              {metrics.activeClientsCount} {t(lang, 'مؤسسة بالـ CRM', 'CRM accounts')}
             </span>
           </div>
         </div>
 
-        {/* KPI 4: Retention & SLA */}
         <div className="vip-surface-gold vip-card-hover p-5">
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                {t(lang, 'الاحتفاظ واستقرار المنصة', 'VIP Retention & SLA')}
+                {t(lang, 'العمليات التشغيلية النشطة', 'Live Operations Tracked')}
               </div>
-              <div className="mt-2 text-2xl sm:text-[26px] font-black font-mono tracking-tight theme-emerald-text">
+              <div className="mt-2 text-2xl font-black font-mono tracking-tight">
+                {metrics.schoolStudentsCount + state.retailProducts.length + state.accountantFilings.length + metrics.clinicAppointmentsCount}
+              </div>
+            </div>
+            <div
+              className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
+              style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }}
+            >
+              <Crown className="w-5 h-5" />
+            </div>
+          </div>
+          <div className="mt-3 flex items-center justify-between text-xs">
+            <span className="font-bold" style={{ color: 'var(--accent-bright)' }}>
+              {metrics.sectorsCount} {t(lang, 'قطاعات مترابطة', 'connected verticals')}
+            </span>
+            <span style={{ color: 'var(--text-muted)' }}>
+              {t(lang, 'تحديث فوري DB', 'Live DB sync')}
+            </span>
+          </div>
+        </div>
+
+        <div className="vip-surface-gold vip-card-hover p-5">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
+                {t(lang, 'الاحتفاظ وجاهزية الإطلاق', 'Retention & Launch Score')}
+              </div>
+              <div className="mt-2 text-2xl font-black font-mono tracking-tight theme-emerald-text">
                 {metrics.retentionRate}%
               </div>
             </div>
@@ -291,40 +402,32 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
               <ShieldCheck className="w-5 h-5" />
             </div>
           </div>
-          <div className="mt-4 flex items-center justify-between text-xs">
-            <span className="font-mono theme-emerald-text font-bold">
-              SLA {metrics.uptime}%
+          <div className="mt-3 flex items-center justify-between text-xs">
+            <span className="font-mono font-bold theme-emerald-text">
+              {t(lang, 'جاهزية', 'Ready')} {metrics.launchReadiness}%
             </span>
             <span style={{ color: 'var(--text-muted)' }}>
-              Churn {metrics.churnRate}%
+              SLA {metrics.uptime}%
             </span>
           </div>
         </div>
       </section>
 
-      {/* 3. Analytics Chart + Executive AI Advisor */}
+      {/* 4. Revenue Chart + Multi-Industry AI Advisor */}
       <section className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        {/* Revenue Growth Interactive SVG Chart */}
         <div className="xl:col-span-8 vip-surface-gold p-5 sm:p-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
             <div>
               <h3 className="text-base sm:text-lg font-extrabold">
-                {t(lang, 'مسار نمو الإيرادات وعملاء VIP', 'Revenue & VIP Subscriber Trajectory')}
+                {t(lang, 'مسار نمو إيرادات المنظومة الشاملة VIP', 'All-in-One VIP Revenue & Subscriber Growth')}
               </h3>
               <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                {t(
-                  lang,
-                  'مرّر المؤشر فوق النقاط لاستعراض الأداء الشهري بدقة',
-                  'Hover over each month to inspect exact monthly telemetry'
-                )}
+                {t(lang, 'مرّر المؤشر فوق النقاط لاستعراض النمو الشهري', 'Hover points to inspect monthly growth')}
               </p>
             </div>
             <div
               className="inline-flex rounded-xl p-1 border text-xs font-bold self-start"
-              style={{
-                background: 'var(--bg-surface-elevated)',
-                borderColor: 'var(--border-subtle)',
-              }}
+              style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}
             >
               <button
                 onClick={() => setChartMetric('mrr')}
@@ -349,31 +452,18 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
             </div>
           </div>
 
-          {/* Hover summary strip */}
           <div className="flex items-center justify-between text-xs mb-3 px-1">
-            <div className="flex items-center gap-2">
-              <span
-                className="w-2.5 h-2.5 rounded-full"
-                style={{ background: 'var(--accent-primary)' }}
-              />
-              <span style={{ color: 'var(--text-secondary)' }}>
-                {hoveredIdx !== null
-                  ? `${
-                      lang === 'ar'
-                        ? history[hoveredIdx].monthAr
-                        : history[hoveredIdx].monthEn
-                    }: ${
-                      chartMetric === 'mrr'
-                        ? formatMoney(history[hoveredIdx].mrrUsd, currency, lang)
-                        : `${history[hoveredIdx].vipClients} ${t(lang, 'عميل VIP', 'VIP clients')}`
-                    }`
-                  : t(
-                      lang,
-                      'آخر 6 أشهر — نمو متصاعد بنسبة +343%',
-                      'Last 6 Months — Compounding +343% trajectory'
-                    )}
-              </span>
-            </div>
+            <span style={{ color: 'var(--text-secondary)' }}>
+              {hoveredIdx !== null
+                ? `${
+                    lang === 'ar' ? history[hoveredIdx].monthAr : history[hoveredIdx].monthEn
+                  }: ${
+                    chartMetric === 'mrr'
+                      ? formatMoney(history[hoveredIdx].mrrUsd, currency, lang)
+                      : `${history[hoveredIdx].vipClients} ${t(lang, 'عميل VIP', 'VIP clients')}`
+                  }`
+                : t(lang, 'نمو متسارع عبر جميع القطاعات المفعّلة', 'Compounding multi-vertical growth')}
+            </span>
             <span className="font-mono font-bold" style={{ color: 'var(--accent-bright)' }} dir="ltr">
               {chartMetric === 'mrr'
                 ? formatMoney(metrics.mrrUsd, currency, lang)
@@ -382,12 +472,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
           </div>
 
           <div className="w-full overflow-x-auto">
-            <svg
-              viewBox={`0 0 ${chartW} ${chartH}`}
-              className="w-full h-[230px] select-none"
-              role="img"
-              aria-label="Revenue chart"
-            >
+            <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-[220px] select-none">
               <defs>
                 <linearGradient id="vipAreaGrad" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="var(--accent-primary)" stopOpacity="0.38" />
@@ -400,7 +485,6 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
                 </linearGradient>
               </defs>
 
-              {/* Horizontal gridlines */}
               {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
                 const y = padTop + innerH * (1 - ratio);
                 return (
@@ -416,10 +500,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
                 );
               })}
 
-              {/* Area fill */}
               {areaPath && <path d={areaPath} fill="url(#vipAreaGrad)" />}
-
-              {/* Smooth line */}
               {linePath && (
                 <path
                   d={linePath}
@@ -431,7 +512,6 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
                 />
               )}
 
-              {/* Interactive data points */}
               {points.map((pt, idx) => {
                 const isHovered = hoveredIdx === idx;
                 return (
@@ -441,14 +521,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
                     onMouseLeave={() => setHoveredIdx(null)}
                     className="cursor-pointer"
                   >
-                    {/* Invisible generous hover zone */}
-                    <rect
-                      x={pt.x - 32}
-                      y={padTop}
-                      width={64}
-                      height={innerH + 24}
-                      fill="transparent"
-                    />
+                    <rect x={pt.x - 30} y={padTop} width={60} height={innerH + 24} fill="transparent" />
                     {isHovered && (
                       <line
                         x1={pt.x}
@@ -470,7 +543,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
                     />
                     <text
                       x={pt.x}
-                      y={chartH - 12}
+                      y={chartH - 10}
                       textAnchor="middle"
                       fontSize="12"
                       fontWeight={isHovered ? 700 : 500}
@@ -485,7 +558,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
           </div>
         </div>
 
-        {/* Executive AI Strategic Advisor */}
+        {/* AI Strategic Advisor */}
         <div className="xl:col-span-4 vip-surface-gold p-5 sm:p-6 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between gap-2 mb-4">
@@ -498,10 +571,10 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
                 </div>
                 <div>
                   <h3 className="text-base font-extrabold">
-                    {t(lang, 'المستشار التنفيذي الذكي VIP', 'VIP Executive AI Advisor')}
+                    {t(lang, 'المستشار التنفيذي متعدد القطاعات', 'Multi-Vertical AI Advisor')}
                   </h3>
                   <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                    {t(lang, 'تحليل مباشر لمؤشرات مشروعك الحالية', 'Live analysis based on your metrics')}
+                    {t(lang, 'توصيات ذكية حسب أرقام مشاريعك الحالية', 'Live strategic insights from your data')}
                   </div>
                 </div>
               </div>
@@ -509,7 +582,6 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
                 onClick={loadAdvisor}
                 disabled={advisorLoading}
                 className="p-2 rounded-xl vip-btn-secondary"
-                title={t(lang, 'تحديث التحليل', 'Refresh insights')}
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${advisorLoading ? 'animate-spin' : ''}`} />
               </button>
@@ -525,10 +597,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
                 <div
                   key={idx}
                   className="p-3.5 rounded-xl border"
-                  style={{
-                    background: 'var(--bg-surface-elevated)',
-                    borderColor: 'var(--border-subtle)',
-                  }}
+                  style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}
                 >
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <span className="text-xs font-extrabold" style={{ color: 'var(--accent-bright)' }}>
@@ -536,10 +605,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
                     </span>
                     <span
                       className="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0"
-                      style={{
-                        background: 'var(--accent-soft)',
-                        color: 'var(--accent-bright)',
-                      }}
+                      style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }}
                     >
                       {rec.impact}
                     </span>
@@ -552,33 +618,35 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
             </div>
           </div>
 
-          <button
-            onClick={() => onNavigate('roadmap')}
-            className="mt-4 w-full py-2.5 px-4 rounded-xl text-xs font-bold vip-btn-secondary flex items-center justify-center gap-2"
-          >
-            <Compass className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-            <span>
-              {t(
-                lang,
-                `فتح خطة الإطلاق (${metrics.launchReadiness}% مكتمل)`,
-                `Open Launch Blueprint (${metrics.launchReadiness}% ready)`
-              )}
-            </span>
-          </button>
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <button
+              onClick={() => onNavigate('roadmap')}
+              className="py-2.5 px-3 rounded-xl text-xs font-bold vip-btn-secondary flex items-center justify-center gap-1.5"
+            >
+              <Compass className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
+              <span>{t(lang, 'خارطة الإطلاق', 'Playbook')}</span>
+            </button>
+            <button
+              onClick={onOpenConcierge}
+              className="py-2.5 px-3 rounded-xl text-xs font-bold vip-btn-primary flex items-center justify-center gap-1.5"
+            >
+              <Crown className="w-4 h-4" />
+              <span>{t(lang, 'كونسيرج VIP', 'VIP Desk')}</span>
+            </button>
+          </div>
         </div>
       </section>
 
-      {/* 4. Bottom Row: Top VIP Clients & Live Activity */}
+      {/* 5. Bottom Row: Live Multi-Sector Activity & Top Organizations */}
       <section className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        {/* Top VIP Accounts */}
         <div className="xl:col-span-7 vip-surface-gold p-5 sm:p-6">
           <div className="flex items-center justify-between mb-4">
             <div>
               <h3 className="text-base font-extrabold">
-                {t(lang, 'نخبة العملاء VIP (Diamond & Platinum)', 'Top VIP Accounts (Diamond & Platinum)')}
+                {t(lang, 'المؤسسات المشتركة عبر جميع القطاعات', 'Client Organizations Across Verticals')}
               </h3>
               <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                {t(lang, 'أعلى الحسابات مساهمة في الإيراد الشهري', 'Highest contributing accounts to MRR')}
+                {t(lang, 'مدارس، محلات، مكاتب محاسبة، عيادات، وشركات', 'Schools, retail stores, CPA offices, clinics & enterprises')}
               </p>
             </div>
             <button
@@ -590,16 +658,13 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
           </div>
 
           <div className="space-y-2.5">
-            {topVipClients.map((client) => {
+            {clients.slice(0, 5).map((client) => {
               const meta = getTierMeta(client.tier, lang);
               return (
                 <div
                   key={client.id}
-                  className="flex items-center justify-between gap-3 p-3.5 rounded-xl border transition-colors"
-                  style={{
-                    background: 'var(--bg-surface-elevated)',
-                    borderColor: 'var(--border-subtle)',
-                  }}
+                  className="flex items-center justify-between gap-3 p-3.5 rounded-xl border"
+                  style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
@@ -621,7 +686,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-3 shrink-0">
+                  <div className="flex items-center gap-2.5 shrink-0">
                     <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${meta.badgeClass}`}>
                       {meta.label}
                     </span>
@@ -635,11 +700,10 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
           </div>
         </div>
 
-        {/* Live VIP Activity Stream */}
         <div className="xl:col-span-5 vip-surface-gold p-5 sm:p-6">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-base font-extrabold">
-              {t(lang, 'سجل النشاط التنفيذي المباشر', 'Live VIP Executive Activity')}
+              {t(lang, 'النشاط المباشر عبر كل القطاعات', 'Live Multi-Sector Activity')}
             </h3>
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold theme-emerald-text">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
@@ -647,15 +711,12 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
             </span>
           </div>
 
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             {activity.slice(0, 6).map((ev) => (
               <div
                 key={ev.id}
                 className="flex items-start gap-3 p-3 rounded-xl border"
-                style={{
-                  background: 'var(--bg-surface-elevated)',
-                  borderColor: 'var(--border-subtle)',
-                }}
+                style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}
               >
                 <div
                   className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5"

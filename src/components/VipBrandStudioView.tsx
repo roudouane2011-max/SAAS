@@ -23,40 +23,40 @@ interface BrandStudioProps {
 
 const NICHE_PRESETS = [
   {
-    id: 'vip-crm',
-    labelAr: 'CRM وإدارة الشركات VIP',
-    labelEn: 'VIP B2B CRM & Ops',
-    brandNameAr: 'رِواق VIP',
-    brandNameEn: 'RIWAQ VIP',
-    taglineAr: 'منصة إدارة العملاء والصفقات التنفيذية للشركات الطموحة',
-    taglineEn: 'Executive B2B CRM & Deal Command Center',
+    id: 'all-in-one',
+    labelAr: 'المنظومة الشاملة (مدارس + محلات + محاسبين + غيرها)',
+    labelEn: 'All-in-One Multi-Sector Suite',
+    brandNameAr: 'نُخبة الشاملة VIP',
+    brandNameEn: 'NOKHBA ALL-IN-ONE VIP',
+    taglineAr: 'منظومة SaaS VIP المتكاملة: مدارس خاصة، محلات تجارية، محاسبة، عيادات وشركات',
+    taglineEn: 'Unified VIP SaaS Suite: Schools, Retail POS, Accounting, Clinics & CRM',
   },
   {
-    id: 'vip-clinic',
-    labelAr: 'حجوزات وعيادات فاخرة',
-    labelEn: 'Luxury Clinics & Booking',
-    brandNameAr: 'إيلاف كلينك VIP',
-    brandNameEn: 'ELAF CLINIC VIP',
-    taglineAr: 'نظام إدارة العيادات والحجوزات الفاخرة وتجربة المرضى',
-    taglineEn: 'Luxury Clinic Booking & Private Patient Suite',
+    id: 'schools',
+    labelAr: 'منصة المدارس الخاصة VIP',
+    labelEn: 'Private Schools VIP',
+    brandNameAr: 'منارة سكول VIP',
+    brandNameEn: 'MANARA SCHOOLS VIP',
+    taglineAr: 'نظام إدارة المدارس الخاصة، التلاميذ، الأقساط وإشعارات أولياء الأمور',
+    taglineEn: 'Private School Management, Tuition & Parent Portal VIP',
   },
   {
-    id: 'vip-agency',
-    labelAr: 'وكالات وخدمات رقمية',
-    labelEn: 'Digital Agency & Clients',
-    brandNameAr: 'سيادة ديجيتال VIP',
-    brandNameEn: 'SIYADA DIGITAL VIP',
-    taglineAr: 'بوابة إدارة مشاريع الوكالات والفوترة والكونسيرج',
-    taglineEn: 'Agency Client Portal, Billing & VIP Concierge',
+    id: 'retail',
+    labelAr: 'منصة المحلات التجارية و POS VIP',
+    labelEn: 'Retail Stores & POS VIP',
+    brandNameAr: 'رِواق ستورز VIP',
+    brandNameEn: 'RIWAQ RETAIL POS VIP',
+    taglineAr: 'نقطة بيع سريعة، إدارة مخزون وفواتير ذهبية للمحلات والمتاجر',
+    taglineEn: 'Fast Retail POS, Smart Inventory & Luxury Billing VIP',
   },
   {
-    id: 'vip-academy',
-    labelAr: 'منصة تعليم واستشارات VIP',
-    labelEn: 'Elite Academy & Advisory',
-    brandNameAr: 'مِداد التعليمي VIP',
-    brandNameEn: 'MIDAD ELITE VIP',
-    taglineAr: 'منصة الاشتراكات التعليمية والاستشارات التنفيذية',
-    taglineEn: 'Executive Knowledge & Advisory Membership Platform',
+    id: 'accounting',
+    labelAr: 'منصة المحاسبين والجباية VIP',
+    labelEn: 'Accountants & CPA VIP',
+    brandNameAr: 'الميزان المالي VIP',
+    brandNameEn: 'AL MIZAN CPA VIP',
+    taglineAr: 'برنامج المحاسبين المعتمدين، القيود اليومية، الضرائب TVA و G50',
+    taglineEn: 'Certified CPA Ledger, VAT/TVA Tax & Financial Advisory VIP',
   },
 ];
 
@@ -79,10 +79,7 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
     founderEmail: settings.founderEmail,
   });
 
-  const livePreviewSettings: SaasSettings = {
-    ...settings,
-    ...draft,
-  };
+  const livePreviewSettings: SaasSettings = { ...settings, ...draft };
 
   const handleSaveBrand = (e: React.FormEvent) => {
     e.preventDefault();
@@ -106,17 +103,12 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
     setDraft((prev) => ({ ...prev, ...patch }));
     onUpdateSettings(patch);
     onToast(
-      t(
-        lang,
-        `تم تطبيق هوية "${preset.labelAr}" فوراً!`,
-        `Applied "${preset.labelEn}" SaaS identity live!`
-      )
+      t(lang, `تم تطبيق هوية "${preset.labelAr}" فوراً!`, `Applied "${preset.labelEn}" identity live!`)
     );
   };
 
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
       <div className="vip-hero-banner p-6">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1.5">
@@ -127,15 +119,15 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
             <h2 className="text-xl sm:text-2xl font-black">
               {t(
                 lang,
-                'صمّم هوية مشروعك SaaS الخاصة بلمسة فاخرة',
-                'Make This VIP SaaS 100% Yours in Real Time'
+                'خصّص اسم منظومتك وألوانها الفاخرة وهويتك الخاصة',
+                'Customize Your Multi-Sector VIP SaaS Identity Live'
               )}
             </h2>
             <p className="text-xs sm:text-sm max-w-2xl" style={{ color: 'var(--text-secondary)' }}>
               {t(
                 lang,
-                'غيّر اسم منصتك، ثيم الألوان الملكي، اللغة، العملة، واضغط على أحد القوالب المقترحة لترى كيف تتحول الواجهة بالكامل لتناسب فكرة مشروعك الخاص.',
-                'Customize your SaaS name, VIP luxury palette, language, currency, or apply a ready-made niche preset and watch the entire platform transform live.'
+                'غيّر اسم منصتك، اختر ثيم الألوان الملكي، اللغة، العملة، أو جرّب أحد قوالب المدارس والمحلات والمحاسبين لترى الهوية تتغير بالكامل أمامك.',
+                'Change your SaaS brand name, luxury palette, language, currency, or apply a Schools / Retail / CPA preset live.'
               )}
             </p>
           </div>
@@ -149,11 +141,11 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
         </div>
       </div>
 
-      {/* Quick SaaS Niche Presets */}
+      {/* Quick Presets */}
       <div className="vip-surface-gold p-5">
         <div className="flex items-center gap-2 text-sm font-extrabold mb-3">
           <Wand2 className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-          <span>{t(lang, 'أفكار وقوالب جاهزة لتخصيص منصتك فوراً:', 'Instant SaaS Niche Identity Presets:')}</span>
+          <span>{t(lang, 'هويات جاهزة لمجالاتك (اضغط للتطبيق الفوري):', 'Instant VIP Industry Identity Presets:')}</span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
           {NICHE_PRESETS.map((preset) => (
@@ -161,10 +153,7 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
               key={preset.id}
               onClick={() => applyPreset(preset)}
               className="p-3.5 rounded-xl border text-start transition-all vip-card-hover"
-              style={{
-                background: 'var(--bg-surface-elevated)',
-                borderColor: 'var(--accent-border)',
-              }}
+              style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--accent-border)' }}
             >
               <div className="text-sm font-extrabold" style={{ color: 'var(--accent-bright)' }}>
                 {lang === 'ar' ? preset.brandNameAr : preset.brandNameEn}
@@ -177,11 +166,9 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
         </div>
       </div>
 
-      {/* Main Customizer Grid */}
+      {/* Customizer Grid */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        {/* Form Controls */}
         <div className="xl:col-span-7 vip-surface-gold p-5 sm:p-6 space-y-6">
-          {/* 1. Brand Identity Form */}
           <form onSubmit={handleSaveBrand} className="space-y-4">
             <h3 className="text-base font-extrabold flex items-center gap-2">
               <Crown className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
@@ -190,9 +177,7 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-xs font-bold mb-1.5">
-                  {t(lang, 'اسم المنصة (عربي)', 'Brand Name (Arabic)')}
-                </label>
+                <label className="block text-xs font-bold mb-1.5">{t(lang, 'اسم المنصة (عربي)', 'Brand Name (AR)')}</label>
                 <input
                   value={draft.brandNameAr}
                   onChange={(e) => setDraft({ ...draft, brandNameAr: e.target.value })}
@@ -200,9 +185,7 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold mb-1.5">
-                  {t(lang, 'اسم المنصة (English)', 'Brand Name (English)')}
-                </label>
+                <label className="block text-xs font-bold mb-1.5">{t(lang, 'اسم المنصة (English)', 'Brand Name (EN)')}</label>
                 <input
                   value={draft.brandNameEn}
                   onChange={(e) => setDraft({ ...draft, brandNameEn: e.target.value })}
@@ -214,9 +197,7 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-xs font-bold mb-1.5">
-                  {t(lang, 'الوصف المختصر (عربي)', 'Tagline (Arabic)')}
-                </label>
+                <label className="block text-xs font-bold mb-1.5">{t(lang, 'الوصف المختصر (عربي)', 'Tagline (AR)')}</label>
                 <input
                   value={draft.taglineAr}
                   onChange={(e) => setDraft({ ...draft, taglineAr: e.target.value })}
@@ -224,9 +205,7 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold mb-1.5">
-                  {t(lang, 'الوصف المختصر (English)', 'Tagline (English)')}
-                </label>
+                <label className="block text-xs font-bold mb-1.5">{t(lang, 'الوصف المختصر (English)', 'Tagline (EN)')}</label>
                 <input
                   value={draft.taglineEn}
                   onChange={(e) => setDraft({ ...draft, taglineEn: e.target.value })}
@@ -238,9 +217,7 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               <div>
-                <label className="block text-xs font-bold mb-1.5">
-                  {t(lang, 'اسم المؤسس (عربي)', 'Founder Name (AR)')}
-                </label>
+                <label className="block text-xs font-bold mb-1.5">{t(lang, 'اسم المؤسس (عربي)', 'Founder Name (AR)')}</label>
                 <input
                   value={draft.founderName}
                   onChange={(e) => setDraft({ ...draft, founderName: e.target.value })}
@@ -248,9 +225,7 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold mb-1.5">
-                  {t(lang, 'اسم المؤسس (EN)', 'Founder Name (EN)')}
-                </label>
+                <label className="block text-xs font-bold mb-1.5">{t(lang, 'اسم المؤسس (EN)', 'Founder Name (EN)')}</label>
                 <input
                   value={draft.founderNameEn}
                   onChange={(e) => setDraft({ ...draft, founderNameEn: e.target.value })}
@@ -259,9 +234,7 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold mb-1.5">
-                  {t(lang, 'البريد الرسمي', 'Official Email')}
-                </label>
+                <label className="block text-xs font-bold mb-1.5">{t(lang, 'البريد الرسمي', 'Official Email')}</label>
                 <input
                   value={draft.founderEmail}
                   onChange={(e) => setDraft({ ...draft, founderEmail: e.target.value })}
@@ -271,10 +244,7 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
               </div>
             </div>
 
-            <button
-              type="submit"
-              className="px-5 py-2.5 rounded-xl text-sm vip-btn-primary flex items-center gap-2"
-            >
+            <button type="submit" className="px-5 py-2.5 rounded-xl text-sm vip-btn-primary flex items-center gap-2">
               <Sparkles className="w-4 h-4" />
               <span>{t(lang, 'حفظ الهوية وتطبيقها فوراً', 'Save & Apply VIP Identity')}</span>
             </button>
@@ -282,11 +252,8 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
 
           <div className="h-px" style={{ background: 'var(--border-subtle)' }} />
 
-          {/* 2. Theme Selector */}
           <div className="space-y-3">
-            <h3 className="text-base font-extrabold">
-              {t(lang, 'اختر طابع الواجهة VIP', 'Select Luxury VIP Theme')}
-            </h3>
+            <h3 className="text-base font-extrabold">{t(lang, 'اختر طابع الواجهة VIP', 'Select Luxury VIP Theme')}</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {VIP_THEMES.map((th) => {
                 const active = settings.theme === th.id;
@@ -310,9 +277,7 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
                       {active && <Check className="w-5 h-5 text-white drop-shadow" />}
                     </span>
                     <div className="min-w-0">
-                      <div className="font-extrabold text-sm">
-                        {lang === 'ar' ? th.nameAr : th.nameEn}
-                      </div>
+                      <div className="font-extrabold text-sm">{lang === 'ar' ? th.nameAr : th.nameEn}</div>
                       <div className="text-xs truncate" style={{ color: 'var(--text-muted)' }}>
                         {lang === 'ar' ? th.descAr : th.descEn}
                       </div>
@@ -323,12 +288,8 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
             </div>
           </div>
 
-          {/* 3. Language, Currency & Luxury Effects */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div
-              className="p-4 rounded-xl border space-y-2.5"
-              style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}
-            >
+            <div className="p-4 rounded-xl border space-y-2.5" style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}>
               <div className="text-xs font-bold flex items-center gap-1.5">
                 <Globe className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
                 <span>{t(lang, 'لغة الواجهة والاتجاه (RTL / LTR)', 'Interface Language & Direction')}</span>
@@ -350,10 +311,7 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
               </div>
             </div>
 
-            <div
-              className="p-4 rounded-xl border space-y-2.5"
-              style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}
-            >
+            <div className="p-4 rounded-xl border space-y-2.5" style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}>
               <div className="text-xs font-bold flex items-center gap-1.5">
                 <Coins className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
                 <span>{t(lang, 'عملة عرض الأرقام والأسعار', 'Display Currency')}</span>
@@ -377,27 +335,16 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
           </div>
         </div>
 
-        {/* Live VIP Preview Column */}
         <div className="xl:col-span-5 space-y-5">
           <div className="vip-surface-gold p-5 sm:p-6 space-y-4">
             <div className="text-xs font-bold" style={{ color: 'var(--accent-bright)' }}>
               {t(lang, 'معاينة مباشرة — بطاقة المؤسس التنفيذية VIP', 'Live Preview — VIP Executive Founder Pass')}
             </div>
-            <VipMembershipCard
-              settings={livePreviewSettings}
-              readinessScore={metrics.launchReadiness}
-            />
+            <VipMembershipCard settings={livePreviewSettings} readinessScore={metrics.launchReadiness} />
 
-            <div
-              className="p-4 rounded-xl border space-y-2 text-xs"
-              style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}
-            >
-              <div className="font-extrabold text-sm">
-                {lang === 'ar' ? draft.brandNameAr : draft.brandNameEn}
-              </div>
-              <p style={{ color: 'var(--text-secondary)' }}>
-                {lang === 'ar' ? draft.taglineAr : draft.taglineEn}
-              </p>
+            <div className="p-4 rounded-xl border space-y-2 text-xs" style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}>
+              <div className="font-extrabold text-sm">{lang === 'ar' ? draft.brandNameAr : draft.brandNameEn}</div>
+              <p style={{ color: 'var(--text-secondary)' }}>{lang === 'ar' ? draft.taglineAr : draft.taglineEn}</p>
               <div className="pt-2 border-t flex items-center justify-between font-mono text-[11px]" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
                 <span>{draft.founderEmail}</span>
                 <span>{settings.theme.toUpperCase()}</span>

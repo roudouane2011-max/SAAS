@@ -25,6 +25,15 @@ interface ClientsViewProps {
   onToast: (msg: string) => void;
 }
 
+const SECTOR_LABELS: Record<string, { ar: string; en: string }> = {
+  all: { ar: 'كل القطاعات', en: 'All Sectors' },
+  schools: { ar: 'مدارس خاصة', en: 'Schools' },
+  retail: { ar: 'محلات تجارية', en: 'Retail Stores' },
+  accounting: { ar: 'محاسبين', en: 'Accountants' },
+  clinics: { ar: 'عيادات', en: 'Clinics' },
+  business: { ar: 'شركات ووكالات', en: 'Businesses' },
+};
+
 export const VipClientsView: React.FC<ClientsViewProps> = ({
   state,
   openAddModalInitially,
@@ -37,11 +46,11 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
   const currency = settings.currency;
 
   const [search, setSearch] = useState('');
+  const [sectorFilter, setSectorFilter] = useState<string>('all');
   const [tierFilter, setTierFilter] = useState<'ALL' | ClientTier>('ALL');
   const [showAddModal, setShowAddModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // Add Client Form
   const [form, setForm] = useState({
     name: '',
     nameEn: '',
@@ -49,12 +58,12 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
     email: '',
     countryAr: 'الجزائر — غرداية',
     countryEn: 'Algeria — Ghardaia',
+    sector: 'schools',
     tier: 'DIAMOND' as ClientTier,
     mrrUsd: 250,
     status: 'vip_concierge',
   });
 
-  // Concierge Form
   const [conciergeSubject, setConciergeSubject] = useState('');
 
   const modalOpen = showAddModal || Boolean(openAddModalInitially);
@@ -65,6 +74,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
 
   const filtered = useMemo(() => {
     return clients.filter((c) => {
+      const matchesSector = sectorFilter === 'all' || (c.sector || 'business') === sectorFilter;
       const matchesTier = tierFilter === 'ALL' || c.tier === tierFilter;
       const q = search.trim().toLowerCase();
       const matchesSearch =
@@ -74,9 +84,9 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
         c.email.toLowerCase().includes(q) ||
         c.countryAr.toLowerCase().includes(q) ||
         c.countryEn.toLowerCase().includes(q);
-      return matchesTier && matchesSearch;
+      return matchesSector && matchesTier && matchesSearch;
     });
-  }, [clients, tierFilter, search]);
+  }, [clients, sectorFilter, tierFilter, search]);
 
   const handleAddClient = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,7 +97,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
         ...form,
         nameEn: form.nameEn.trim() || form.name.trim(),
         contactEn: form.contact.trim() || 'VIP Director',
-        mrrUsd: Number(form.mrrUsd) || 100,
+        mrrUsd: Number(form.mrrUsd) || 150,
       });
       onStatePatch({
         clients: res.clients,
@@ -101,6 +111,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
         email: '',
         countryAr: 'الجزائر — غرداية',
         countryEn: 'Algeria — Ghardaia',
+        sector: 'schools',
         tier: 'DIAMOND',
         mrrUsd: 250,
         status: 'vip_concierge',
@@ -109,8 +120,8 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
       onToast(
         t(
           lang,
-          'تمت إضافة عميل VIP جديد وتحديث الإيراد الشهري بنجاح!',
-          'New VIP client added and MRR updated live!'
+          'تمت إضافة المؤسسة VIP الجديدة وتحديث الإيراد الشهري بنجاح!',
+          'New VIP organization added and MRR updated live!'
         )
       );
     } catch (err) {
@@ -124,15 +135,11 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
     const nextStatus = current === 'vip_concierge' ? 'active' : 'vip_concierge';
     try {
       const res = await api.updateClient(id, { status: nextStatus });
-      onStatePatch({
-        clients: res.clients,
-        activity: res.activity,
-        metrics: res.metrics,
-      });
+      onStatePatch({ clients: res.clients, activity: res.activity, metrics: res.metrics });
       onToast(
         nextStatus === 'vip_concierge'
-          ? t(lang, 'تم تفعيل كونسيرج VIP الفوري لهذا العميل', 'VIP Concierge priority activated')
-          : t(lang, 'تم تحديث حالة العميل إلى نشط', 'Client updated to Active')
+          ? t(lang, 'تم تفعيل كونسيرج VIP الفوري لهذه المؤسسة', 'VIP Concierge priority activated')
+          : t(lang, 'تم تحديث الحالة إلى نشط', 'Account updated to Active')
       );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Error');
@@ -143,19 +150,15 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
     const order: ClientTier[] = ['PRO', 'GOLD', 'PLATINUM', 'DIAMOND'];
     const nextTier = order[Math.min(order.length - 1, order.indexOf(currentTier) + 1)];
     if (nextTier === currentTier) return;
-    const priceMap: Record<ClientTier, number> = { PRO: 95, GOLD: 160, PLATINUM: 260, DIAMOND: 490 };
+    const priceMap: Record<ClientTier, number> = { PRO: 120, GOLD: 195, PLATINUM: 290, DIAMOND: 450 };
     try {
       const res = await api.updateClient(id, {
         tier: nextTier,
         mrrUsd: priceMap[nextTier],
         status: nextTier === 'DIAMOND' ? 'vip_concierge' : 'active',
       });
-      onStatePatch({
-        clients: res.clients,
-        activity: res.activity,
-        metrics: res.metrics,
-      });
-      onToast(t(lang, 'تمت ترقية باقة العميل VIP بنجاح!', 'Client upgraded to higher VIP tier!'));
+      onStatePatch({ clients: res.clients, activity: res.activity, metrics: res.metrics });
+      onToast(t(lang, 'تمت ترقية باقة المؤسسة VIP بنجاح!', 'Organization upgraded to higher VIP tier!'));
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Error');
     }
@@ -164,12 +167,8 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
   const handleDelete = async (id: string) => {
     try {
       const res = await api.deleteClient(id);
-      onStatePatch({
-        clients: res.clients,
-        activity: res.activity,
-        metrics: res.metrics,
-      });
-      onToast(t(lang, 'تم حذف العميل من السجل', 'Client removed'));
+      onStatePatch({ clients: res.clients, activity: res.activity, metrics: res.metrics });
+      onToast(t(lang, 'تم حذف المؤسسة من السجل', 'Account removed'));
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Error');
     }
@@ -180,10 +179,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
     if (!conciergeSubject.trim()) return;
     try {
       const res = await api.createConciergeTicket(conciergeSubject.trim());
-      onStatePatch({
-        conciergeTickets: res.conciergeTickets,
-        activity: res.activity,
-      });
+      onStatePatch({ conciergeTickets: res.conciergeTickets, activity: res.activity });
       setConciergeSubject('');
       onToast(
         t(
@@ -201,19 +197,18 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* VIP CRM Header & Filters */}
       <div className="vip-surface-gold p-5 sm:p-6">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h2 className="text-lg sm:text-xl font-extrabold flex items-center gap-2">
               <Crown className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
-              <span>{t(lang, 'إدارة العملاء والكونسيرج VIP', 'VIP Clients & Concierge CRM')}</span>
+              <span>{t(lang, 'سجل المؤسسات والعملاء والكونسيرج VIP', 'Multi-Sector VIP Clients & Concierge CRM')}</span>
             </h2>
             <p className="text-xs sm:text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
               {t(
                 lang,
-                'تابع حسابات الماس والبلاتين، فعّل خدمة الكونسيرج الفورية، وأضف عملاء جدد لترى تأثيرهم الفوري على MRR.',
-                'Manage Diamond & Platinum VIP clients, activate priority concierge, and onboard accounts with live MRR updates.'
+                'إدارة موحدة لعملاء المدارس الخاصة، المحلات التجارية، مكاتب المحاسبة، العيادات، والشركات مع دعم كونسيرج ماسي 24/7.',
+                'Unified CRM for private schools, retail stores, CPA offices, clinics & enterprises with 24/7 Diamond Concierge.'
               )}
             </p>
           </div>
@@ -222,12 +217,33 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
             className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm vip-btn-primary shrink-0"
           >
             <Plus className="w-4 h-4" />
-            <span>{t(lang, 'إضافة عميل VIP جديد', 'Add New VIP Client')}</span>
+            <span>{t(lang, 'إضافة مؤسسة / عميل VIP', 'Add VIP Organization')}</span>
           </button>
         </div>
 
-        {/* Search & Tier Filter Pills */}
-        <div className="mt-5 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        {/* Sector Filter Row */}
+        <div className="mt-5 flex items-center gap-1.5 flex-wrap">
+          {Object.entries(SECTOR_LABELS).map(([key, labels]) => {
+            const active = sectorFilter === key;
+            return (
+              <button
+                key={key}
+                onClick={() => setSectorFilter(key)}
+                className="px-3 py-1.5 rounded-xl text-xs font-bold transition-all"
+                style={{
+                  background: active ? 'var(--accent-gradient)' : 'var(--bg-surface-elevated)',
+                  color: active ? 'var(--accent-btn-text)' : 'var(--text-secondary)',
+                  border: active ? '1px solid transparent' : '1px solid var(--border-subtle)',
+                }}
+              >
+                {lang === 'ar' ? labels.ar : labels.en}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Search & Tier Filter */}
+        <div className="mt-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-md">
             <Search
               className="w-4 h-4 absolute top-1/2 -translate-y-1/2 start-3.5"
@@ -236,7 +252,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={t(lang, 'ابحث بالاسم، البريد، أو الدولة...', 'Search by client, email, or country...')}
+              placeholder={t(lang, 'ابحث بالمدرسة، المحل، المكتب، البريد، أو المدينة...', 'Search organization, email, or city...')}
               className="vip-input w-full py-2.5 ps-10 pe-4 text-sm"
             />
           </div>
@@ -244,17 +260,16 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
           <div className="flex items-center gap-1.5 flex-wrap">
             {tiers.map((tr) => {
               const active = tierFilter === tr;
-              const label =
-                tr === 'ALL' ? t(lang, 'الكل', 'All') : getTierMeta(tr, lang).label;
+              const label = tr === 'ALL' ? t(lang, 'كل الباقات', 'All Tiers') : getTierMeta(tr, lang).label;
               return (
                 <button
                   key={tr}
                   onClick={() => setTierFilter(tr)}
                   className="px-3 py-1.5 rounded-xl text-xs font-bold transition-all"
                   style={{
-                    background: active ? 'var(--accent-gradient)' : 'var(--bg-surface-elevated)',
-                    color: active ? 'var(--accent-btn-text)' : 'var(--text-secondary)',
-                    border: active ? '1px solid transparent' : '1px solid var(--border-subtle)',
+                    background: active ? 'var(--accent-soft)' : 'var(--bg-surface-elevated)',
+                    color: active ? 'var(--accent-bright)' : 'var(--text-secondary)',
+                    border: active ? '1px solid var(--accent-border-strong)' : '1px solid var(--border-subtle)',
                   }}
                 >
                   {label}
@@ -269,6 +284,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
           {filtered.map((client) => {
             const meta = getTierMeta(client.tier, lang);
             const isConcierge = client.status === 'vip_concierge';
+            const secLabel = SECTOR_LABELS[client.sector || 'business'] || SECTOR_LABELS.business;
             return (
               <div
                 key={client.id}
@@ -296,7 +312,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
                           {lang === 'ar' ? client.name : client.nameEn}
                         </div>
                         <div className="text-xs truncate" style={{ color: 'var(--text-muted)' }}>
-                          {lang === 'ar' ? client.contact : client.contactEn}
+                          {lang === 'ar' ? secLabel.ar : secLabel.en} • {lang === 'ar' ? client.contact : client.contactEn}
                         </div>
                       </div>
                     </div>
@@ -350,8 +366,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
                     </button>
                     <button
                       onClick={() => handleDelete(client.id)}
-                      title={t(lang, 'حذف', 'Delete')}
-                      className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/10 transition-colors"
+                      className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/10"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -378,7 +393,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
                 {t(lang, 'مكتب الكونسيرج الخاص VIP 24/7', 'VIP 24/7 Private Concierge Desk')}
               </h3>
               <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                {t(lang, 'طلبات التخصيص، بوابات الدفع، و White-Label', 'Custom domains, payment gateways & VIP setup')}
+                {t(lang, 'تخصيص المدارس، طابعات POS، الجباية، و White-Label', 'Custom school SMS, POS printers, tax filings & domains')}
               </div>
             </div>
           </div>
@@ -390,8 +405,8 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
               onChange={(e) => setConciergeSubject(e.target.value)}
               placeholder={t(
                 lang,
-                'مثال: أريد تفعيل بوابة الدفع الذهبية CIB لعملائي في الجزائر وربط الفواتير التلقائية...',
-                'e.g., Enable Edahabia/CIB checkout for Algeria + automated VIP PDF invoices...'
+                'مثال: أريد تفعيل إشعارات هاتفية لأولياء الأمور في المدارس وربط طابعة حرارية للمحلات...',
+                'e.g., Enable automated school SMS alerts & barcode POS printers for retail clients...'
               )}
               className="vip-input w-full p-3 text-sm resize-none"
             />
@@ -414,10 +429,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
               <div
                 key={ticket.id}
                 className="p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                style={{
-                  background: 'var(--bg-surface-elevated)',
-                  borderColor: 'var(--accent-border)',
-                }}
+                style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--accent-border)' }}
               >
                 <div>
                   <div className="flex items-center gap-2">
@@ -439,7 +451,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
                   className="text-xs font-bold px-3 py-1 rounded-full shrink-0 self-start sm:self-center"
                   style={{
                     background: ticket.status === 'completed' ? 'rgba(16,185,129,0.16)' : 'var(--accent-soft)',
-                    color: ticket.status === 'completed' ? '#34d399' : 'var(--accent-bright)',
+                    color: ticket.status === 'completed' ? 'var(--success)' : 'var(--accent-bright)',
                   }}
                 >
                   {ticket.status === 'completed'
@@ -466,7 +478,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-extrabold flex items-center gap-2">
                 <Crown className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
-                <span>{t(lang, 'إضافة عميل VIP جديد', 'Onboard New VIP Client')}</span>
+                <span>{t(lang, 'إضافة مؤسسة / عميل VIP جديد', 'Onboard New VIP Organization')}</span>
               </h3>
               <button onClick={closeModal} className="p-1.5 rounded-lg opacity-75 hover:opacity-100">
                 <X className="w-5 h-5" />
@@ -477,13 +489,13 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold mb-1">
-                    {t(lang, 'اسم المؤسسة / العميل (عربي)', 'Client / Company Name (AR)')}
+                    {t(lang, 'اسم المؤسسة / العميل', 'Organization / Client Name')}
                   </label>
                   <input
                     required
                     value={form.name}
                     onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    placeholder={t(lang, 'مثال: مؤسسة الأصيل الحديثة', 'e.g. Al Aseel Group')}
+                    placeholder={t(lang, 'مثال: مدرسة الفجر الخاصة / مجمع النور التجاري', 'e.g. Al Fajr Private School')}
                     className="vip-input w-full px-3 py-2 text-sm"
                   />
                 </div>
@@ -494,7 +506,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
                   <input
                     value={form.nameEn}
                     onChange={(e) => setForm({ ...form, nameEn: e.target.value })}
-                    placeholder="Al Aseel Group"
+                    placeholder="Al Fajr School"
                     className="vip-input w-full px-3 py-2 text-sm"
                   />
                 </div>
@@ -502,9 +514,21 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold mb-1">
-                    {t(lang, 'الشخص المسؤول', 'Contact Person')}
-                  </label>
+                  <label className="block text-xs font-bold mb-1">{t(lang, 'القطاع / النشاط', 'Industry Vertical')}</label>
+                  <select
+                    value={form.sector}
+                    onChange={(e) => setForm({ ...form, sector: e.target.value })}
+                    className="vip-input w-full px-3 py-2 text-sm"
+                  >
+                    <option value="schools">{t(lang, 'مدرسة خاصة', 'Private School')}</option>
+                    <option value="retail">{t(lang, 'محل تجاري / متجر', 'Retail Store')}</option>
+                    <option value="accounting">{t(lang, 'مكتب محاسبة', 'Accounting Office')}</option>
+                    <option value="clinics">{t(lang, 'عيادة طبية / حجوزات', 'Clinic / Booking')}</option>
+                    <option value="business">{t(lang, 'شركة / وكالة / أخرى', 'Enterprise / Agency')}</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold mb-1">{t(lang, 'الشخص المسؤول', 'Contact Person')}</label>
                   <input
                     value={form.contact}
                     onChange={(e) => setForm({ ...form, contact: e.target.value })}
@@ -512,25 +536,21 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
                     className="vip-input w-full px-3 py-2 text-sm"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-bold mb-1">
-                    {t(lang, 'البريد الإلكتروني', 'Email')}
-                  </label>
-                  <input
-                    type="email"
-                    value={form.email}
-                    onChange={(e) => setForm({ ...form, email: e.target.value })}
-                    placeholder="vip@company.com"
-                    className="vip-input w-full px-3 py-2 text-sm"
-                  />
-                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-bold mb-1">
-                    {t(lang, 'باقة VIP', 'VIP Tier')}
-                  </label>
+                  <label className="block text-xs font-bold mb-1">{t(lang, 'البريد الإلكتروني', 'Email')}</label>
+                  <input
+                    type="email"
+                    value={form.email}
+                    onChange={(e) => setForm({ ...form, email: e.target.value })}
+                    placeholder="vip@org.dz"
+                    className="vip-input w-full px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold mb-1">{t(lang, 'باقة VIP', 'VIP Tier')}</label>
                   <select
                     value={form.tier}
                     onChange={(e) => setForm({ ...form, tier: e.target.value as ClientTier })}
@@ -543,9 +563,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold mb-1">
-                    {t(lang, 'الاشتراك ($/شهر)', 'MRR ($/mo)')}
-                  </label>
+                  <label className="block text-xs font-bold mb-1">{t(lang, 'الاشتراك ($/شهر)', 'MRR ($/mo)')}</label>
                   <input
                     type="number"
                     min={10}
@@ -554,40 +572,25 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
                     className="vip-input w-full px-3 py-2 text-sm font-mono"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-bold mb-1">
-                    {t(lang, 'المدينة / البلد', 'City / Country')}
-                  </label>
-                  <input
-                    value={lang === 'ar' ? form.countryAr : form.countryEn}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        countryAr: e.target.value,
-                        countryEn: e.target.value,
-                      })
-                    }
-                    className="vip-input w-full px-3 py-2 text-sm"
-                  />
-                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold mb-1">{t(lang, 'المدينة / البلد', 'City / Country')}</label>
+                <input
+                  value={lang === 'ar' ? form.countryAr : form.countryEn}
+                  onChange={(e) =>
+                    setForm({ ...form, countryAr: e.target.value, countryEn: e.target.value })
+                  }
+                  className="vip-input w-full px-3 py-2 text-sm"
+                />
               </div>
 
               <div className="flex items-center justify-end gap-2.5 pt-3">
-                <button
-                  type="button"
-                  onClick={closeModal}
-                  className="px-4 py-2 rounded-xl text-sm vip-btn-secondary"
-                >
+                <button type="button" onClick={closeModal} className="px-4 py-2 rounded-xl text-sm vip-btn-secondary">
                   {t(lang, 'إلغاء', 'Cancel')}
                 </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-5 py-2 rounded-xl text-sm vip-btn-primary"
-                >
-                  {submitting
-                    ? t(lang, 'جاري الحفظ...', 'Saving...')
-                    : t(lang, 'حفظ وإضافة VIP', 'Save VIP Client')}
+                <button type="submit" disabled={submitting} className="px-5 py-2 rounded-xl text-sm vip-btn-primary">
+                  {submitting ? t(lang, 'جاري الحفظ...', 'Saving...') : t(lang, 'حفظ وإضافة VIP', 'Save VIP Account')}
                 </button>
               </div>
             </form>

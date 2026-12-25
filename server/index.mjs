@@ -18,19 +18,19 @@ app.use(express.json({ limit: '1mb' }));
 function pushActivity(store, type, textAr, textEn) {
   store.activity = store.activity || [];
   store.activity.unshift({
-    id: `act-${Date.now()}`,
+    id: `act-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     type,
     textAr,
     textEn,
     timeAr: 'الآن',
     timeEn: 'Just now',
   });
-  store.activity = store.activity.slice(0, 15);
+  store.activity = store.activity.slice(0, 20);
 }
 
 // Health check
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'nokhba-vip-saas', time: new Date().toISOString() });
+  res.json({ ok: true, service: 'nokhba-all-in-one-vip-saas', time: new Date().toISOString() });
 });
 
 // Full hydrated state
@@ -73,12 +73,9 @@ app.put('/api/settings', (req, res) => {
   res.json({ settings: store.settings, metrics: computeSummaryMetrics(store) });
 });
 
-// Clients CRUD
-app.get('/api/clients', (_req, res) => {
-  const store = readStore();
-  res.json({ clients: store.clients, metrics: computeSummaryMetrics(store) });
-});
-
+// ========================
+// UNIFIED VIP CLIENTS CRM
+// ========================
 app.post('/api/clients', (req, res) => {
   const store = readStore();
   const {
@@ -89,6 +86,7 @@ app.post('/api/clients', (req, res) => {
     email,
     countryAr,
     countryEn,
+    sector = 'business',
     tier = 'GOLD',
     mrrUsd = 120,
     status = 'active',
@@ -107,6 +105,7 @@ app.post('/api/clients', (req, res) => {
     email: String(email || 'vip@client.com').trim(),
     countryAr: String(countryAr || 'الجزائر — غرداية').trim(),
     countryEn: String(countryEn || 'Algeria — Ghardaia').trim(),
+    sector: String(sector || 'business'),
     tier: ['DIAMOND', 'PLATINUM', 'GOLD', 'PRO'].includes(tier) ? tier : 'GOLD',
     mrrUsd: Math.max(5, Number(mrrUsd) || 100),
     status: ['vip_concierge', 'active', 'trial'].includes(status) ? status : 'active',
@@ -117,8 +116,8 @@ app.post('/api/clients', (req, res) => {
   pushActivity(
     store,
     'client',
-    `إضافة عميل VIP جديد "${newClient.name}" في باقة ${newClient.tier} (+$${newClient.mrrUsd} MRR)`,
-    `New VIP client "${newClient.nameEn}" onboarded on ${newClient.tier} (+$${newClient.mrrUsd} MRR)`
+    `إضافة مؤسسة جديدة "${newClient.name}" في باقة ${newClient.tier} (+$${newClient.mrrUsd} MRR)`,
+    `New VIP organization "${newClient.nameEn}" onboarded on ${newClient.tier} (+$${newClient.mrrUsd} MRR)`
   );
   writeStore(store);
   res.status(201).json({
@@ -140,7 +139,7 @@ app.patch('/api/clients/:id', (req, res) => {
     store,
     'vip',
     `تحديث حساب العميل "${updated.name}" (${updated.tier})`,
-    `Updated client "${updated.nameEn}" (${updated.tier})`
+    `Updated organization "${updated.nameEn}" (${updated.tier})`
   );
   writeStore(store);
   res.json({
@@ -156,12 +155,6 @@ app.delete('/api/clients/:id', (req, res) => {
   const target = store.clients.find((c) => c.id === req.params.id);
   if (!target) return res.status(404).json({ error: 'Client not found' });
   store.clients = store.clients.filter((c) => c.id !== req.params.id);
-  pushActivity(
-    store,
-    'client',
-    `إزالة حساب العميل "${target.name}" من القائمة`,
-    `Removed client "${target.nameEn}" from directory`
-  );
   writeStore(store);
   res.json({
     clients: store.clients,
@@ -170,21 +163,485 @@ app.delete('/api/clients/:id', (req, res) => {
   });
 });
 
-// Plans & VIP subscription simulation
-app.get('/api/plans', (_req, res) => {
+// ========================
+// 1. PRIVATE SCHOOLS MODULE
+// ========================
+app.post('/api/schools/students', (req, res) => {
   const store = readStore();
-  res.json({ plans: store.plans, metrics: computeSummaryMetrics(store) });
-});
+  const {
+    name,
+    nameEn,
+    classId,
+    guardianName,
+    guardianPhone,
+    feeTotalUsd = 135,
+    feePaidUsd = 0,
+    attendance = 'present',
+  } = req.body;
 
-app.patch('/api/plans/:id', (req, res) => {
-  const store = readStore();
-  const plan = store.plans.find((p) => p.id === req.params.id);
-  if (!plan) return res.status(404).json({ error: 'Plan not found' });
-  Object.assign(plan, req.body);
+  if (!name || !String(name).trim()) {
+    return res.status(400).json({ error: 'اسم التلميذ مطلوب' });
+  }
+
+  const cls =
+    store.schoolClasses.find((c) => c.id === classId) ||
+    store.schoolClasses[0] || {
+      id: 'cls-1',
+      nameAr: 'قسم عام',
+      nameEn: 'General Class',
+      monthlyFeeUsd: 45,
+    };
+
+  const student = {
+    id: `stu-${Date.now()}`,
+    name: String(name).trim(),
+    nameEn: String(nameEn || name).trim(),
+    classId: cls.id,
+    classNameAr: cls.nameAr,
+    classNameEn: cls.nameEn,
+    guardianName: String(guardianName || 'ولي الأمر').trim(),
+    guardianPhone: String(guardianPhone || '0550-00-00-00').trim(),
+    feeTotalUsd: Math.max(10, Number(feeTotalUsd) || 135),
+    feePaidUsd: Math.max(0, Number(feePaidUsd) || 0),
+    attendance: ['present', 'absent', 'late'].includes(attendance) ? attendance : 'present',
+    enrolledAt: new Date().toISOString().slice(0, 10),
+  };
+
+  store.schoolStudents.unshift(student);
+  pushActivity(
+    store,
+    'school',
+    `تسجيل تلميذ جديد "${student.name}" في ${student.classNameAr}`,
+    `New student "${student.nameEn}" enrolled in ${student.classNameEn}`
+  );
   writeStore(store);
-  res.json({ plans: store.plans, metrics: computeSummaryMetrics(store) });
+  res.status(201).json({
+    student,
+    schoolStudents: store.schoolStudents,
+    schoolClasses: store.schoolClasses,
+    activity: store.activity,
+    metrics: computeSummaryMetrics(store),
+  });
 });
 
+app.patch('/api/schools/students/:id', (req, res) => {
+  const store = readStore();
+  const student = store.schoolStudents.find((s) => s.id === req.params.id);
+  if (!student) return res.status(404).json({ error: 'Student not found' });
+
+  if (req.body.attendance && ['present', 'absent', 'late'].includes(req.body.attendance)) {
+    student.attendance = req.body.attendance;
+  }
+  if (req.body.payAmountUsd && Number(req.body.payAmountUsd) > 0) {
+    const amt = Number(req.body.payAmountUsd);
+    student.feePaidUsd = Math.min(student.feeTotalUsd, Number(student.feePaidUsd) + amt);
+    pushActivity(
+      store,
+      'school',
+      `تحصيل قسط دراسي بقيمة $${amt} للتلميذ "${student.name}"`,
+      `Tuition payment of $${amt} collected for "${student.nameEn}"`
+    );
+  }
+  if (req.body.feeTotalUsd !== undefined) student.feeTotalUsd = Number(req.body.feeTotalUsd);
+  if (req.body.guardianPhone) student.guardianPhone = String(req.body.guardianPhone);
+  if (req.body.guardianName) student.guardianName = String(req.body.guardianName);
+
+  writeStore(store);
+  res.json({
+    student,
+    schoolStudents: store.schoolStudents,
+    activity: store.activity,
+    metrics: computeSummaryMetrics(store),
+  });
+});
+
+app.delete('/api/schools/students/:id', (req, res) => {
+  const store = readStore();
+  store.schoolStudents = store.schoolStudents.filter((s) => s.id !== req.params.id);
+  writeStore(store);
+  res.json({
+    schoolStudents: store.schoolStudents,
+    metrics: computeSummaryMetrics(store),
+  });
+});
+
+app.post('/api/schools/classes', (req, res) => {
+  const store = readStore();
+  const { nameAr, nameEn, teacherAr, teacherEn, room, monthlyFeeUsd = 45 } = req.body;
+  if (!nameAr || !String(nameAr).trim()) {
+    return res.status(400).json({ error: 'اسم القسم مطلوب' });
+  }
+  const cls = {
+    id: `cls-${Date.now()}`,
+    nameAr: String(nameAr).trim(),
+    nameEn: String(nameEn || nameAr).trim(),
+    teacherAr: String(teacherAr || 'أ. المعلم').trim(),
+    teacherEn: String(teacherEn || teacherAr || 'Teacher').trim(),
+    room: String(room || 'A-05').trim(),
+    monthlyFeeUsd: Math.max(10, Number(monthlyFeeUsd) || 45),
+  };
+  store.schoolClasses.push(cls);
+  writeStore(store);
+  res.status(201).json({ schoolClasses: store.schoolClasses });
+});
+
+// ========================
+// 2. RETAIL STORES & POS
+// ========================
+app.post('/api/retail/products', (req, res) => {
+  const store = readStore();
+  const {
+    nameAr,
+    nameEn,
+    sku,
+    categoryAr = 'منتجات عامة',
+    categoryEn = 'General',
+    sellPriceUsd = 40,
+    costPriceUsd = 22,
+    stock = 15,
+    minStockAlert = 5,
+  } = req.body;
+
+  if (!nameAr && !nameEn) return res.status(400).json({ error: 'اسم المنتج مطلوب' });
+
+  const product = {
+    id: `prd-${Date.now()}`,
+    nameAr: String(nameAr || nameEn).trim(),
+    nameEn: String(nameEn || nameAr).trim(),
+    sku: String(sku || `SKU-${Math.floor(100 + Math.random() * 899)}`).toUpperCase().trim(),
+    categoryAr: String(categoryAr).trim(),
+    categoryEn: String(categoryEn || categoryAr).trim(),
+    sellPriceUsd: Math.max(1, Number(sellPriceUsd) || 40),
+    costPriceUsd: Math.max(0, Number(costPriceUsd) || 20),
+    stock: Math.max(0, Number(stock) || 10),
+    minStockAlert: Math.max(1, Number(minStockAlert) || 5),
+  };
+  store.retailProducts.unshift(product);
+  writeStore(store);
+  res.status(201).json({
+    product,
+    retailProducts: store.retailProducts,
+    metrics: computeSummaryMetrics(store),
+  });
+});
+
+app.patch('/api/retail/products/:id', (req, res) => {
+  const store = readStore();
+  const product = store.retailProducts.find((p) => p.id === req.params.id);
+  if (!product) return res.status(404).json({ error: 'Product not found' });
+
+  if (req.body.restockBy) {
+    product.stock += Math.max(1, Number(req.body.restockBy));
+  }
+  if (req.body.sellPriceUsd !== undefined) product.sellPriceUsd = Number(req.body.sellPriceUsd);
+  if (req.body.stock !== undefined) product.stock = Math.max(0, Number(req.body.stock));
+  writeStore(store);
+  res.json({
+    product,
+    retailProducts: store.retailProducts,
+    metrics: computeSummaryMetrics(store),
+  });
+});
+
+app.delete('/api/retail/products/:id', (req, res) => {
+  const store = readStore();
+  store.retailProducts = store.retailProducts.filter((p) => p.id !== req.params.id);
+  writeStore(store);
+  res.json({
+    retailProducts: store.retailProducts,
+    metrics: computeSummaryMetrics(store),
+  });
+});
+
+app.post('/api/retail/sale', (req, res) => {
+  const store = readStore();
+  const { productId, qty = 1, customerName = 'زبون نقدي', paymentMethod = 'cash' } = req.body;
+  const product = store.retailProducts.find((p) => p.id === productId);
+  if (!product) return res.status(404).json({ error: 'المنتج غير موجود / Product not found' });
+
+  const quantity = Math.max(1, Number(qty) || 1);
+  if (product.stock < quantity) {
+    return res.status(400).json({ error: 'الكمية المطلوبة أكبر من المخزون المتوفر!' });
+  }
+
+  product.stock -= quantity;
+  const totalUsd = Math.round(product.sellPriceUsd * quantity);
+  const profitUsd = Math.round((product.sellPriceUsd - product.costPriceUsd) * quantity);
+  const invoiceNo = `POS-${Math.floor(1043 + Math.random() * 900)}`;
+  const now = new Date();
+  const createdAt = `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 5)}`;
+
+  const sale = {
+    id: `sal-${Date.now()}`,
+    invoiceNo,
+    itemNameAr: product.nameAr,
+    itemNameEn: product.nameEn,
+    qty: quantity,
+    totalUsd,
+    profitUsd,
+    customerName: String(customerName || 'زبون نقدي').trim(),
+    paymentMethod: ['cash', 'cib', 'card'].includes(paymentMethod) ? paymentMethod : 'cash',
+    createdAt,
+  };
+
+  store.retailSales.unshift(sale);
+  pushActivity(
+    store,
+    'retail',
+    `عملية بيع جديدة POS (${invoiceNo}): ${product.nameAr} × ${quantity} بقيمة $${totalUsd}`,
+    `Retail POS sale (${invoiceNo}): ${product.nameEn} × ${quantity} ($${totalUsd})`
+  );
+  writeStore(store);
+  res.status(201).json({
+    sale,
+    retailProducts: store.retailProducts,
+    retailSales: store.retailSales,
+    activity: store.activity,
+    metrics: computeSummaryMetrics(store),
+  });
+});
+
+// ========================
+// 3. ACCOUNTANTS & LEDGER
+// ========================
+app.post('/api/accounting/entries', (req, res) => {
+  const store = readStore();
+  const {
+    type = 'income',
+    categoryAr = 'إيرادات عامة',
+    categoryEn = 'General Income',
+    labelAr,
+    labelEn,
+    amountUsd,
+    reference,
+  } = req.body;
+
+  if ((!labelAr && !labelEn) || !Number(amountUsd)) {
+    return res.status(400).json({ error: 'يرجى إدخال البيان والمبلغ' });
+  }
+
+  const entry = {
+    id: `acc-${Date.now()}`,
+    type: type === 'expense' ? 'expense' : 'income',
+    categoryAr: String(categoryAr).trim(),
+    categoryEn: String(categoryEn || categoryAr).trim(),
+    labelAr: String(labelAr || labelEn).trim(),
+    labelEn: String(labelEn || labelAr).trim(),
+    amountUsd: Math.max(1, Number(amountUsd)),
+    date: new Date().toISOString().slice(0, 10),
+    reference: String(reference || `JRN-${Math.floor(1000 + Math.random() * 8999)}`).toUpperCase().trim(),
+  };
+  store.accountingEntries.unshift(entry);
+  pushActivity(
+    store,
+    'accounting',
+    `قيد محاسبي جديد (${entry.type === 'income' ? 'إيراد' : 'مصروف'}): ${entry.labelAr} بقيمة $${entry.amountUsd}`,
+    `New ledger ${entry.type}: ${entry.labelEn} ($${entry.amountUsd})`
+  );
+  writeStore(store);
+  res.status(201).json({
+    entry,
+    accountingEntries: store.accountingEntries,
+    activity: store.activity,
+    metrics: computeSummaryMetrics(store),
+  });
+});
+
+app.delete('/api/accounting/entries/:id', (req, res) => {
+  const store = readStore();
+  store.accountingEntries = store.accountingEntries.filter((e) => e.id !== req.params.id);
+  writeStore(store);
+  res.json({
+    accountingEntries: store.accountingEntries,
+    metrics: computeSummaryMetrics(store),
+  });
+});
+
+app.post('/api/accounting/filings', (req, res) => {
+  const store = readStore();
+  const { clientName, filingTypeAr, filingTypeEn, dueDate, feeUsd = 95 } = req.body;
+  if (!clientName || !filingTypeAr) {
+    return res.status(400).json({ error: 'اسم الزبون ونوع التصريح مطلوبان' });
+  }
+  const filing = {
+    id: `fil-${Date.now()}`,
+    clientName: String(clientName).trim(),
+    filingTypeAr: String(filingTypeAr).trim(),
+    filingTypeEn: String(filingTypeEn || filingTypeAr).trim(),
+    dueDate: String(dueDate || new Date().toISOString().slice(0, 10)),
+    feeUsd: Math.max(10, Number(feeUsd) || 95),
+    status: 'pending',
+  };
+  store.accountantFilings.unshift(filing);
+  writeStore(store);
+  res.status(201).json({
+    filing,
+    accountantFilings: store.accountantFilings,
+  });
+});
+
+app.patch('/api/accounting/filings/:id', (req, res) => {
+  const store = readStore();
+  const filing = store.accountantFilings.find((f) => f.id === req.params.id);
+  if (!filing) return res.status(404).json({ error: 'Filing not found' });
+  if (req.body.status && ['completed', 'in_progress', 'pending'].includes(req.body.status)) {
+    filing.status = req.body.status;
+  } else {
+    filing.status = filing.status === 'completed' ? 'pending' : 'completed';
+  }
+  if (filing.status === 'completed') {
+    pushActivity(
+      store,
+      'accounting',
+      `تم إنجاز التصريح الجبائي "${filing.filingTypeAr}" لزبون ${filing.clientName} ✓`,
+      `Tax filing "${filing.filingTypeEn}" completed for ${filing.clientName} ✓`
+    );
+  }
+  writeStore(store);
+  res.json({
+    filing,
+    accountantFilings: store.accountantFilings,
+    activity: store.activity,
+  });
+});
+
+// ========================
+// 4. CLINICS & APPOINTMENTS
+// ========================
+app.post('/api/clinics/appointments', (req, res) => {
+  const store = readStore();
+  const {
+    patientName,
+    doctorAr = 'د. مريم بوزيد',
+    doctorEn = 'Dr. Meriem Bouzid',
+    specialtyAr = 'كشف VIP عام',
+    specialtyEn = 'VIP Consultation',
+    time = '14:00',
+    feeUsd = 40,
+  } = req.body;
+
+  if (!patientName || !String(patientName).trim()) {
+    return res.status(400).json({ error: 'اسم المريض مطلوب' });
+  }
+
+  const appointment = {
+    id: `apt-${Date.now()}`,
+    patientName: String(patientName).trim(),
+    doctorAr: String(doctorAr).trim(),
+    doctorEn: String(doctorEn || doctorAr).trim(),
+    specialtyAr: String(specialtyAr).trim(),
+    specialtyEn: String(specialtyEn || specialtyAr).trim(),
+    time: String(time || '14:00'),
+    feeUsd: Math.max(10, Number(feeUsd) || 40),
+    status: 'confirmed',
+  };
+  store.clinicAppointments.unshift(appointment);
+  pushActivity(
+    store,
+    'clinic',
+    `حجز موعد عيادة VIP للمريض "${appointment.patientName}" مع ${appointment.doctorAr}`,
+    `New VIP clinic booking for "${appointment.patientName}" with ${appointment.doctorEn}`
+  );
+  writeStore(store);
+  res.status(201).json({
+    appointment,
+    clinicAppointments: store.clinicAppointments,
+    activity: store.activity,
+    metrics: computeSummaryMetrics(store),
+  });
+});
+
+app.patch('/api/clinics/appointments/:id', (req, res) => {
+  const store = readStore();
+  const apt = store.clinicAppointments.find((a) => a.id === req.params.id);
+  if (!apt) return res.status(404).json({ error: 'Appointment not found' });
+  if (req.body.status && ['confirmed', 'waiting', 'completed', 'cancelled'].includes(req.body.status)) {
+    apt.status = req.body.status;
+  }
+  writeStore(store);
+  res.json({
+    appointment: apt,
+    clinicAppointments: store.clinicAppointments,
+    metrics: computeSummaryMetrics(store),
+  });
+});
+
+app.delete('/api/clinics/appointments/:id', (req, res) => {
+  const store = readStore();
+  store.clinicAppointments = store.clinicAppointments.filter((a) => a.id !== req.params.id);
+  writeStore(store);
+  res.json({
+    clinicAppointments: store.clinicAppointments,
+    metrics: computeSummaryMetrics(store),
+  });
+});
+
+// ========================
+// 5. EXTRA / CUSTOM SECTORS ("وغيرها")
+// ========================
+app.post('/api/sectors', (req, res) => {
+  const store = readStore();
+  const { nameAr, nameEn, descAr, descEn, iconKey = 'sparkles', monthlyRevUsd = 350, activeAccounts = 5 } = req.body;
+  if (!nameAr && !nameEn) return res.status(400).json({ error: 'اسم القطاع مطلوب' });
+
+  const sector = {
+    id: `sec-${Date.now()}`,
+    nameAr: String(nameAr || nameEn).trim(),
+    nameEn: String(nameEn || nameAr).trim(),
+    descAr: String(descAr || 'منظومة أعمال مخصصة بواجهة VIP').trim(),
+    descEn: String(descEn || 'Custom VIP business vertical module').trim(),
+    iconKey: String(iconKey || 'sparkles'),
+    monthlyRevUsd: Math.max(20, Number(monthlyRevUsd) || 350),
+    activeAccounts: Math.max(1, Number(activeAccounts) || 5),
+    growthPct: Math.floor(14 + Math.random() * 22),
+    status: 'active',
+  };
+  store.customSectors.unshift(sector);
+  pushActivity(
+    store,
+    'vip',
+    `إطلاق قطاع جديد في المنظومة الشاملة: "${sector.nameAr}"`,
+    `Added new vertical to VIP Suite: "${sector.nameEn}"`
+  );
+  writeStore(store);
+  res.status(201).json({
+    sector,
+    customSectors: store.customSectors,
+    activity: store.activity,
+    metrics: computeSummaryMetrics(store),
+  });
+});
+
+app.patch('/api/sectors/:id', (req, res) => {
+  const store = readStore();
+  const sec = store.customSectors.find((s) => s.id === req.params.id);
+  if (!sec) return res.status(404).json({ error: 'Sector not found' });
+  if (req.body.status) sec.status = req.body.status;
+  if (req.body.addAccount) {
+    sec.activeAccounts += 1;
+    sec.monthlyRevUsd += 65;
+  }
+  writeStore(store);
+  res.json({
+    sector: sec,
+    customSectors: store.customSectors,
+    metrics: computeSummaryMetrics(store),
+  });
+});
+
+app.delete('/api/sectors/:id', (req, res) => {
+  const store = readStore();
+  store.customSectors = store.customSectors.filter((s) => s.id !== req.params.id);
+  writeStore(store);
+  res.json({
+    customSectors: store.customSectors,
+    metrics: computeSummaryMetrics(store),
+  });
+});
+
+// ========================
+// PLANS & VIP SUBSCRIPTIONS
+// ========================
 app.post('/api/plans/:id/subscribe', (req, res) => {
   const store = readStore();
   const plan = store.plans.find((p) => p.id === req.params.id);
@@ -203,7 +660,7 @@ app.post('/api/plans/:id/subscribe', (req, res) => {
   pushActivity(
     store,
     'billing',
-    `اشتراك جديد في باقة "${plan.nameAr}" عبر ${gatewayLabelAr} (${invoiceNumber})`,
+    `اشتراك جديد في "${plan.nameAr}" عبر ${gatewayLabelAr} (${invoiceNumber})`,
     `New ${plan.nameEn} subscription via ${gatewayLabelEn} (${invoiceNumber})`
   );
 
@@ -222,7 +679,9 @@ app.post('/api/plans/:id/subscribe', (req, res) => {
   });
 });
 
-// Kanban Launch Tasks CRUD
+// ========================
+// OPERATIONS & ROADMAP & CONCIERGE
+// ========================
 app.post('/api/tasks', (req, res) => {
   const store = readStore();
   const { titleAr, titleEn, categoryAr, categoryEn, priority = 'high', stage = 'todo' } = req.body;
@@ -252,8 +711,6 @@ app.patch('/api/tasks/:id', (req, res) => {
   if (req.body.priority && ['vip', 'high', 'medium'].includes(req.body.priority)) {
     task.priority = req.body.priority;
   }
-  if (req.body.titleAr) task.titleAr = req.body.titleAr;
-  if (req.body.titleEn) task.titleEn = req.body.titleEn;
   if (task.stage === 'done') {
     pushActivity(
       store,
@@ -273,7 +730,6 @@ app.delete('/api/tasks/:id', (req, res) => {
   res.json({ tasks: store.tasks, metrics: computeSummaryMetrics(store) });
 });
 
-// Interactive 7-Phase VIP SaaS Roadmap step toggle
 app.patch('/api/roadmap/step', (req, res) => {
   const store = readStore();
   const { stepId, done } = req.body;
@@ -305,11 +761,10 @@ app.patch('/api/roadmap/step', (req, res) => {
   });
 });
 
-// VIP Concierge Ticket submission
 app.post('/api/concierge', (req, res) => {
   const store = readStore();
   const subject = String(req.body.subject || '').trim();
-  if (!subject) return res.status(400).json({ error: 'يرجى كتابة طلب الكونسيرج / Subject required' });
+  if (!subject) return res.status(400).json({ error: 'يرجى كتابة طلب الكونسيرج' });
 
   const code = `VIP-${Math.floor(9050 + Math.random() * 900)}`;
   const ticket = {
@@ -336,64 +791,49 @@ app.post('/api/concierge', (req, res) => {
   });
 });
 
-// Executive AI Advisor (dynamic, metric-aware strategic guidance)
+// Multi-Industry Executive AI Advisor
 app.post('/api/ai-advisor', (_req, res) => {
   const store = readStore();
-  const metrics = computeSummaryMetrics(store);
-  const vipShare = Math.round((metrics.vipClientsCount / Math.max(1, metrics.totalSubscribers)) * 100);
-  const avgRevenuePerUser = Math.round(metrics.mrrUsd / Math.max(1, metrics.totalSubscribers));
+  const m = computeSummaryMetrics(store);
 
-  const recommendationsAr = [];
-  const recommendationsEn = [];
+  const recommendationsAr = [
+    {
+      title: 'أولوية النمو الأسرع: قطاع المدارس الخاصة والمحلات التجارية',
+      detail: `لديك ${m.schoolStudentsCount} تلميذ مسجل (${m.schoolAttendanceRate}% حضور) ومبيعات محلات بقيمة $${m.retailTotalSalesUsd}. المدارس الخاصة تدفع اشتراكاً سنوياً مسبقاً، والمحلات تحتاج نظام POS يومي — وهذه أعلى فئتين احتفاظاً بالعملاء (Retention > 97%).`,
+      impact: 'ربح مستقر',
+    },
+    {
+      title: 'تسريع التحصير المالي والمحاسبة (G50 / TVA / IBS)',
+      detail: `صافي الربح المحاسبي الحالي $${m.accountingNetProfitUsd}. اربط الفواتير الإلكترونية (E-Invoicing) وحساب TVA التلقائي في برنامج المحاسبين ليصبح مكتب المحاسبة موزعاً لأكثر من 20 محلاً ومدرسة دفعة واحدة!`,
+      impact: 'مضاعفة المبيعات',
+    },
+    {
+      title: `جاهزية التوسع (${m.launchReadiness}% — ${m.sectorsCount} قطاعات مفعّلة)`,
+      detail: `منظومتك تغطي الآن المدارس، المحلات، المحاسبين، العيادات، و${store.customSectors.length} قطاعات إضافية. أنصحك بطرح "باقة البداية الشاملة" مع إعداد مجاني للبيانات لأول 20 مؤسسة في ولايتك لبناء سمعة VIP قوية.`,
+      impact: 'توسع VIP',
+    },
+  ];
 
-  if (metrics.roadmapPercent < 75) {
-    recommendationsAr.push({
-      title: 'أولوية الإطلاق: إكمال التحقق والفوترة (المرحلة 4)',
-      detail: `أنجزت ${metrics.completedSteps} من ${metrics.totalSteps} خطوة. ربط Stripe و Chargily Pay مبكراً يتيح لك تحويل الزوار الأوائل إلى مشتركين VIP فوراً.`,
-      impact: 'عالي جداً',
-    });
-    recommendationsEn.push({
-      title: 'Launch Priority: Complete Billing & Validation (Phase 4)',
-      detail: `You completed ${metrics.completedSteps} of ${metrics.totalSteps} steps. Connecting Stripe & Chargily Pay early turns beta visitors into VIP subscribers immediately.`,
-      impact: 'Critical',
-    });
-  } else {
-    recommendationsAr.push({
-      title: 'جاهزية عالية للتوسع — أطلق برنامج "المؤسسين الأوائل VIP"',
-      detail: `مؤشر جاهزيتك ${metrics.launchReadiness}%. ركّز الآن على التسويق المباشر B2B وإضافة ميزة ذكاء اصطناعي حصرية لباقة VIP الماسية لرفع سعر الاشتراك.`,
-      impact: 'نمو سريع',
-    });
-    recommendationsEn.push({
-      title: 'High Readiness — Launch "Founding VIP" Campaign',
-      detail: `Your launch readiness is ${metrics.launchReadiness}%. Focus on direct B2B distribution and add an exclusive AI executive feature to justify Diamond VIP pricing.`,
-      impact: 'Fast Growth',
-    });
-  }
-
-  recommendationsAr.push({
-    title: `رفع متوسط الإيراد لكل مشترك ($${avgRevenuePerUser} حالياً)`,
-    detail: `نسبة عملاء VIP لديك ${vipShare}%. أضف "استشارة كونسيرج" أو "تقارير مخصصة بعلامة العميل" كإضافة مدفوعة ترفع قيمة العميل الشهرية بنسبة 30%.`,
-    impact: '+30% MRR',
-  });
-  recommendationsEn.push({
-    title: `Increase ARPU (Currently $${avgRevenuePerUser}/mo)`,
-    detail: `Your VIP tier share is ${vipShare}%. Packaging white-label branding or VIP concierge calls as an add-on can lift ARPU by 30% without extra ad spend.`,
-    impact: '+30% MRR',
-  });
-
-  recommendationsAr.push({
-    title: 'خفض معدل الإلغاء (Churn) تحت 1.2%',
-    detail: `معدل الاحتفاظ الحالي ${metrics.retentionRate}%. فعّل تنبيهات الاستخدام الذكية وتقارير القيمة الشهرية الآلية للحفاظ على اشتراكات VIP السنوية.`,
-    impact: 'استدامة',
-  });
-  recommendationsEn.push({
-    title: 'Drive Churn Below 1.2%',
-    detail: `Current retention stands at ${metrics.retentionRate}%. Automated monthly ROI summaries and proactive VIP check-ins dramatically reduce cancellations.`,
-    impact: 'Retention',
-  });
+  const recommendationsEn = [
+    {
+      title: 'Fastest LTV Growth: Private Schools & Retail Stores',
+      detail: `You currently manage ${m.schoolStudentsCount} enrolled students (${m.schoolAttendanceRate}% attendance) and $${m.retailTotalSalesUsd} in POS retail sales. Schools prepay annually and retailers rely on daily POS — yielding >97% retention.`,
+      impact: 'High LTV',
+    },
+    {
+      title: 'Scale Through Accountants (Multiplied B2B Distribution)',
+      detail: `Current net accounting balance is $${m.accountingNetProfitUsd}. Empowering CPA offices with automated VAT/G50/TVA filings turns each accountant into a channel partner bringing 20+ stores and schools onto your SaaS.`,
+      impact: '10× Distribution',
+    },
+    {
+      title: `Multi-Vertical Expansion (${m.launchReadiness}% Ready — ${m.sectorsCount} Sectors Live)`,
+      detail: `Your VIP Suite unifies Schools, Retail POS, Accounting, Clinics & ${store.customSectors.length} extra verticals. Offer free white-glove onboarding to your first 20 local businesses to dominate your region.`,
+      impact: 'VIP Scale',
+    },
+  ];
 
   res.json({
-    readinessScore: metrics.launchReadiness,
+    readinessScore: m.launchReadiness,
     generatedAt: new Date().toISOString(),
     recommendationsAr,
     recommendationsEn,
@@ -440,7 +880,7 @@ async function startServer() {
   }
 
   app.listen(PORT, HOST, () => {
-    console.log(`✨ NOKHBA VIP SaaS Server running at http://${HOST}:${PORT} (${IS_PROD ? 'production' : 'development'})`);
+    console.log(`✨ NOKHBA ALL-IN-ONE VIP SaaS Server running at http://${HOST}:${PORT} (${IS_PROD ? 'production' : 'development'})`);
   });
 }
 

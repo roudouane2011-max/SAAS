@@ -6,6 +6,11 @@ import { t } from './lib/i18n';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { ExecutiveDashboard } from './components/ExecutiveDashboard';
+import { MultiSectorHubView } from './components/MultiSectorHubView';
+import { SchoolsSuiteView } from './components/SchoolsSuiteView';
+import { RetailPosSuiteView } from './components/RetailPosSuiteView';
+import { AccountingSuiteView } from './components/AccountingSuiteView';
+import { ClinicsSuiteView } from './components/ClinicsSuiteView';
 import { VipClientsView } from './components/VipClientsView';
 import { VipBillingView } from './components/VipBillingView';
 import { VipOperationsView } from './components/VipOperationsView';
@@ -46,7 +51,6 @@ export default function App() {
       });
   }, []);
 
-  // Sync theme & RTL/LTR direction to <html>
   useEffect(() => {
     if (!state) return;
     const html = document.documentElement;
@@ -61,15 +65,10 @@ export default function App() {
 
   const handleUpdateSettings = async (patch: Partial<SaasSettings>) => {
     if (!state) return;
-    // Optimistic instant UI feedback
-    setState((prev) =>
-      prev ? { ...prev, settings: { ...prev.settings, ...patch } } : prev
-    );
+    setState((prev) => (prev ? { ...prev, settings: { ...prev.settings, ...patch } } : prev));
     try {
       const res = await api.updateSettings(patch);
-      setState((prev) =>
-        prev ? { ...prev, settings: res.settings, metrics: res.metrics } : prev
-      );
+      setState((prev) => (prev ? { ...prev, settings: res.settings, metrics: res.metrics } : prev));
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error saving settings');
     }
@@ -79,7 +78,7 @@ export default function App() {
     try {
       const fresh = await api.resetDemo();
       setState(fresh);
-      showToast(t(fresh.settings.language, 'تمت استعادة البيانات الافتراضية بنجاح ✓', 'Default VIP workspace restored ✓'));
+      showToast(t(fresh.settings.language, 'تمت استعادة بيانات المنظومة الشاملة VIP بنجاح ✓', 'All-in-One VIP workspace restored ✓'));
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error');
     }
@@ -114,7 +113,7 @@ export default function App() {
           <Crown className="w-8 h-8" />
         </div>
         <div className="text-lg font-extrabold tracking-wide">
-          جاري تشغيل منصة نُخبة VIP التنفيذية...
+          جاري تشغيل منظومة نُخبة الشاملة VIP (المدارس • المحلات • المحاسبة • العيادات)...
         </div>
       </div>
     );
@@ -140,7 +139,6 @@ export default function App() {
       className="min-h-screen relative flex w-full"
       style={{ background: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
     >
-      {/* Ambient Luxury Radial Glows */}
       {state.settings.ambientGlow && (
         <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
           <div
@@ -154,7 +152,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Sidebar */}
       <div className="relative z-20">
         <Sidebar
           state={state}
@@ -170,11 +167,11 @@ export default function App() {
         />
       </div>
 
-      {/* Main Content Area */}
       <div className="relative z-10 flex-1 flex flex-col min-w-0">
         <Header
           state={state}
           activeTab={activeTab}
+          onNavigate={setActiveTab}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onUpdateSettings={handleUpdateSettings}
           onQuickAddClient={handleQuickAddClient}
@@ -188,6 +185,47 @@ export default function App() {
                 state={state}
                 onNavigate={setActiveTab}
                 onOpenConcierge={handleQuickConcierge}
+              />
+            )}
+
+            {activeTab === 'hub' && (
+              <MultiSectorHubView
+                state={state}
+                onNavigate={setActiveTab}
+                onStatePatch={handleStatePatch}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'schools' && (
+              <SchoolsSuiteView
+                state={state}
+                onStatePatch={handleStatePatch}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'retail' && (
+              <RetailPosSuiteView
+                state={state}
+                onStatePatch={handleStatePatch}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'accounting' && (
+              <AccountingSuiteView
+                state={state}
+                onStatePatch={handleStatePatch}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'clinics' && (
+              <ClinicsSuiteView
+                state={state}
+                onStatePatch={handleStatePatch}
+                onToast={showToast}
               />
             )}
 
@@ -237,14 +275,12 @@ export default function App() {
         </main>
       </div>
 
-      {/* VIP Founder Membership Modal */}
       <VipMemberModal
         open={memberModalOpen}
         onClose={() => setMemberModalOpen(false)}
         state={state}
       />
 
-      {/* Luxury VIP Toast Notification */}
       {toast && (
         <div className="fixed bottom-5 end-5 z-50 max-w-md animate-floatSlow">
           <div
@@ -256,7 +292,7 @@ export default function App() {
               boxShadow: '0 20px 40px -12px rgba(0,0,0,0.65)',
             }}
           >
-            <CheckCircle2 className="w-4 h-4 shrink-0 theme-emerald-text" />
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
             <span>{toast}</span>
           </div>
         </div>

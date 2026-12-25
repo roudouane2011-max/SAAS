@@ -197,9 +197,14 @@ export const VipBillingView: React.FC<BillingViewProps> = ({
 
               <div>
                 <div className="flex items-center justify-between gap-2 mt-1">
-                  <h3 className="text-lg font-black">
-                    {lang === 'ar' ? plan.nameAr : plan.nameEn}
-                  </h3>
+                  <div>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-md" style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }}>
+                      {lang === 'ar' ? plan.sectorTagAr : plan.sectorTagEn}
+                    </span>
+                    <h3 className="text-lg font-black mt-1">
+                      {lang === 'ar' ? plan.nameAr : plan.nameEn}
+                    </h3>
+                  </div>
                   <span className="text-[11px] font-mono px-2 py-0.5 rounded-md" style={{ background: 'var(--bg-surface-elevated)', color: 'var(--text-muted)' }}>
                     {plan.subscribers} {t(lang, 'مشترك', 'subs')}
                   </span>
