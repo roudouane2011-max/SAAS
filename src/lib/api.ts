@@ -53,6 +53,10 @@ import type {
   AiFinding,
   AiFindingStatus,
   AiProviderPublicConfig,
+  PricingCatalog,
+  PricingQuote,
+  PlatformPromo,
+  FinanceSummary,
   WorkflowActionType,
   WorkflowExecutionRecord,
   WorkflowTriggerEvent,
@@ -1423,4 +1427,35 @@ export const api = {
       '/api/ai-provider/test',
       candidate ? { candidate } : {}
     ),
+
+  // Phase 8J: pricing catalog, quotes, finance summary, platform promos (HQ only).
+  getPricingCatalog: () =>
+    fetch('/api/platform/pricing/catalog', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; catalog: PricingCatalog }>(r)
+    ),
+
+  quotePricing: (payload: { planCode?: string; baseDzdMonthly?: number; addonKeys?: string[]; promoCode?: string }) =>
+    reqJson<{ ok: boolean; quote: PricingQuote }>('/api/platform/pricing/quote', payload),
+
+  getFinanceSummary: () =>
+    fetch('/api/platform/finance', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; finance: FinanceSummary }>(r)
+    ),
+
+  getPlatformPromos: () =>
+    fetch('/api/platform/promos', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; promos: PlatformPromo[] }>(r)
+    ),
+
+  createPlatformPromo: (payload: { code: string; percent: number; expiresInDays?: number; maxUses?: number; note?: string }) =>
+    reqJson<{ ok: boolean; promo: PlatformPromo }>('/api/platform/promos', payload),
+
+  togglePlatformPromo: (code: string, active: boolean) =>
+    reqJson<{ ok: boolean; promo: PlatformPromo }>(`/api/platform/promos/${encodeURIComponent(code)}/toggle`, { active }),
+
+  applyPlatformPromo: (payload: { code: string; tenantId: string }) =>
+    reqJson<{ ok: boolean; promo: PlatformPromo; pricing: unknown }>('/api/platform/promos/apply', payload),
+
+  setTenantAddons: (tenantId: string, addonKeys: string[]) =>
+    reqJson<{ ok: boolean; pricing: unknown }>(`/api/platform/tenants/${encodeURIComponent(tenantId)}/addons`, { addonKeys }, 'PUT'),
 };

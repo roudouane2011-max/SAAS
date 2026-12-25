@@ -46,7 +46,7 @@ async function main() {
   console.log(`\n=== EL GOLEA CLOUD QA — Phase 8H Local AI Company (${BASE_URL}) ===\n`);
 
   console.log('1. Agent Registry Core (unit, server module)');
-  assert(AI_AGENT_SEEDS.length === 6, `Company has 6 specialist agents (got ${AI_AGENT_SEEDS.length})`);
+  assert(AI_AGENT_SEEDS.length === 8, `Company has 8 specialist agents (6 original + finance + offers, 8J) (got ${AI_AGENT_SEEDS.length})`);
   const fake = {
     tenants: [
       { id: 'tnt-a', orgNameAr: 'مؤسسة أ', subscriptionStatus: 'trial' },
@@ -67,11 +67,11 @@ async function main() {
     aiFindings: [],
   };
   const agents = ensureAiAgents(fake);
-  assert(agents.length === 6 && agents.some((a) => a.id === 'health-watcher'), 'Registry seeds on demand (6 agents)');
+  assert(agents.length === 8 && agents.some((a) => a.id === 'health-watcher'), 'Registry seeds on demand (8 agents)');
   ensureAiAgents(fake);
-  assert(fake.aiAgents.length === 6, 'Seeding is idempotent (no duplicates)');
+  assert(fake.aiAgents.length === 8, 'Seeding is idempotent (no duplicates, 8 agents)');
   const cycle = runAgentCycle(fake, {});
-  assert(cycle.agentsRun === 6 && cycle.findingsCreated >= 3, `Full cycle runs all agents (findings=${cycle.findingsCreated})`);
+  assert(cycle.agentsRun === 8 && cycle.findingsCreated >= 3, `Full cycle runs all agents (findings=${cycle.findingsCreated})`);
   assert(cycle.findings.some((f) => f.agentId === 'error-hunter'), 'Error Hunter files evidence findings');
   assert(cycle.findings.some((f) => f.agentId === 'sync-guardian' && f.severity === 'warning'), 'Sync Guardian warns on failed ops');
   assert(cycle.findings.some((f) => f.severity === 'critical'), 'Security events escalate to critical severity');
@@ -118,14 +118,14 @@ async function main() {
   assert(badOp.data?.failed === 1, 'Failed sync op seeded (unknown barcode)');
 
   const runAll = await req('/api/ai-company/run', { method: 'POST', token: ft, body: {} });
-  assert(runAll.status === 201 && runAll.data?.agentsRun === 6, `Full cycle 201, 6 agents ran — got ${runAll.status}`);
+  assert(runAll.status === 201 && runAll.data?.agentsRun === 8, `Full cycle 201, 8 agents ran — got ${runAll.status}`);
   const runFindings = runAll.data?.findings || [];
   assert(runAll.data?.findingsCreated >= 2, `Findings filed from live signals (${runAll.data?.findingsCreated})`);
   assert(runFindings.some((f) => f.agentId === 'error-hunter'), 'Error Hunter reacted to seeded ticket');
   assert(runFindings.some((f) => f.agentId === 'sync-guardian'), 'Sync Guardian reacted to failed op');
 
   const listAgents = await req('/api/ai-company/agents', { token: ft });
-  assert((listAgents.data?.agents || []).length === 6, 'Agents registry persisted (6)');
+  assert((listAgents.data?.agents || []).length === 8, 'Agents registry persisted (8)');
   assert(listAgents.data?.findingsSummary?.new >= 1, `Findings summary counts new (${listAgents.data?.findingsSummary?.new})`);
 
   const listFindings = await req('/api/ai-company/findings?status=new', { token: ft });

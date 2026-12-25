@@ -176,6 +176,22 @@ import {
   clearAiProviderConfig,
   callAiProvider,
 } from './aiProvider.mjs';
+import {
+  PricingError,
+  applyPromoToTenant,
+  computeQuote,
+  createPlatformPromo,
+  ensurePricingStore,
+  findPromo,
+  listPlatformPromos,
+  normalizeAddonKeys,
+  promoUsable,
+  pricingCatalog,
+  quoteForPlan,
+  setPromoActive,
+  setTenantAddons,
+  summarizeFinance,
+} from './pricing.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -3109,6 +3125,157 @@ app.post('/api/ai-provider/test', async (req, res) => {
     sample: called.ok ? String(called.answer).slice(0, 120) : undefined,
     error: called.ok ? undefined : called.error,
   });
+});
+
+// Phase 8J — Pricing catalog, quotes, paid add-ons, platform promos & finance
+// summary (HQ-only). Add-ons are % uplifts on the plan base; promos are % off.
+app.get('/api/platform/pricing/catalog', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store } = ctx;
+  ensurePricingStore(store);
+  writeStore(store);
+  res.json({ ok: true, catalog: pricingCatalog(), promos: listPlatformPromos(store) });
+});
+
+app.post('/api/platform/pricing/quote', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store } = ctx;
+  const addonKeys = Array.isArray(req.body?.addonKeys) ? req.body.addonKeys : [];
+  const { unknown } = normalizeAddonKeys(addonKeys);
+  if (unknown.length) return res.status(400).json({ error: `إضافات غير معروفة: ${unknown.join(', ')} (400)` });
+  let promoPercent = 0;
+  if (req.body?.promoCode) {
+    const promo = findPromo(store, req.body.promoCode);
+    if (!promo) return res.status(404).json({ error: 'كود الخصم غير موجود (404)' });
+    const usable = promoUsable(promo);
+    if (!usable.ok) return res.status(400).json({ error: `كود الخصم غير متاح (${usable.reason}) (400)` });
+    promoPercent = promo.percent;
+  }
+  const baseOverride = Number(req.body?.baseDzdMonthly);
+  const quote = Number.isFinite(baseOverride) && baseOverride > 0
+    ? { planCode: String(req.body?.planCode || 'CUSTOM'), ...computeQuote({ baseDzdMonthly: baseOverride, addonKeys, promoPercent }) }
+    : quoteForPlan(String(req.body?.planCode || 'BUSINESS'), addonKeys, promoPercent);
+  res.json({ ok: true, quote });
+});
+
+app.get('/api/platform/finance', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store } = ctx;
+  res.json({ ok: true, finance: summarizeFinance(store) });
+});
+
+app.get('/api/platform/promos', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store } = ctx;
+  res.json({ ok: true, promos: listPlatformPromos(store) });
+});
+
+app.post('/api/platform/promos', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  let promo;
+  try {
+    promo = createPlatformPromo(store, req.body || {});
+  } catch (err) {
+    return res.status(err instanceof PricingError ? err.status : 400).json({ error: err.message || 'كود خصم غير صالح (400)' });
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'pricing.promo_created',
+    entity: 'platform_promo',
+    entityId: promo.code,
+    summaryAr: `إنشاء كود خصم ${promo.code} (−${promo.percent}%) — صالح حتى ${promo.expiresAt.slice(0, 10)}`,
+    summaryFr: `Code promo ${promo.code} (−${promo.percent}%) créé — valide jusqu'au ${promo.expiresAt.slice(0, 10)}`,
+    summaryEn: `Promo code ${promo.code} (−${promo.percent}%) created — valid until ${promo.expiresAt.slice(0, 10)}`,
+    details: { code: promo.code, percent: promo.percent, maxUses: promo.maxUses, expiresAt: promo.expiresAt },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, promo });
+});
+
+app.post('/api/platform/promos/:code/toggle', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  let promo;
+  try {
+    promo = setPromoActive(store, req.params.code, Boolean(req.body?.active));
+  } catch (err) {
+    return res.status(err instanceof PricingError ? err.status : 400).json({ error: err.message || 'خطأ (400)' });
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'pricing.promo_toggled',
+    entity: 'platform_promo',
+    entityId: promo.code,
+    summaryAr: `كود الخصم ${promo.code} ← ${promo.active ? 'مفعّل' : 'موقوف'}`,
+    summaryFr: `Code promo ${promo.code} ← ${promo.active ? 'activé' : 'désactivé'}`,
+    summaryEn: `Promo code ${promo.code} ← ${promo.active ? 'enabled' : 'disabled'}`,
+    details: { code: promo.code, active: promo.active },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, promo });
+});
+
+app.post('/api/platform/promos/apply', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  let result;
+  try {
+    result = applyPromoToTenant(store, { code: req.body?.code, tenantId: req.body?.tenantId });
+  } catch (err) {
+    return res.status(err instanceof PricingError ? err.status : 400).json({ error: err.message || 'خطأ (400)' });
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'pricing.promo_applied',
+    entity: 'platform_promo',
+    entityId: result.promo.code,
+    summaryAr: `تطبيق كود ${result.promo.code} (−${result.promo.percent}%) على ${result.pricing.tenantId} — السعر الشهري الآن ${result.pricing.monthlyDzd} دج`,
+    summaryFr: `Code ${result.promo.code} appliqué à ${result.pricing.tenantId} — mensuel : ${result.pricing.monthlyDzd} DA`,
+    summaryEn: `Promo ${result.promo.code} applied to ${result.pricing.tenantId} — monthly now ${result.pricing.monthlyDzd} DZD`,
+    details: { code: result.promo.code, tenantId: result.pricing.tenantId, percent: result.promo.percent, monthlyDzd: result.pricing.monthlyDzd },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, promo: result.promo, pricing: result.pricing });
+});
+
+app.put('/api/platform/tenants/:tenantId/addons', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  let pricing;
+  try {
+    pricing = setTenantAddons(store, req.params.tenantId, Array.isArray(req.body?.addonKeys) ? req.body.addonKeys : []);
+  } catch (err) {
+    return res.status(err instanceof PricingError ? err.status : 400).json({ error: err.message || 'خطأ (400)' });
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'pricing.addons_updated',
+    entity: 'tenant',
+    entityId: pricing.tenantId,
+    summaryAr: `تحديث إضافات ${pricing.tenantId}: [${pricing.addonKeys.join(', ') || '—'}] — الشهري ${pricing.monthlyDzd} دج`,
+    summaryFr: `Options ${pricing.tenantId} : [${pricing.addonKeys.join(', ') || '—'}] — mensuel ${pricing.monthlyDzd} DA`,
+    summaryEn: `Add-ons for ${pricing.tenantId}: [${pricing.addonKeys.join(', ') || '—'}] — monthly ${pricing.monthlyDzd} DZD`,
+    details: { tenantId: pricing.tenantId, addonKeys: pricing.addonKeys, monthlyDzd: pricing.monthlyDzd },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, pricing });
 });
 
 app.post('/api/platform/launch-preflight', (req, res) => {
