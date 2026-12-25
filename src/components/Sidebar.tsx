@@ -25,6 +25,7 @@ import {
   BookOpen,
   BrainCircuit,
   Rocket,
+  BadgePercent,
 } from 'lucide-react';
 import type { AppState, NavTab } from '../types';
 import { t, getLocalizedOrgName } from '../lib/i18n';
@@ -208,6 +209,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           labelFr: 'Abonnements & Revenus',
           labelEn: 'Plans & VIP Billing',
           icon: <CreditCard className="w-[17px] h-[17px]" />,
+        },
+        {
+          id: 'pricing',
+          labelAr: 'الأسعار والمزايا',
+          labelFr: 'Tarifs & Fonctionnalités',
+          labelEn: 'Pricing & Features',
+          icon: <BadgePercent className="w-[17px] h-[17px]" />,
+          badge: '8K',
         },
         {
           id: 'operations',

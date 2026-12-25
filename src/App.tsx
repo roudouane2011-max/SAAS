@@ -25,6 +25,7 @@ import { DeliveryWassalniView } from './components/DeliveryWassalniView';
 import { VipClientsView } from './components/VipClientsView';
 import { CloudBillingTenantsView } from './components/CloudBillingTenantsView';
 import { VipBillingView } from './components/VipBillingView';
+import { PricingView } from './components/PricingView';
 import { VipOperationsView } from './components/VipOperationsView';
 import { LaunchCenterView } from './components/LaunchCenterView';
 import { SaasRoadmapView } from './components/SaasRoadmapView';
@@ -447,6 +448,14 @@ export default function App() {
                 onStatePatch={handleStatePatch}
                 onNavigate={setActiveTab}
                 onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'pricing' && (
+              <PricingView
+                lang={state.settings.language}
+                onToast={showToast}
+                onNavigate={setActiveTab}
               />
             )}
 
