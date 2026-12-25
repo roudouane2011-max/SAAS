@@ -27,6 +27,7 @@ import {
   Rocket,
   Code2,
   Wallet,
+  Cog,
   BadgePercent,
 } from 'lucide-react';
 import type { AppState, NavTab } from '../types';
@@ -151,6 +152,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           labelEn: 'Bookstore & Supermarket Pro',
           icon: <BookOpen className="w-[17px] h-[17px]" />,
           badge: `${(state.marketBatches || []).length || 'PRO'}`,
+        },
+        {
+          id: 'auto_parts',
+          labelAr: 'قطع الغيار والآليات Pro',
+          labelFr: 'Pièces Auto & Engins Pro',
+          labelEn: 'Auto Parts & Machinery Pro',
+          icon: <Cog className="w-[17px] h-[17px]" />,
+          badge: '8R',
         },
         {
           id: 'commerce_pro',
