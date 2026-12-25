@@ -23,6 +23,8 @@ export function getLocalizedOrgName(
 export const UI_TEXT = {
   nav: {
     dashboard: { ar: 'لوحة القيادة VIP', fr: 'Tableau de Bord VIP', en: 'Executive VIP' },
+    marketplace: { ar: 'متجر EL GOLEA CLOUD', fr: 'Marketplace EL GOLEA', en: 'EL GOLEA Marketplace' },
+    ai_builder: { ar: 'التخصيص الذكي AI Builder', fr: 'AI Builder & No-Code', en: 'AI Builder & No-Code' },
     organization: { ar: 'المؤسسة والفروع و RBAC', fr: 'Organisation & RBAC', en: 'Organization & RBAC' },
     hub: { ar: 'مركز القطاعات (وغيرها)', fr: 'Secteurs & Modules', en: 'All Sectors & More' },
     schools: { ar: 'المدارس وكشوف النقاط', fr: 'Écoles & Bulletins', en: 'Schools & Report Cards' },

@@ -439,3 +439,58 @@ export const bizflowStockMovements = pgTable(
   },
   (t) => [index('idx_stock_mov_org').on(t.organizationId, t.createdAt)]
 );
+
+export const bizflowCustomReports = pgTable(
+  'bizflow_custom_reports',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    reportCode: text('report_code').notNull(),
+    titleAr: text('title_ar').notNull(),
+    titleFr: text('title_fr'),
+    titleEn: text('title_en').notNull(),
+    appId: text('app_id').notNull().default('app-ai-builder'),
+    dataset: text('dataset').notNull(),
+    groupBy: text('group_by').notNull().default('none'),
+    metric: text('metric').notNull().default('sum_total'),
+    dateRange: text('date_range').notNull().default('all'),
+    isPinned: boolean('is_pinned').notNull().default(false),
+    lastRunAt: text('last_run_at'),
+    createdBy: text('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_custom_reports_org').on(t.organizationId, t.createdAt),
+    uniqueIndex('uq_custom_reports_org_code').on(t.organizationId, t.reportCode),
+  ]
+);
+
+export const bizflowWorkflows = pgTable(
+  'bizflow_workflows',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    workflowCode: text('workflow_code').notNull(),
+    nameAr: text('name_ar').notNull(),
+    nameFr: text('name_fr'),
+    nameEn: text('name_en').notNull(),
+    appId: text('app_id').notNull().default('app-ai-builder'),
+    triggerEvent: text('trigger_event').notNull(),
+    actionType: text('action_type').notNull(),
+    thresholdValue: numeric('threshold_value', { precision: 14, scale: 2 }).notNull().default('5'),
+    enabled: boolean('enabled').notNull().default(true),
+    runCount: integer('run_count').notNull().default(0),
+    lastRunAt: text('last_run_at'),
+    executionLog: jsonb('execution_log').notNull().default([]),
+    createdBy: text('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_workflows_org').on(t.organizationId, t.createdAt),
+    uniqueIndex('uq_workflows_org_code').on(t.organizationId, t.workflowCode),
+  ]
+);

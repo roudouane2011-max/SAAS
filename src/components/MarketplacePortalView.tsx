@@ -328,6 +328,14 @@ export const MarketplacePortalView: React.FC<MarketplacePortalProps> = ({
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => onNavigate('ai_builder')}
+            className="ms-auto px-4 py-2 rounded-xl text-xs font-extrabold vip-btn-primary flex items-center gap-1.5 shadow-lg"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>{t(lang, 'استوديو AI Builder المتقدم (تقارير • سير عمل • 14 قالب)', 'AI Builder Studio (Reports • Workflows • 14 Verticals)', 'Studio AI Builder (Rapports • Workflows • 14 Modèles)')}</span>
+          </button>
         </div>
       </section>
 
@@ -804,6 +812,15 @@ export const MarketplacePortalView: React.FC<MarketplacePortalProps> = ({
                       : t(lang, 'حفظ التخصيص وتوثيقه في سجل التدقيق ✓', 'Save & Audit Configuration ✓', 'Enregistrer & Auditer ✓')}
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => onNavigate('ai_builder')}
+                  className="w-full py-2 rounded-xl text-xs font-bold vip-btn-secondary flex items-center justify-center gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent-bright)' }} />
+                  <span>{t(lang, 'فتح استوديو التخصيص الذكي AI Builder المتقدم ←', 'Open Advanced AI Builder Studio →', 'Ouvrir AI Builder Studio Avancé →')}</span>
+                </button>
               </div>
             </div>
           )}

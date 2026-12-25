@@ -45,6 +45,17 @@ import {
   createChargilyCheckout,
   createStripeCheckout,
 } from './billing.mjs';
+import {
+  VALID_REPORT_DATASETS,
+  VALID_REPORT_GROUPS,
+  VALID_REPORT_METRICS,
+  VALID_WORKFLOW_TRIGGERS,
+  VALID_WORKFLOW_ACTIONS,
+  generateNoCodeBlueprint,
+  getVerticalBundleSpec,
+  executeCustomReport,
+  executeWorkflowRule,
+} from './aiBuilder.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -238,7 +249,7 @@ function buildSyncPlatformOverview(store) {
       mode: hasDbUrl ? 'postgresql_configured_check_required' : 'preview_local_acid',
       orm: 'Drizzle ORM + node-postgres (PostgreSQL 16)',
       rlsReady: true,
-      schemaTables: 17,
+      schemaTables: 19,
       message: hasDbUrl
         ? 'تم ضبط DATABASE_URL — انقر "فحص الاتصال والمزامنة" للتحقق من PostgreSQL 16 + RLS'
         : 'وضع المعاينة السريع نشط (Local ACID Store) — أضف DATABASE_URL أو شغّل docker-compose.yml لتفعيل PostgreSQL 16 + RLS حياً.',
@@ -316,6 +327,8 @@ function buildHydratedResponse(store, authCtx, req) {
   const bizflowInstallments = filterByTenant(store.bizflowInstallments, tenantId);
   const bizflowPhoneRepairs = filterByTenant(store.bizflowPhoneRepairs, tenantId);
   const bizflowStockMovements = filterByTenant(store.bizflowStockMovements, tenantId);
+  const bizflowCustomReports = filterByTenant(store.bizflowCustomReports, tenantId);
+  const bizflowWorkflows = filterByTenant(store.bizflowWorkflows, tenantId);
   const commerceAnalytics = computeCommerceAnalytics(store, tenantId);
   const paymentTransactions = isHq
     ? store.paymentTransactions || []
@@ -379,6 +392,8 @@ function buildHydratedResponse(store, authCtx, req) {
     bizflowInstallments,
     bizflowPhoneRepairs,
     bizflowStockMovements,
+    bizflowCustomReports,
+    bizflowWorkflows,
     commerceAnalytics,
     paymentTransactions,
     metrics: computeSummaryMetrics(store, tenantId),
@@ -564,7 +579,7 @@ app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'bizflow-vip-saas',
-    phase: 'Phase 1 — SaaS Foundation (Multi-Tenant + RBAC + Branches + Audit)',
+    phase: 'Phase 4 — AI Builder Track 1 (Custom Reports, Automated Workflows & 14 Vertical Templates)',
     time: new Date().toISOString(),
   });
 });
@@ -1644,6 +1659,526 @@ app.put('/api/marketplace/apps/:appId/config', (req, res) => {
   res.json({
     ok: true,
     subscription: sub,
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+/**
+ * ============================================================================
+ * PHASE 4 — AI BUILDER TRACK 1 ADVANCED (التخصيص الذكي)
+ * - No-Code AI Blueprint Assistant (Acer 8GB-safe deterministic NLU, Track 2 governed)
+ * - Custom Reports Builder & Live Tenant-Isolated Execution
+ * - Automated No-Code Workflows Engine
+ * - 1-Click 14-Vertical Smart Template Bundles
+ * ============================================================================
+ */
+
+// 1) AI No-Code Blueprint Assistant (reviewable only — never mutates prod DB directly)
+app.post('/api/ai-builder/generate-blueprint', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'reports.export' });
+  if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-ai-builder')) return;
+
+  const prompt = String(req.body?.prompt || '').trim();
+  if (!prompt) {
+    return res.status(400).json({ error: 'يرجى كتابة وصف النشاط أو التخصيص المطلوب / Please enter a prompt' });
+  }
+  const blueprint = generateNoCodeBlueprint(prompt, authCtx.tenant);
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'ai_builder.blueprint_generated',
+    entity: 'ai_blueprint',
+    entityId: blueprint.id,
+    summaryAr: `توليد مخطط تخصيص ذكي بدون كود (${blueprint.recommendedVertical}) — المسار 1 محكوم وقابل للمراجعة`,
+    summaryFr: `Génération d’un blueprint No-Code (${blueprint.recommendedVertical}) — Volet 1 gouverné`,
+    summaryEn: `Generated governed No-Code AI blueprint (${blueprint.recommendedVertical}) — Track 1 reviewable`,
+    details: { detectedLanguage: blueprint.detectedLanguage, recommendedVertical: blueprint.recommendedVertical },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, blueprint });
+});
+
+// 2) 1-Click Vertical Template & Blueprint Bundle Apply (strictly RBAC org.manage + audit)
+app.post('/api/ai-builder/apply-template', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-ai-builder')) return;
+
+  const orgId = authCtx.tenant.id;
+  const verticalId = String(req.body?.verticalId || req.body?.recommendedVertical || 'custom_shop').trim();
+  if (!VALID_SHOP_VERTICALS.includes(verticalId)) {
+    return res.status(400).json({ error: `قالب القطاع غير صالح (${verticalId})` });
+  }
+  const bundle = getVerticalBundleSpec(verticalId);
+  const settings = getTenantSettings(store, orgId);
+  const targetAppId = String(req.body?.targetAppId || bundle.appId || 'app-pos-saas').trim();
+  const appliedItems = {
+    verticalId,
+    customFieldsAdded: 0,
+    starterProductsAdded: 0,
+    reportCreatedId: null,
+    workflowCreatedId: null,
+  };
+
+  // Update tenant commerce vertical on BOTH tenant record & settings
+  const tenantRecord = (store.tenants || []).find((t) => t.id === orgId);
+  if (tenantRecord) {
+    tenantRecord.shopVertical = verticalId;
+  }
+  settings.shopVertical = verticalId;
+  settings.verticalEnabledModules = Array.isArray(req.body?.recommendedModules)
+    ? req.body.recommendedModules.map((m) => String(m).trim()).filter(Boolean)
+    : [...bundle.modules];
+  saveTenantSettings(store, orgId, settings);
+
+  // Apply custom fields & modules onto target app subscription (auto-activate trial if POS/Builder requested & missing)
+  let targetSub = (store.tenantAppSubscriptions || []).find(
+    (s) => s.organizationId === orgId && s.appId === targetAppId && s.status !== 'cancelled'
+  );
+  if (!targetSub && ['app-pos-saas', 'app-ai-builder', 'app-booking-saas'].includes(targetAppId)) {
+    const appDef = (store.appsCatalog || []).find((a) => a.id === targetAppId);
+    if (appDef) {
+      targetSub = {
+        id: `tapp-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+        organizationId: orgId,
+        appId: targetAppId,
+        status: 'trial',
+        version: appDef.version || '1.0.0',
+        isolationTier: authCtx.tenant.isolationTier || 'shared_rls',
+        enabledModules: settings.verticalEnabledModules,
+        customFields: [],
+        provisionedAt: new Date().toISOString().slice(0, 10),
+        trialEndsAt: new Date(Date.now() + 14 * 86400000).toISOString(),
+      };
+      store.tenantAppSubscriptions.push(targetSub);
+    }
+  }
+  if (targetSub) {
+    const incomingFields = Array.isArray(req.body?.customFields)
+      ? req.body.customFields
+      : bundle.customFields;
+    const existingKeys = new Set((targetSub.customFields || []).map((f) => f.key));
+    for (const cf of incomingFields.slice(0, 20)) {
+      const key = String(cf.key || `cf_${Date.now()}`).trim().replace(/[^a-zA-Z0-9_]/g, '_');
+      if (!existingKeys.has(key) && cf.labelAr) {
+        targetSub.customFields.push({
+          key,
+          labelAr: String(cf.labelAr).trim(),
+          labelFr: String(cf.labelFr || cf.labelEn || cf.labelAr).trim(),
+          labelEn: String(cf.labelEn || cf.labelAr).trim(),
+          type: ['text', 'number', 'date'].includes(cf.type) ? cf.type : 'text',
+          required: Boolean(cf.required),
+        });
+        existingKeys.add(key);
+        appliedItems.customFieldsAdded += 1;
+      }
+    }
+    const mods = new Set([...(targetSub.enabledModules || []), ...settings.verticalEnabledModules]);
+    targetSub.enabledModules = Array.from(mods);
+  }
+
+  // Seed starter products for the vertical if requested or tenant has none
+  const existingProds = (store.retailProducts || []).filter((p) => p.tenantId === orgId);
+  if (req.body?.seedStarterProducts === true || existingProds.length === 0) {
+    const starter = createStarterProductsForVertical(verticalId, orgId, SHOP_VERTICAL_META[verticalId]?.labelAr || '');
+    const existingSkus = new Set(existingProds.map((p) => p.sku));
+    const mainBranch = (store.branches || []).find((b) => b.organizationId === orgId && b.isMain) || (store.branches || []).find((b) => b.organizationId === orgId);
+    for (const sp of starter) {
+      if (!existingSkus.has(sp.sku)) {
+        if (mainBranch) sp.branchStocks = { [mainBranch.id]: sp.stock };
+        store.retailProducts.push(sp);
+        appliedItems.starterProductsAdded += 1;
+      }
+    }
+  }
+
+  // Create starter custom report if requested
+  if (req.body?.createStarterReport !== false && bundle.report) {
+    store.bizflowCustomReports = store.bizflowCustomReports || [];
+    const repSpec = req.body?.recommendedReport || bundle.report;
+    const newReport = {
+      id: `rpt-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+      tenantId: orgId,
+      reportCode: `RPT-${Math.floor(200 + Math.random() * 799)}`,
+      titleAr: String(repSpec.titleAr || bundle.report.titleAr).trim(),
+      titleEn: String(repSpec.titleEn || bundle.report.titleEn).trim(),
+      dataset: VALID_REPORT_DATASETS.includes(repSpec.dataset) ? repSpec.dataset : bundle.report.dataset,
+      groupBy: VALID_REPORT_GROUPS.includes(repSpec.groupBy) ? repSpec.groupBy : bundle.report.groupBy,
+      metric: VALID_REPORT_METRICS.includes(repSpec.metric) ? repSpec.metric : bundle.report.metric,
+      dateRange: 'all',
+      currency: settings.currency || 'DZD',
+      createdAt: new Date().toISOString(),
+    };
+    store.bizflowCustomReports.unshift(newReport);
+    appliedItems.reportCreatedId = newReport.id;
+  }
+
+  // Create starter automated workflow if requested
+  if (req.body?.createStarterWorkflow !== false && bundle.workflow) {
+    store.bizflowWorkflows = store.bizflowWorkflows || [];
+    const wfSpec = req.body?.recommendedWorkflow || bundle.workflow;
+    const newWf = {
+      id: `wf-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+      tenantId: orgId,
+      workflowCode: `WF-${Math.floor(200 + Math.random() * 799)}`,
+      nameAr: String(wfSpec.nameAr || bundle.workflow.nameAr).trim(),
+      nameEn: String(wfSpec.nameEn || bundle.workflow.nameEn).trim(),
+      triggerEvent: VALID_WORKFLOW_TRIGGERS.includes(wfSpec.triggerEvent) ? wfSpec.triggerEvent : bundle.workflow.triggerEvent,
+      actionType: VALID_WORKFLOW_ACTIONS.includes(wfSpec.actionType) ? wfSpec.actionType : bundle.workflow.actionType,
+      thresholdValue: Number(wfSpec.thresholdValue ?? bundle.workflow.thresholdValue ?? 5),
+      enabled: true,
+      runCount: 0,
+      executionLog: [],
+      createdAt: new Date().toISOString(),
+    };
+    store.bizflowWorkflows.unshift(newWf);
+    appliedItems.workflowCreatedId = newWf.id;
+  }
+
+  recordAudit(store, {
+    organizationId: orgId,
+    user: authCtx.user,
+    action: 'ai_builder.template_applied',
+    entity: 'vertical_template',
+    entityId: verticalId,
+    summaryAr: `تطبيق قالب القطاع الذكي (${verticalId}) عبر AI Builder: +${appliedItems.customFieldsAdded} حقول، +${appliedItems.starterProductsAdded} أصناف، تقرير وسير عمل آلي جاهزان`,
+    summaryFr: `Application du modèle sectoriel (${verticalId}) via AI Builder : +${appliedItems.customFieldsAdded} champs, +${appliedItems.starterProductsAdded} articles, rapport & workflow prêts`,
+    summaryEn: `Applied vertical template bundle (${verticalId}) via AI Builder: +${appliedItems.customFieldsAdded} custom fields, +${appliedItems.starterProductsAdded} starter products, custom report & auto workflow ready`,
+    details: appliedItems,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(200).json({
+    ok: true,
+    applied: appliedItems,
+    verticalMeta: SHOP_VERTICAL_META[verticalId] || null,
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+// 3) Custom Reports Builder — List
+app.get('/api/ai-builder/reports', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'reports.export' });
+  if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-ai-builder')) return;
+
+  const reports = filterByTenant(store.bizflowCustomReports, authCtx.tenant.id);
+  res.json({
+    ok: true,
+    reports,
+    schema: {
+      datasets: VALID_REPORT_DATASETS,
+      groupByOptions: VALID_REPORT_GROUPS,
+      metricOptions: VALID_REPORT_METRICS,
+    },
+  });
+});
+
+// 4) Custom Reports Builder — Create
+app.post('/api/ai-builder/reports', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'reports.export', requireWriteActive: true });
+  if (!authCtx) return;
+  if (authCtx.user.role === 'viewer') {
+    return res.status(403).json({ error: 'دور المشاهد (Viewer) للقراءة والتصدير فقط ولا يمكنه إنشاء تقارير جديدة (403 Forbidden)' });
+  }
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-ai-builder')) return;
+
+  const titleAr = String(req.body?.titleAr || '').trim();
+  const titleEn = String(req.body?.titleEn || titleAr).trim();
+  const dataset = String(req.body?.dataset || '').trim();
+  const groupBy = String(req.body?.groupBy || 'none').trim();
+  const metric = String(req.body?.metric || 'sum_total').trim();
+  const dateRange = ['all', '30d', '90d'].includes(req.body?.dateRange) ? req.body.dateRange : 'all';
+
+  if (!titleAr) return res.status(400).json({ error: 'يرجى إدخال عنوان التقرير المخصص' });
+  if (!VALID_REPORT_DATASETS.includes(dataset)) return res.status(400).json({ error: `مصدر بيانات غير صالح (${dataset})` });
+  if (!VALID_REPORT_GROUPS.includes(groupBy)) return res.status(400).json({ error: `تجميع غير صالح (${groupBy})` });
+  if (!VALID_REPORT_METRICS.includes(metric)) return res.status(400).json({ error: `مؤشر قياس غير صالح (${metric})` });
+
+  const settings = getTenantSettings(store, authCtx.tenant.id);
+  const newReport = {
+    id: `rpt-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+    tenantId: authCtx.tenant.id,
+    reportCode: `RPT-${Math.floor(100 + Math.random() * 899)}`,
+    titleAr,
+    titleEn,
+    dataset,
+    groupBy,
+    metric,
+    dateRange,
+    currency: settings.currency || authCtx.tenant.defaultCurrency || 'DZD',
+    createdAt: new Date().toISOString(),
+  };
+  store.bizflowCustomReports = store.bizflowCustomReports || [];
+  store.bizflowCustomReports.unshift(newReport);
+
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'ai_builder.report_created',
+    entity: 'custom_report',
+    entityId: newReport.id,
+    summaryAr: `إنشاء تقرير مخصص بدون كود (${newReport.reportCode}): ${titleAr}`,
+    summaryFr: `Création d’un rapport personnalisé No-Code (${newReport.reportCode}) : ${titleAr}`,
+    summaryEn: `Created No-Code custom report (${newReport.reportCode}): ${titleEn}`,
+    details: { dataset, groupBy, metric, dateRange },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, report: newReport, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+// 5) Custom Reports Builder — Update
+app.patch('/api/ai-builder/reports/:id', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'reports.export', requireWriteActive: true });
+  if (!authCtx) return;
+  if (authCtx.user.role === 'viewer') {
+    return res.status(403).json({ error: 'دور المشاهد لا يمكنه تعديل التقارير (403 Forbidden)' });
+  }
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-ai-builder')) return;
+
+  const report = (store.bizflowCustomReports || []).find((r) => r.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, report)) return;
+
+  if (req.body.titleAr) report.titleAr = String(req.body.titleAr).trim();
+  if (req.body.titleEn) report.titleEn = String(req.body.titleEn).trim();
+  if (req.body.dataset && VALID_REPORT_DATASETS.includes(req.body.dataset)) report.dataset = req.body.dataset;
+  if (req.body.groupBy && VALID_REPORT_GROUPS.includes(req.body.groupBy)) report.groupBy = req.body.groupBy;
+  if (req.body.metric && VALID_REPORT_METRICS.includes(req.body.metric)) report.metric = req.body.metric;
+  if (req.body.dateRange && ['all', '30d', '90d'].includes(req.body.dateRange)) report.dateRange = req.body.dateRange;
+
+  writeStore(store);
+  res.json({ ok: true, report, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+// 6) Custom Reports Builder — Delete
+app.delete('/api/ai-builder/reports/:id', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-ai-builder')) return;
+
+  const idx = (store.bizflowCustomReports || []).findIndex((r) => r.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'التقرير غير موجود' });
+  if (!assertSameTenantOrHq(req, res, authCtx, store.bizflowCustomReports[idx])) return;
+
+  const [removed] = store.bizflowCustomReports.splice(idx, 1);
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'ai_builder.report_deleted',
+    entity: 'custom_report',
+    entityId: removed.id,
+    summaryAr: `حذف التقرير المخصص (${removed.reportCode})`,
+    summaryFr: `Suppression du rapport personnalisé (${removed.reportCode})`,
+    summaryEn: `Deleted custom report (${removed.reportCode})`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, deletedId: removed.id, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+// 7) Custom Reports Builder — Run Saved Report Live (strictly tenant-isolated!)
+app.post('/api/ai-builder/reports/:id/run', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'reports.export' });
+  if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-ai-builder')) return;
+
+  const report = (store.bizflowCustomReports || []).find((r) => r.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, report)) return;
+
+  const effectiveReport = {
+    ...report,
+    groupBy: req.body?.groupBy && VALID_REPORT_GROUPS.includes(req.body.groupBy) ? req.body.groupBy : report.groupBy,
+    metric: req.body?.metric && VALID_REPORT_METRICS.includes(req.body.metric) ? req.body.metric : report.metric,
+    dateRange: req.body?.dateRange && ['all', '30d', '90d'].includes(req.body.dateRange) ? req.body.dateRange : report.dateRange,
+  };
+  const result = executeCustomReport(store, authCtx.tenant.id, effectiveReport);
+  res.json({ ok: true, result });
+});
+
+// 8) Custom Reports Builder — Ad-Hoc Preview Live (no save required)
+app.post('/api/ai-builder/reports/preview', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'reports.export' });
+  if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-ai-builder')) return;
+
+  const dataset = VALID_REPORT_DATASETS.includes(req.body?.dataset) ? req.body.dataset : 'sales';
+  const groupBy = VALID_REPORT_GROUPS.includes(req.body?.groupBy) ? req.body.groupBy : 'category';
+  const metric = VALID_REPORT_METRICS.includes(req.body?.metric) ? req.body.metric : 'sum_total';
+  const dateRange = ['all', '30d', '90d'].includes(req.body?.dateRange) ? req.body.dateRange : 'all';
+  const previewSpec = {
+    id: 'preview',
+    titleAr: String(req.body?.titleAr || 'معاينة تقرير مخصص مباشر').trim(),
+    titleEn: String(req.body?.titleEn || 'Live Custom Report Preview').trim(),
+    dataset,
+    groupBy,
+    metric,
+    dateRange,
+  };
+  const result = executeCustomReport(store, authCtx.tenant.id, previewSpec);
+  res.json({ ok: true, result });
+});
+
+// 9) Automated No-Code Workflows — List
+app.get('/api/ai-builder/workflows', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'reports.export' });
+  if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-ai-builder')) return;
+
+  const workflows = filterByTenant(store.bizflowWorkflows, authCtx.tenant.id);
+  res.json({
+    ok: true,
+    workflows,
+    schema: {
+      triggerEvents: VALID_WORKFLOW_TRIGGERS,
+      actionTypes: VALID_WORKFLOW_ACTIONS,
+    },
+  });
+});
+
+// 10) Automated No-Code Workflows — Create
+app.post('/api/ai-builder/workflows', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-ai-builder')) return;
+
+  const nameAr = String(req.body?.nameAr || '').trim();
+  const nameEn = String(req.body?.nameEn || nameAr).trim();
+  const triggerEvent = String(req.body?.triggerEvent || '').trim();
+  const actionType = String(req.body?.actionType || '').trim();
+  const thresholdValue = Number(req.body?.thresholdValue ?? 5);
+
+  if (!nameAr) return res.status(400).json({ error: 'يرجى إدخال اسم قاعدة سير العمل الآلي' });
+  if (!VALID_WORKFLOW_TRIGGERS.includes(triggerEvent)) return res.status(400).json({ error: `حدث تشغيل غير صالح (${triggerEvent})` });
+  if (!VALID_WORKFLOW_ACTIONS.includes(actionType)) return res.status(400).json({ error: `إجراء آلي غير صالح (${actionType})` });
+
+  const newWf = {
+    id: `wf-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+    tenantId: authCtx.tenant.id,
+    workflowCode: `WF-${Math.floor(100 + Math.random() * 899)}`,
+    nameAr,
+    nameEn,
+    triggerEvent,
+    actionType,
+    thresholdValue: Number.isFinite(thresholdValue) ? thresholdValue : 5,
+    enabled: req.body?.enabled !== false,
+    runCount: 0,
+    executionLog: [],
+    createdAt: new Date().toISOString(),
+  };
+  store.bizflowWorkflows = store.bizflowWorkflows || [];
+  store.bizflowWorkflows.unshift(newWf);
+
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'ai_builder.workflow_created',
+    entity: 'workflow',
+    entityId: newWf.id,
+    summaryAr: `إنشاء سير عمل آلي بدون كود (${newWf.workflowCode}): ${nameAr}`,
+    summaryFr: `Création d’un workflow automatisé No-Code (${newWf.workflowCode}) : ${nameAr}`,
+    summaryEn: `Created automated No-Code workflow (${newWf.workflowCode}): ${nameEn}`,
+    details: { triggerEvent, actionType, thresholdValue: newWf.thresholdValue },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, workflow: newWf, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+// 11) Automated No-Code Workflows — Toggle / Update
+app.patch('/api/ai-builder/workflows/:id', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-ai-builder')) return;
+
+  const wf = (store.bizflowWorkflows || []).find((w) => w.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, wf)) return;
+
+  if (req.body.nameAr) wf.nameAr = String(req.body.nameAr).trim();
+  if (req.body.nameEn) wf.nameEn = String(req.body.nameEn).trim();
+  if (req.body.triggerEvent && VALID_WORKFLOW_TRIGGERS.includes(req.body.triggerEvent)) wf.triggerEvent = req.body.triggerEvent;
+  if (req.body.actionType && VALID_WORKFLOW_ACTIONS.includes(req.body.actionType)) wf.actionType = req.body.actionType;
+  if (req.body.thresholdValue !== undefined && Number.isFinite(Number(req.body.thresholdValue))) {
+    wf.thresholdValue = Number(req.body.thresholdValue);
+  }
+  if (req.body.enabled !== undefined) wf.enabled = Boolean(req.body.enabled);
+
+  writeStore(store);
+  res.json({ ok: true, workflow: wf, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+// 12) Automated No-Code Workflows — Delete
+app.delete('/api/ai-builder/workflows/:id', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-ai-builder')) return;
+
+  const idx = (store.bizflowWorkflows || []).findIndex((w) => w.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'قاعدة سير العمل غير موجودة' });
+  if (!assertSameTenantOrHq(req, res, authCtx, store.bizflowWorkflows[idx])) return;
+
+  const [removed] = store.bizflowWorkflows.splice(idx, 1);
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'ai_builder.workflow_deleted',
+    entity: 'workflow',
+    entityId: removed.id,
+    summaryAr: `حذف قاعدة سير العمل الآلي (${removed.workflowCode})`,
+    summaryFr: `Suppression du workflow automatisé (${removed.workflowCode})`,
+    summaryEn: `Deleted automated workflow (${removed.workflowCode})`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, deletedId: removed.id, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+// 13) Automated No-Code Workflows — Execute Now Live (creates real VIP ticket/task + audit)
+app.post('/api/ai-builder/workflows/:id/run', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-ai-builder')) return;
+
+  const wf = (store.bizflowWorkflows || []).find((w) => w.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, wf)) return;
+  if (!wf.enabled) {
+    return res.status(400).json({ error: 'قاعدة سير العمل معطّلة — فعّلها أولاً قبل التشغيل' });
+  }
+
+  const { workflow, execution, createdEntity } = executeWorkflowRule(store, authCtx.tenant.id, wf, authCtx.user);
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'ai_builder.workflow_executed',
+    entity: 'workflow',
+    entityId: workflow.id,
+    summaryAr: `تشغيل سير العمل الآلي (${workflow.workflowCode}): ${execution.summaryAr}`,
+    summaryFr: `Exécution du workflow automatisé (${workflow.workflowCode}) : ${execution.summaryFr || execution.summaryEn}`,
+    summaryEn: `Executed automated workflow (${workflow.workflowCode}): ${execution.summaryEn}`,
+    details: { matchedCount: execution.matchedCount, actionTaken: execution.actionTaken, createdEntityId: createdEntity?.id },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({
+    ok: true,
+    workflow,
+    execution,
+    createdEntity,
     state: buildHydratedResponse(store, authCtx, req),
   });
 });

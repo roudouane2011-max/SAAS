@@ -10,6 +10,7 @@ import {
   Store,
   Calculator,
   Cloud,
+  Wand2,
 } from 'lucide-react';
 import type { AppState, Currency, Language, NavTab, VipTheme } from '../types';
 import { t, getLocalizedOrgName } from '../lib/i18n';
@@ -29,6 +30,7 @@ interface HeaderProps {
 const TAB_TITLES: Record<NavTab, { ar: string; fr: string; en: string }> = {
   dashboard: { ar: 'لوحة القيادة الشاملة — EL GOLEA CLOUD', fr: 'Tableau de Bord Exécutif — EL GOLEA CLOUD', en: 'Executive All-in-One — EL GOLEA CLOUD' },
   marketplace: { ar: 'متجر برامج EL GOLEA CLOUD، التخصيص بدون كود و PostgreSQL RLS', fr: 'Marketplace EL GOLEA CLOUD, No-Code & PostgreSQL RLS', en: 'EL GOLEA CLOUD Marketplace, No-Code & PostgreSQL RLS' },
+  ai_builder: { ar: 'التخصيص الذكي AI Builder — تقارير مخصصة، سير عمل آلي وقوالب 14 قطاعاً', fr: 'AI Builder — Rapports Personnalisés, Workflows & 14 Modèles', en: 'AI Builder Studio — Custom Reports, Workflows & 14 Verticals' },
   organization: { ar: 'إدارة المؤسسة، الفروع، RBAC وسجل التدقيق', fr: 'Organisation, Agences, RBAC & Audit', en: 'Organization, Branches, RBAC & Audit Log' },
   hub: { ar: 'مركز القطاعات والمنظومات (وغيرها)', fr: 'Centre Multi-Secteurs & Modules', en: 'Multi-Industry Suites Hub' },
   schools: { ar: 'المدارس الخاصة وكشوف النقاط A4', fr: 'Écoles Privées & Bulletins Scolaires A4', en: 'Private Schools & A4 Report Cards' },
@@ -70,6 +72,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   const quickSectors: { id: NavTab; labelAr: string; labelFr: string; labelEn: string; icon: React.ReactNode }[] = [
     { id: 'marketplace', labelAr: 'متجر البرامج', labelFr: 'Marketplace', labelEn: 'Marketplace', icon: <Store className="w-3.5 h-3.5" /> },
+    { id: 'ai_builder', labelAr: 'AI Builder', labelFr: 'AI Builder', labelEn: 'AI Builder', icon: <Wand2 className="w-3.5 h-3.5" /> },
     { id: 'organization', labelAr: 'المؤسسة RBAC', labelFr: 'Org & RBAC', labelEn: 'Org/RBAC', icon: <Building2 className="w-3.5 h-3.5" /> },
     { id: 'schools', labelAr: 'مدارس', labelFr: 'Écoles', labelEn: 'Schools', icon: <GraduationCap className="w-3.5 h-3.5" /> },
     { id: 'retail', labelAr: 'محلات POS', labelFr: 'POS', labelEn: 'Retail', icon: <Store className="w-3.5 h-3.5" /> },

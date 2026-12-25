@@ -8,6 +8,7 @@ import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { ExecutiveDashboard } from './components/ExecutiveDashboard';
 import { MarketplacePortalView } from './components/MarketplacePortalView';
+import { AiBuilderStudioView } from './components/AiBuilderStudioView';
 import { OrganizationAdminView } from './components/OrganizationAdminView';
 import { MultiSectorHubView } from './components/MultiSectorHubView';
 import { SchoolsSuiteView } from './components/SchoolsSuiteView';
@@ -263,6 +264,16 @@ export default function App() {
 
             {activeTab === 'marketplace' && (
               <MarketplacePortalView
+                state={state}
+                onFullState={handleFullState}
+                onNavigate={setActiveTab}
+                onOpenShopVertical={handleOpenShopVertical}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'ai_builder' && (
+              <AiBuilderStudioView
                 state={state}
                 onFullState={handleFullState}
                 onNavigate={setActiveTab}
