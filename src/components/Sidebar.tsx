@@ -24,6 +24,7 @@ import {
   Truck,
   BookOpen,
   BrainCircuit,
+  Rocket,
 } from 'lucide-react';
 import type { AppState, NavTab } from '../types';
 import { t, getLocalizedOrgName } from '../lib/i18n';
@@ -214,6 +215,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           labelFr: 'Centre Opérations',
           labelEn: 'Launch Operations',
           icon: <KanbanSquare className="w-[17px] h-[17px]" />,
+        },
+        {
+          id: 'launch_center',
+          labelAr: 'مركز الإطلاق الميداني Phase 7',
+          labelFr: 'Centre Lancement Phase 7',
+          labelEn: 'Field Launch Center Phase 7',
+          icon: <Rocket className="w-[17px] h-[17px]" />,
+          badge: `${(state.launchPilots || []).filter((p) => p.status === 'active_pilot').length || 0}/15`,
         },
         {
           id: 'roadmap',

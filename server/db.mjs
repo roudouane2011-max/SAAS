@@ -82,6 +82,7 @@ function migrateAndHydrate(raw) {
     'schoolTuitionFees',
     'aiSupplierInvoices',
     'supplierProductAliases',
+    'launchPilots',
   ];
   for (const key of arrayKeys) {
     if (!Array.isArray(raw[key])) {

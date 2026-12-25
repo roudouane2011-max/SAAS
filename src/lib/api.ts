@@ -32,6 +32,10 @@ import type {
   Tenant,
   TenantAppSubscription,
   TenantBackupSnapshot,
+  LaunchCenterResult,
+  LaunchPilotRecord,
+  LaunchPilotSummary,
+  LaunchPreflightResult,
   WorkflowActionType,
   WorkflowExecutionRecord,
   WorkflowTriggerEvent,
@@ -1254,4 +1258,42 @@ export const api = {
       `/api/ai-invoices/${encodeURIComponent(id)}/apply`,
       payload
     ),
+
+  // Phase 7 Wave 7A: Field Launch Center (Go-Live Readiness + Acer Capacity + 15-Pilot Program)
+  getLaunchCenter: () =>
+    fetch('/api/platform/launch-center', { headers: buildHeaders() }).then((r) =>
+      handleJson<{
+        ok: boolean;
+        readiness: LaunchCenterResult;
+        pilots: LaunchPilotRecord[];
+        pilotSummary: LaunchPilotSummary;
+        isHqPilotViewer: boolean;
+      }>(r)
+    ),
+
+  createLaunchPilot: (payload: {
+    orgNameAr: string;
+    orgNameEn?: string;
+    contactName: string;
+    email: string;
+    phone: string;
+    sector: string;
+    city?: string;
+    wilaya?: string;
+    targetGoLive?: string | null;
+    notesAr?: string;
+  }) => reqJson<{ ok: boolean; pilot: LaunchPilotRecord; pilotSummary: LaunchPilotSummary; state: AppState }>('/api/platform/launch-pilots', payload),
+
+  updateLaunchPilot: (
+    id: string,
+    payload: { status?: string; checklist?: Partial<LaunchPilotRecord['checklist']>; targetGoLive?: string | null; notesAr?: string }
+  ) =>
+    fetch(`/api/platform/launch-pilots/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: buildHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload),
+    }).then((r) => handleJson<{ ok: boolean; pilot: LaunchPilotRecord; pilotSummary: LaunchPilotSummary; state: AppState }>(r)),
+
+  runLaunchPreflight: () =>
+    reqJson<{ ok: boolean; preflight: LaunchPreflightResult }>('/api/platform/launch-preflight', {}),
 };

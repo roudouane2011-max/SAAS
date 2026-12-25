@@ -19,6 +19,7 @@ export type NavTab =
   | 'cloud'
   | 'billing'
   | 'operations'
+  | 'launch_center'
   | 'roadmap'
   | 'studio';
 
@@ -1463,6 +1464,125 @@ export interface SupplierProductAliasRecord {
   updatedAt: string;
 }
 
+// Phase 7 Wave 7A — Field Launch Center
+export type LaunchPilotSector =
+  | 'bookstore_supermarket'
+  | 'school'
+  | 'clinic'
+  | 'delivery'
+  | 'retail'
+  | 'wholesale';
+export type LaunchPilotStatus = 'invited' | 'onboarding' | 'active_pilot' | 'converted' | 'paused';
+
+export interface LaunchPilotChecklist {
+  legalIds: boolean;
+  branchConfigured: boolean;
+  teamInvited: boolean;
+  firstTrainingDone: boolean;
+  billingSandboxVerified: boolean;
+}
+
+export interface LaunchPilotRecord {
+  id: string;
+  tenantId?: string | null;
+  orgNameAr: string;
+  orgNameEn: string;
+  contactName: string;
+  email?: string;
+  phone?: string;
+  phoneMasked?: string;
+  sector: LaunchPilotSector;
+  city: string;
+  wilaya: string;
+  status: LaunchPilotStatus;
+  targetGoLive?: string | null;
+  checklist: LaunchPilotChecklist;
+  notesAr?: string;
+  createdBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LaunchPilotSummary {
+  target: number;
+  total: number;
+  activeSlots: number;
+  remainingSlots: number;
+  full: boolean;
+  byStatus: Record<string, number>;
+  activePilots: number;
+  converted: number;
+}
+
+export interface LaunchReadinessItem {
+  id: string;
+  category: string;
+  weight: number;
+  status: 'ready' | 'warning' | 'blocked';
+  titleAr: string;
+  titleEn: string;
+  detailAr: string;
+  detailEn: string;
+  actionAr?: string;
+  actionEn?: string;
+}
+
+export interface LaunchCenterResult {
+  scorePct: number;
+  verdict: 'GO' | 'GO_WITH_WARNINGS' | 'NO_GO';
+  verdictAr: string;
+  verdictEn: string;
+  counts: { total: number; ready: number; warning: number; blocked: number };
+  items: LaunchReadinessItem[];
+  capacity: {
+    host: string;
+    totalRamMb: number;
+    allocations: { service: string; memLimitMb: number; noteAr: string; noteEn: string }[];
+    allocatedMb: number;
+    osReserveMb: number;
+    headroomMb: number;
+    headroomPct: number;
+    processRssMb: number;
+    ramSafe: boolean;
+    tenantsCount: number;
+    pilotTarget: number;
+    pilotFitVerdict: string;
+    verdictAr: string;
+    verdictEn: string;
+    legacySchoolServerIsolated: boolean;
+    localOllamaAllowedNow: boolean;
+  };
+  pilots: LaunchPilotSummary;
+  gateway: {
+    chargily: { configured: boolean; mode: string; hasWebhookSecret: boolean };
+    stripe: { configured: boolean; mode: string; hasWebhookSecret: boolean };
+    databaseMode: string;
+    postgresConfigured: boolean;
+  };
+  env: {
+    nodeEnv: string;
+    appDomain: string;
+    baseDomain: string;
+    publicUrlConfigured: boolean;
+    publicIsHttps: boolean;
+    ollamaEnabled: boolean;
+    sessionSecretConfigured: boolean;
+    backupRetentionDays: number;
+  };
+  generatedAt: string;
+}
+
+export interface LaunchPreflightResult {
+  preflightId: string;
+  generatedAt: string;
+  verdict: string;
+  scorePct: number;
+  counts: { total: number; ready: number; warning: number; blocked: number };
+  checks: { id: string; ok: boolean; labelAr: string; labelEn: string }[];
+  allChecksPassed: boolean;
+  readiness: LaunchCenterResult;
+}
+
 export interface AppState {
   auth: AuthInfo;
   tenants: Tenant[];
@@ -1517,6 +1637,7 @@ export interface AppState {
   schoolTuitionFees?: SchoolTuitionFeeRecord[];
   aiSupplierInvoices?: AiSupplierInvoiceRecord[];
   supplierProductAliases?: SupplierProductAliasRecord[];
+  launchPilots?: LaunchPilotRecord[];
   commerceAnalytics: CommerceAnalytics;
   accountingEntries: AccountingEntry[];
   accountantFilings: AccountantFiling[];
