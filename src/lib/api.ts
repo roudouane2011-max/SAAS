@@ -52,7 +52,7 @@ import type {
   AiAgent,
   AiFinding,
   AiFindingStatus,
-  AiProviderPublicConfig, NotifyProviderPublicConfig,
+  AiProviderPublicConfig, NotifyProviderPublicConfig, DevCenterOverview, DevAuditPage,
   PricingCatalog,
   PricingQuote,
   PlatformPromo,
@@ -1453,6 +1453,28 @@ export const api = {
       `/api/notify-provider/${channel}/test`,
       { target }
     ),
+
+  // Phase 8P: Developer Center (HQ-only observability + audit explorer + backup).
+  getDevCenterOverview: () =>
+    fetch('/api/dev-center/overview', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; overview: DevCenterOverview }>(r)
+    ),
+
+  getDevAudit: (params: { q?: string; action?: string; status?: string; tenantId?: string; limit?: number; offset?: number }) => {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== '') qs.set(k, String(v));
+    }
+    return fetch(`/api/dev-center/audit?${qs.toString()}`, { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean } & DevAuditPage>(r)
+    );
+  },
+
+  downloadDevBackup: async (): Promise<Blob> => {
+    const res = await fetch('/api/dev-center/backup', { headers: buildHeaders() });
+    if (!res.ok) throw new Error(`backup failed (${res.status})`);
+    return res.blob();
+  },
 
   // Phase 8J: pricing catalog, quotes, finance summary, platform promos (HQ only).
   getPricingCatalog: () =>

@@ -21,6 +21,7 @@ export type NavTab =
   | 'billing'
   | 'operations'
   | 'launch_center'
+  | 'dev_center'
   | 'roadmap'
   | 'studio';
 
@@ -1808,6 +1809,95 @@ export interface NotifyProviderPublicConfig {
   };
   updatedAt: string | null;
   updatedBy: string | null;
+}
+
+// Phase 8P — Developer Center (HQ-only observability; never carries secrets).
+export interface DevProviderSummary {
+  configured: boolean;
+  mode: string;
+  provider?: string;
+  source?: string;
+  hasWebhookSecret?: boolean;
+  model?: string;
+}
+
+export interface DevSyncRecent {
+  id: string;
+  tenantId: string;
+  kind: string;
+  source: string;
+  status: string;
+  refNo: string | null;
+  error: string | null;
+  createdAt: string;
+  appliedAt: string | null;
+}
+
+export interface DevAgentSummary {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  status: string;
+  lastRunAt: string | null;
+  lastStatus: string | null;
+  openFindings: number;
+}
+
+export interface DevCenterOverview {
+  generatedAt: string;
+  system: {
+    schemaVersion: number;
+    schemaTables: number;
+    rlsPolicies: number;
+    dataMode: string;
+    uptimeSeconds: number;
+    nodeVersion: string;
+    memoryMB: number;
+    tenantsTotal: number;
+    usersTotal: number;
+    auditEntries: number;
+  };
+  providers: {
+    billing: {
+      chargily: DevProviderSummary;
+      stripe: DevProviderSummary;
+      databaseMode: string;
+    };
+    ai: DevProviderSummary;
+    notify: {
+      email: DevProviderSummary;
+      sms: DevProviderSummary;
+      whatsapp: DevProviderSummary;
+    };
+  };
+  tenants: { total: number; byPlan: Record<string, number>; byStatus: Record<string, number> };
+  collections: Record<string, number>;
+  sync: {
+    total: number;
+    applied: number;
+    failed: number;
+    bySource: Record<string, number>;
+    lastAt: string | null;
+    recent: DevSyncRecent[];
+  };
+  aiCompany: {
+    agentsTotal: number;
+    openFindings: number;
+    bySeverity: Record<string, number>;
+    agents: DevAgentSummary[];
+  };
+  errors: {
+    failedAuditCount: number;
+    failedAudits: AuditLogEntry[];
+    notificationFailures: { failed: number; blockedOptout: number; sandboxQueued: number };
+  };
+}
+
+export interface DevAuditPage {
+  total: number;
+  limit: number;
+  offset: number;
+  entries: AuditLogEntry[];
 }
 
 export interface PricingAddon {
