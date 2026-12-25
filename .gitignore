@@ -10,3 +10,5 @@ exports/
 src-tauri/target/
 src-tauri/gen/
 elgolea-cloud-local.zip
+
+.local-secret

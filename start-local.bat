@@ -40,6 +40,9 @@ if not exist "dist\index.html" (
 )
 echo.
 echo [3/3] Starting server...
+if not exist ".local-secret" node -e "require('fs').writeFileSync('.local-secret', require('crypto').randomBytes(24).toString('hex'))"
+set /p SESSION_SECRET=<".local-secret"
+echo Local session secret loaded from .local-secret (keep it private - changing it signs everyone out).
 set NODE_ENV=production
 set PORT=3000
 start "" /b cmd /c "timeout /t 3 >nul && start http://127.0.0.1:3000"
