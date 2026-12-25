@@ -1685,6 +1685,15 @@ export interface SyncStatusInfo {
   recent: SyncReceipt[];
 }
 
+// Phase 8D — Offline License (7-day grace, signed by the server)
+export interface OfflineLicenseInfo {
+  token: string;
+  issuedAt: string;
+  expiresAt: string;
+  graceDays: number;
+  tenantId: string;
+}
+
 export interface LaunchPreflightResult {
   preflightId: string;
   generatedAt: string;

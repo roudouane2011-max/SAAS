@@ -27,6 +27,7 @@ import type { AppState, Language, LaunchCenterResult, LaunchPilotRecord, LaunchP
 import { t } from '../lib/i18n';
 import { api } from '../lib/api';
 import { pendingOfflineOperations, flushOfflineQueue } from '../lib/offlineQueue';
+import { getLicenseState, refreshOfflineLicense, type LicenseState } from '../lib/offlineLicense';
 
 interface Props {
   state: AppState;
@@ -81,6 +82,7 @@ export const LaunchCenterView: React.FC<Props> = ({ state, onFullState, onToast 
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [pendingOps, setPendingOps] = useState<number>(0);
   const [syncStatus, setSyncStatus] = useState<SyncStatusInfo | null>(null);
+  const [licState, setLicState] = useState<LicenseState | null>(null);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [isHq, setIsHq] = useState(false);
 
@@ -114,6 +116,7 @@ export const LaunchCenterView: React.FC<Props> = ({ state, onFullState, onToast 
       setPendingOps((await pendingOfflineOperations()).length);
       const syncRes = await api.getSyncStatus();
       setSyncStatus(syncRes.status);
+      setLicState(getLicenseState());
     } catch {
       setSyncStatus(null);
     }
@@ -159,6 +162,16 @@ export const LaunchCenterView: React.FC<Props> = ({ state, onFullState, onToast 
       if (r.error) onToast(r.error);
       await load();
     }, t(lang, 'اكتملت المزامنة', 'Synchronisation terminée', 'Sync completed'));
+
+  const handleRenewLicense = () =>
+    runAction(async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        onToast(t(lang, 'غير متصل — لا يمكن تجديد الترخيص دون اتصال', 'Hors ligne — renouvellement impossible', 'Offline — cannot renew without connection'));
+        return;
+      }
+      await refreshOfflineLicense();
+      setLicState(getLicenseState());
+    }, t(lang, 'تم تجديد ترخيص دون اتصال (7 أيام)', 'Licence hors-ligne renouvelée (7 jours)', 'Offline license renewed (7 days)'));
 
   const handleInstallPwa = async () => {
     if (!installPrompt) return;
@@ -923,6 +936,28 @@ export const LaunchCenterView: React.FC<Props> = ({ state, onFullState, onToast 
             )}
           </span>
         </div>
+        {licState && (
+          <div className="mt-4 flex flex-wrap items-center gap-2.5 px-3 py-2.5 rounded-xl border text-[11px]" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
+            <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${licState.status === 'valid' ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30' : licState.status === 'expiring' ? 'bg-amber-500/15 text-amber-300 border-amber-400/30' : licState.status === 'expired' ? 'bg-rose-500/15 text-rose-300 border-rose-400/30' : 'bg-slate-500/15 text-slate-300 border-slate-400/30'}`}>
+              {t(lang, 'ترخيص دون اتصال', 'Licence hors-ligne', 'Offline license')}: {licState.status}
+            </span>
+            {licState.expiresAt ? (
+              <span>
+                {t(lang, 'ينتهي في', 'Expire le', 'Expires')}{' '}
+                <b dir="ltr">{licState.expiresAt.slice(0, 10)}</b>
+                {' · '}
+                {t(lang, 'متبقي', 'Reste', 'Left')}: <b>{licState.daysLeft} {t(lang, 'يوم', 'j', 'd')}</b>
+                {' · '}
+                {t(lang, 'مهلة سماح 7 أيام ثم توقف العمليات الجديدة حتى التجديد — العمليات المحفوظة لا تُحذف', 'Grâce 7 jours — nouvelles opérations bloquées après expiration, file conservée', '7-day grace — new ops blocked after expiry, queued ops are kept')}
+              </span>
+            ) : (
+              <span>{t(lang, 'يُفعّل عند أول اتصال (مهلة 7 أيام من التفعيل)', 'Activée à la première connexion (grâce 7 jours)', 'Activates on first connection (7-day grace)')}</span>
+            )}
+            <button onClick={handleRenewLicense} disabled={busy} className="vip-btn-secondary px-3 py-1.5 rounded-lg text-[11px] font-bold ms-auto disabled:opacity-60">
+              {t(lang, 'تجديد الترخيص الآن', 'Renouveler', 'Renew License')}
+            </button>
+          </div>
+        )}
         {syncStatus?.recent?.length ? (
           <div className="mt-4 space-y-1.5">
             {syncStatus.recent.slice(0, 5).map((r) => (

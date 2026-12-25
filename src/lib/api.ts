@@ -39,6 +39,7 @@ import type {
   PilotOpsResult,
   NotificationChannelsStatus,
   NotificationOutboxRecord,
+  OfflineLicenseInfo,
   NotificationTemplateInfo,
   SyncOperationInput,
   SyncReceipt,
@@ -1350,4 +1351,8 @@ export const api = {
     fetch('/api/sync/status', { headers: buildHeaders() }).then((r) =>
       handleJson<{ ok: boolean; status: SyncStatusInfo; kinds: string[] }>(r)
     ),
+
+  // Phase 8D: request/renew the signed 7-day offline license for this device.
+  requestOfflineLicense: () =>
+    reqJson<{ ok: boolean; license: OfflineLicenseInfo; serverTime: string }>('/api/sync/license', {}),
 };

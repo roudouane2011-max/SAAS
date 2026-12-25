@@ -150,6 +150,7 @@ import {
   getSyncStatus,
   SYNC_OPERATION_KINDS,
 } from './offlineSync.mjs';
+import { issueOfflineLicense, OFFLINE_GRACE_DAYS } from './offlineLicense.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -2752,6 +2753,48 @@ app.get('/api/mobile/config', (req, res) => {
       kinds: SYNC_OPERATION_KINDS,
     },
     modules,
+  });
+});
+
+// Phase 8D — Offline License: 7-day grace for downloaded devices (PWA/Tauri/
+// Flutter). Any authenticated session may activate/renew the license of its
+// OWN tenant; the signed token is verified on-device. Server-side writes stay
+// protected by RBAC + subscription lifecycle on every sync push regardless.
+app.post('/api/sync/license', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'Offline license requires an authenticated session (401).' });
+  const lifecycle = computeSubscriptionLifecycle(authCtx.tenant, store);
+  const license = issueOfflineLicense({
+    tenantId: authCtx.tenant.id,
+    userEmail: authCtx.user.email,
+    role: authCtx.user.role,
+    subscriptionStatus: lifecycle.effectiveStatus,
+  });
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'sync.license_issued',
+    entity: 'offline_license',
+    entityId: `lic-${authCtx.tenant.id}`,
+    summaryAr: `إصدار/تجديد ترخيص دون اتصال لمدة ${license.graceDays} أيام (ينتهي ${license.expiresAt})`,
+    summaryFr: `Licence hors-ligne de ${license.graceDays} jours émise (expire le ${license.expiresAt})`,
+    summaryEn: `Issued/renewed ${license.graceDays}-day offline license (expires ${license.expiresAt})`,
+    details: { graceDays: license.graceDays, expiresAt: license.expiresAt, subscriptionStatus: lifecycle.effectiveStatus },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({
+    ok: true,
+    license: {
+      token: license.token,
+      issuedAt: license.issuedAt,
+      expiresAt: license.expiresAt,
+      graceDays: license.graceDays,
+      tenantId: authCtx.tenant.id,
+    },
+    serverTime: new Date().toISOString(),
   });
 });
 

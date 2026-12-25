@@ -3,6 +3,7 @@ import { Crown, CheckCircle2, AlertCircle } from 'lucide-react';
 import type { AppState, CommerceVerticalId, NavTab, SaasSettings } from './types';
 import { api, setAuthCredentials } from './lib/api';
 import { registerServiceWorker, initOfflineAutoSync } from './lib/offlineQueue';
+import { refreshOfflineLicense } from './lib/offlineLicense';
 import { t, getDir } from './lib/i18n';
 import { formatVerticalName } from './lib/commerceVerticals';
 import { Sidebar } from './components/Sidebar';
@@ -53,6 +54,8 @@ export default function App() {
 
   useEffect(() => {
     registerServiceWorker();
+    // Phase 8D: best-effort activation/renewal of the 7-day offline license.
+    void refreshOfflineLicense().catch(() => undefined);
     const cleanupSync = initOfflineAutoSync((r) => {
       if (r.applied > 0 || r.failed > 0) {
         api
