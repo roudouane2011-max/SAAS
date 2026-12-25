@@ -36,6 +36,11 @@ export const OrganizationAdminView: React.FC<OrgAdminProps> = ({ state, onFullSt
   const lifecycle = auth.subscriptionLifecycle;
 
   const canManageOrg = auth.permissions.includes('org.manage');
+  // Wave 10: entitlement is server-derived (payment proof / trial grant /
+  // owner grant). Only the platform founder may drive lifecycle directly;
+  // tenant accounts renew by paying — their lifecycle writes are refused
+  // server-side and audit-logged.
+  const isFounder = user.role === 'founder';
   const canManageBranches = auth.permissions.includes('branches.manage');
   const canManageMembers = auth.permissions.includes('members.manage');
   const canReadAudit = auth.permissions.includes('audit.read');
@@ -274,7 +279,40 @@ export const OrganizationAdminView: React.FC<OrgAdminProps> = ({ state, onFullSt
                   `Suspension : lecture seule après ${lifecycle.gracePolicyDays}j de grâce`
                 )}
               </div>
-              {canManageOrg && (
+              {lifecycle.classification && (
+                <div className="flex justify-between text-[10px]">
+                  <span>{t(lang, 'أساس الاستحقاق:', 'Entitlement basis:', 'Base du droit :')}</span>
+                  <strong>
+                    {(() => {
+                      const c = lifecycle.classification;
+                      if (c === 'paid') return t(lang, 'دفع موثّق', 'Verified payment', 'Paiement vérifié');
+                      if (c === 'trial') return t(lang, 'تجربة مجانية', 'Free trial', 'Essai gratuit');
+                      if (c === 'owner_grant') return t(lang, 'منحة مالك المنصة', 'Platform-owner grant', 'Accord du propriétaire');
+                      if (c === 'owner') return t(lang, 'مالك المنصة', 'Platform owner', 'Propriétaire');
+                      if (c === 'legacy_pending') return t(lang, 'ترخيص قديم موثّق', 'Legacy license', 'Licence héritée');
+                      if (c === 'suspended' || c === 'cancelled') return t(lang, 'موقوف من المنصة', 'Suspended by platform', 'Suspendu par la plateforme');
+                      return t(lang, 'منتهٍ — يحتاج تجديدًا', 'Expired — renewal needed', 'Expiré — renouvellement requis');
+                    })()}
+                  </strong>
+                </div>
+              )}
+              {typeof lifecycle.graceDaysRemaining === 'number' && lifecycle.graceDaysRemaining > 0 && lifecycle.status !== 'active' && (
+                <div className="flex justify-between text-[10px]">
+                  <span>{t(lang, 'أيام السماح المتبقية:', 'Grace days left:', 'Jours de grâce restants :')}</span>
+                  <strong className="font-mono">{lifecycle.graceDaysRemaining}</strong>
+                </div>
+              )}
+              {canManageOrg && !isFounder && (
+                <div className="text-[10px] pt-1.5" style={{ color: 'var(--text-muted)' }}>
+                  {t(
+                    lang,
+                    'التفعيل والتجديد يتمّان بالدفع الموثّق من قسم الباقات — لا يمكن تعديل حالة الاشتراك من حساب المؤسسة.',
+                    'Activation and renewal happen through verified payment in the Billing section — subscription status cannot be edited from the tenant account.',
+                    'L’activation et le renouvellement se font par paiement vérifié dans la facturation — le statut ne se modifie pas depuis le compte.'
+                  )}
+                </div>
+              )}
+              {canManageOrg && isFounder && (
                 <div className="flex items-center gap-1.5 pt-1.5">
                   {lifecycle.status !== 'active' && (
                     <button

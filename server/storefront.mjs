@@ -109,6 +109,27 @@ export function ensureStorefrontStore(store) {
     store.storefrontSettings = { whatsappNumber: '', salesPhone: '', noteAr: '', noteEn: '', noteFr: '' };
   }
   if (!Array.isArray(store.storeTestimonials)) store.storeTestimonials = [];
+  if (!Array.isArray(store.trialGrants)) store.trialGrants = [];
+  if (!store.trialGrantsBackfilled) {
+    for (const l of store.programLicenses) {
+      if (l.source === 'storefront-trial' && !store.trialGrants.some((g) => g.licenseId === l.id)) {
+        store.trialGrants.push({
+          id: `tgr-legacy-${l.id}`,
+          kind: 'trial',
+          programId: l.programId,
+          tenantId: l.tenantId || null,
+          userEmail: l.userEmail ? String(l.userEmail).trim().toLowerCase() : null,
+          phone: null,
+          deviceFingerprint: l.deviceFingerprint || null,
+          licenseId: l.id,
+          grantedAt: l.startedAt || l.createdAt || null,
+          expiresAt: l.endsAt || null,
+          legacyBackfill: true,
+        });
+      }
+    }
+    store.trialGrantsBackfilled = true;
+  }
   return seededNow;
 }
 
@@ -132,7 +153,7 @@ export function getStorefrontProgram(store, id) {
  * existing license so the API can answer 409 with it. Conversion to a paid
  * license (9E) flips this record's status instead of creating a second one.
  */
-export function startProgramTrial(store, { programId, tenantId, userEmail = '' } = {}) {
+export function startProgramTrial(store, { programId, tenantId, userEmail = '', phone = null, deviceFingerprint = null } = {}) {
   ensureStorefrontStore(store);
   const program = store.storePrograms.find((p) => p.id === programId && p.status !== 'archived');
   if (!program) throw new StorefrontError('program_not_found', `Unknown program: ${programId}`);
@@ -143,6 +164,17 @@ export function startProgramTrial(store, { programId, tenantId, userEmail = '' }
   if (existing) {
     const err = new StorefrontError('trial_exists', `Active trial already exists for ${programId}`);
     err.license = existing;
+    throw err;
+  }
+  // Wave 10 (Phase 3): one trial per identity — account + email + phone +
+  // device fingerprint — FOREVER, even after expiry. A new account on the
+  // same device or phone still matches the permanent registry. The only
+  // way back is a founder-recorded exception (grantTrialException).
+  const identity = normalizeTrialIdentity({ tenantId, userEmail, phone, deviceFingerprint });
+  const verdict = evaluateTrialGrant(store, programId, identity);
+  if (verdict.conflict) {
+    const err = new StorefrontError('trial_already_used', `Free trial for ${programId} was already used by this account/device`);
+    err.grant = verdict.grant;
     throw err;
   }
   const license = {
@@ -164,6 +196,25 @@ export function startProgramTrial(store, { programId, tenantId, userEmail = '' }
     createdAt: new Date(now).toISOString(),
   };
   store.programLicenses.unshift(license);
+  const grant = {
+    id: `tgr-${now}-${Math.floor(100 + Math.random() * 899)}`,
+    kind: 'trial',
+    programId,
+    tenantId: identity.tenantId,
+    userEmail: identity.userEmail,
+    phone: identity.phone,
+    deviceFingerprint: identity.deviceFingerprint,
+    licenseId: license.id,
+    grantedAt: new Date(now).toISOString(),
+    expiresAt: license.endsAt,
+  };
+  store.trialGrants.unshift(grant);
+  license.trialGrantId = grant.id;
+  if (verdict.exception) {
+    verdict.exception.consumedByLicenseId = license.id;
+    verdict.exception.consumedAt = new Date(now).toISOString();
+    grant.exceptionGrantId = verdict.exception.id;
+  }
   return license;
 }
 
@@ -725,4 +776,73 @@ export function removeStoreTestimonial(store, id) {
   if (idx < 0) return false;
   store.storeTestimonials.splice(idx, 1);
   return true;
+}
+
+/* --------- Wave 10 (Phase 3) — permanent one-trial registry --------- */
+
+/** Identity factors are normalized once; invalid phone simply drops out (account+email+device still bind). */
+export function normalizeTrialIdentity({ tenantId = null, userEmail = '', phone = null, deviceFingerprint = null } = {}) {
+  const email = String(userEmail || '').trim().toLowerCase() || null;
+  let phoneNorm = null;
+  if (phone) {
+    try { phoneNorm = normalizeAlgerianPhone(phone); } catch { phoneNorm = null; }
+  }
+  const fp = String(deviceFingerprint || '').trim().toLowerCase();
+  return {
+    tenantId: tenantId || null,
+    userEmail: email,
+    phone: phoneNorm,
+    deviceFingerprint: /^[a-f0-9]{32,128}$/.test(fp) ? fp : null,
+  };
+}
+
+function trialIdentityMatches(grant, identity) {
+  return Boolean(
+    (identity.tenantId && grant.tenantId === identity.tenantId) ||
+    (identity.userEmail && grant.userEmail === identity.userEmail) ||
+    (identity.phone && grant.phone === identity.phone) ||
+    (identity.deviceFingerprint && grant.deviceFingerprint === identity.deviceFingerprint)
+  );
+}
+
+/**
+ * Registry verdict for a trial start: a consumed `trial` grant matching any
+ * identity factor blocks forever — unless a founder-recorded, unconsumed
+ * `owner_exception` matches the same identity (consumed by the start).
+ */
+export function evaluateTrialGrant(store, programId, identity) {
+  ensureStorefrontStore(store);
+  const grants = store.trialGrants.filter((g) => g.programId === programId);
+  const exception = grants.find((g) => g.kind === 'owner_exception' && !g.consumedByLicenseId && trialIdentityMatches(g, identity)) || null;
+  if (exception) return { conflict: false, exception, grant: null };
+  const used = grants.find((g) => g.kind === 'trial' && trialIdentityMatches(g, identity)) || null;
+  return used ? { conflict: true, exception: null, grant: used } : { conflict: false, exception: null, grant: null };
+}
+
+/** Founder-only exceptional re-grant (Phase 0.3): written reason required, audited by the caller. */
+export function grantTrialException(store, { programId, tenantId = null, userEmail = '', phone = null, deviceFingerprint = null, reason = '', grantedBy = '' } = {}) {
+  ensureStorefrontStore(store);
+  const cleanReason = String(reason || '').trim();
+  if (cleanReason.length < 8) {
+    throw new StorefrontError('invalid_reason', 'Trial exception requires a written reason (min 8 characters)');
+  }
+  const identity = normalizeTrialIdentity({ tenantId, userEmail, phone, deviceFingerprint });
+  const grant = {
+    id: `tgr-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+    kind: 'owner_exception',
+    programId,
+    tenantId: identity.tenantId,
+    userEmail: identity.userEmail,
+    phone: identity.phone,
+    deviceFingerprint: identity.deviceFingerprint,
+    licenseId: null,
+    reason: cleanReason.slice(0, 300),
+    grantedBy,
+    grantedAt: new Date().toISOString(),
+    expiresAt: null,
+    consumedByLicenseId: null,
+    consumedAt: null,
+  };
+  store.trialGrants.unshift(grant);
+  return grant;
 }

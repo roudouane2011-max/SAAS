@@ -27,6 +27,13 @@ import {
   bumpTokenVersion,
 } from './auth.mjs';
 import {
+  EntitlementError,
+  classifyTenantEntitlement,
+  summarizeEntitlementInventory,
+  recordOwnerGrant,
+  setEntitlementEnforcement,
+} from './entitlement.mjs';
+import {
   ROLE_META,
   ROLE_PERMISSIONS,
   VALID_ROLES,
@@ -223,6 +230,7 @@ import {
   getPublicStorefrontSettings,
   addStoreTestimonial,
   removeStoreTestimonial,
+  grantTrialException,
   LICENSE_TRANSFER_LIMIT,
   StorefrontError,
   STORE_CATEGORIES,
@@ -329,6 +337,74 @@ app.use('/api', (req, res, next) => {
   }));
   mutationQueue = run.then(() => undefined, () => undefined);
   return run;
+});
+
+// Wave 10 — entitlement guard (server-derived access, Phase 1+2):
+//  - readonly tenants (expired past grace) keep reads, writes get 403 and
+//    the attempt is audited;
+//  - non-founder tenants can never self-set lifecycle fields in a request
+//    body (subscriptionStatus/subscriptionEndsAt/trialEndsAt/trialDays, and
+//    planCode under /api/org) — refused + audited. Payment paths stay open
+//    (checkout/webhooks/purchase) because paying is the way OUT of readonly.
+const ENTITLEMENT_WRITE_EXEMPT = [
+  /^\/api\/auth\//,
+  /^\/api\/billing\/checkout$/,
+  /^\/api\/billing\/webhooks\//,
+  /^\/api\/storefront\/programs\/[^/]+\/purchase$/,
+];
+const LIFECYCLE_BODY_KEYS = ['subscriptionStatus', 'subscriptionEndsAt', 'trialEndsAt', 'trialDays'];
+app.use('/api', (req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  const path = req.path || '';
+  if (ENTITLEMENT_WRITE_EXEMPT.some((rx) => rx.test(path))) return next();
+  const store = readStore();
+  const authCtx = extractAuthContext(req, store);
+  if (!authCtx || authCtx.forbidden || authCtx.unauthorized || !authCtx.tenant || !authCtx.user) return next();
+  if (authCtx.tenant.id === 'tnt-founder') return next();
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const lifecycleKeys = LIFECYCLE_BODY_KEYS.filter((k) => Object.prototype.hasOwnProperty.call(body, k));
+  if (path.startsWith('/api/org/') && Object.prototype.hasOwnProperty.call(body, 'planCode')) lifecycleKeys.push('planCode');
+  if (lifecycleKeys.length > 0) {
+    recordAudit(store, {
+      organizationId: authCtx.tenant.id,
+      user: authCtx.user,
+      action: 'entitlement.self_service_blocked',
+      entity: 'subscription',
+      entityId: authCtx.tenant.id,
+      summaryAr: `محاولة ضبط اشتراك ذاتي مرفوضة (${lifecycleKeys.join(', ')}) عبر ${path}`,
+      summaryFr: `Auto-configuration d’abonnement refusée (${lifecycleKeys.join(', ')}) via ${path}`,
+      summaryEn: `Self-service subscription change refused (${lifecycleKeys.join(', ')}) via ${path}`,
+      details: { path, keys: lifecycleKeys },
+      ip: getClientIp(req),
+      status: 'blocked',
+    });
+    writeStore(store);
+    return res.status(403).json({ error: 'الاشتراك يُدار من المالك/النظام فقط — لا يمكنك ضبط حالته أو باقة أو تواريخه (403)', code: 'entitlement_self_service_blocked' });
+  }
+  const classification = classifyTenantEntitlement(store, authCtx.tenant);
+  if (classification.access === 'readonly') {
+    recordAudit(store, {
+      organizationId: authCtx.tenant.id,
+      user: authCtx.user,
+      action: 'entitlement.write_blocked',
+      entity: 'subscription',
+      entityId: authCtx.tenant.id,
+      summaryAr: `كتابة مرفوضة في وضع القراءة فقط (${classification.classification}) عبر ${path}`,
+      summaryFr: `Écriture refusée en lecture seule (${classification.classification}) via ${path}`,
+      summaryEn: `Write refused in read-only mode (${classification.classification}) via ${path}`,
+      details: { path, classification: classification.classification, state: classification.state },
+      ip: getClientIp(req),
+      status: 'blocked',
+    });
+    writeStore(store);
+    return res.status(403).json({
+      error: 'الحساب في وضع القراءة فقط لانتهاء الاستحقاق — جدّد الاشتراك للمتابعة (بياناتك محفوظة) (403)',
+      code: 'subscription_readonly',
+      classification: classification.classification,
+      entitlementState: classification.state,
+    });
+  }
+  return next();
 });
 
 // Wave 8Y: background mutations (AI Engineering scheduler) join the same
@@ -1757,6 +1833,27 @@ app.patch('/api/org/lifecycle', (req, res) => {
   const store = readStore();
   const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage' });
   if (!authCtx) return;
+  // Wave 10 (Phase 1): subscription lifecycle is founder/system territory.
+  // Customers may only request renewal or pay — self-activation is refused
+  // and audited. (Defense in depth: the entitlement middleware above also
+  // blocks lifecycle keys in any tenant request body.)
+  if (authCtx.tenant.id !== 'tnt-founder') {
+    recordAudit(store, {
+      organizationId: authCtx.tenant.id,
+      user: authCtx.user,
+      action: 'entitlement.self_service_blocked',
+      entity: 'subscription',
+      entityId: authCtx.tenant.id,
+      summaryAr: 'محاولة تعديل دورة اشتراك ذاتية عبر /api/org/lifecycle — مرفوضة ومسجلة',
+      summaryFr: 'Tentative de modification du cycle d’abonnement refusée via /api/org/lifecycle',
+      summaryEn: 'Self-service lifecycle change refused via /api/org/lifecycle',
+      details: { path: '/api/org/lifecycle', keys: ['subscriptionStatus', 'planCode', 'trialEndsAt', 'subscriptionEndsAt'].filter((k) => Object.prototype.hasOwnProperty.call(req.body || {}, k)) },
+      ip: getClientIp(req),
+      status: 'blocked',
+    });
+    writeStore(store);
+    return res.status(403).json({ error: 'إدارة الاشتراكات للمؤسس/النظام فقط — يمكنك الدفع أو طلب التجديد (403)', code: 'entitlement_self_service_blocked' });
+  }
 
   const allowedStatuses = ['trial', 'active', 'past_due', 'suspended', 'cancelled'];
   const nextStatus = String(req.body.status || req.body.subscriptionStatus || '').trim();
@@ -1764,7 +1861,13 @@ app.patch('/api/org/lifecycle', (req, res) => {
     return res.status(400).json({ error: 'حالة الاشتراك غير صالحة' });
   }
 
-  const org = authCtx.tenant;
+  // Wave 10: the founder (system authority) may target another tenant
+  // explicitly via body.tenantId; non-founders were refused above and can
+  // only ever reach this point as tnt-founder.
+  const targetTenantId =
+    authCtx.tenant.id === 'tnt-founder' && req.body?.tenantId ? String(req.body.tenantId) : authCtx.tenant.id;
+  const org =
+    (Array.isArray(store.tenants) ? store.tenants : []).find((t) => t.id === targetTenantId) || authCtx.tenant;
   if (nextStatus) org.subscriptionStatus = nextStatus;
   if (req.body.planCode) org.planCode = String(req.body.planCode).trim();
   if (req.body.trialDays && Number(req.body.trialDays) > 0) {
@@ -1783,7 +1886,7 @@ app.patch('/api/org/lifecycle', (req, res) => {
     summaryAr: `تحديث دورة الاشتراك للمؤسسة "${org.orgNameAr}" إلى (${org.subscriptionStatus}) — الباقة (${org.planCode})`,
     summaryFr: `Cycle d’abonnement mis à jour pour "${org.orgNameFr || org.orgNameEn}" : ${org.subscriptionStatus} (${org.planCode})`,
     summaryEn: `Updated subscription lifecycle for "${org.orgNameEn}" to ${org.subscriptionStatus} (${org.planCode})`,
-    details: { status: org.subscriptionStatus, planCode: org.planCode },
+    details: { status: org.subscriptionStatus, planCode: org.planCode, targetTenantId: org.id },
     ip: getClientIp(req),
   });
   writeStore(store);
@@ -3404,10 +3507,17 @@ app.post('/api/storefront/programs/:id/trial', (req, res) => {
   if (!authCtx.token) return res.status(401).json({ error: 'بدء التجريب يتطلب تسجيل الدخول (401)' });
   let license;
   try {
-    license = startProgramTrial(store, { programId: req.params.id, tenantId: authCtx.tenant.id, userEmail: authCtx.user?.email || '' });
+    license = startProgramTrial(store, {
+      programId: req.params.id,
+      tenantId: authCtx.tenant.id,
+      userEmail: authCtx.user?.email || '',
+      phone: req.body?.phone || authCtx.user?.phone || null,
+      deviceFingerprint: req.body?.deviceFingerprint || null,
+    });
   } catch (err) {
     if (err instanceof StorefrontError && err.code === 'program_not_found') return res.status(404).json({ error: 'البرنامج غير موجود (404)' });
     if (err instanceof StorefrontError && err.code === 'trial_exists') return res.status(409).json({ error: 'لديك تجريب نشط لهذا البرنامج (409)', license: err.license });
+    if (err instanceof StorefrontError && err.code === 'trial_already_used') return res.status(409).json({ error: 'لقد استُهلكت تجربتك المجانية لهذا البرنامج سابقًا (حساب/هاتف/جهاز) — اشترِ الآن من المتجر أو تواصل معنا (409)', code: 'trial_already_used', programId: req.params.id, alreadyUsed: true });
     throw err;
   }
   recordAudit(store, {
@@ -3719,6 +3829,116 @@ app.delete('/api/storefront/owner/testimonials/:id', (req, res) => {
   });
   writeStore(store);
   res.json({ ok: true });
+});
+
+// Wave 10 — entitlement administration (founder-only, same HQ guard):
+// inventory/classification of every tenant (Phase 4), owner grants with a
+// written reason (Phase 0.2), one-way enforcement switch (Phase 4 → 2),
+// and exceptional trial re-grants (Phase 0.3). Customers have NO route
+// here — they can only pay or request renewal.
+app.get('/api/admin/entitlement/inventory', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store } = ctx;
+  const hadPolicy = Boolean(store.entitlementPolicy);
+  const inventory = summarizeEntitlementInventory(store);
+  if (!hadPolicy) writeStore(store);
+  res.json({ ok: true, inventory });
+});
+
+app.post('/api/admin/entitlement/grants', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  const tenantId = String(req.body?.tenantId || '');
+  const tenant = (Array.isArray(store.tenants) ? store.tenants : []).find((t) => t.id === tenantId);
+  if (!tenant) return res.status(404).json({ error: 'المؤسسة غير موجودة (404)' });
+  let grant;
+  try {
+    grant = recordOwnerGrant(store, {
+      tenantId,
+      reason: req.body?.reason,
+      days: req.body?.days,
+      grantedBy: authCtx.user?.email || 'founder',
+    });
+  } catch (err) {
+    if (err instanceof EntitlementError && err.code === 'grant_reason_required') return res.status(400).json({ error: 'منح المالك يتطلب سببًا مكتوبًا (400)', code: 'grant_reason_required' });
+    throw err;
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'entitlement.owner_grant',
+    entity: 'tenant_entitlement',
+    entityId: tenantId,
+    summaryAr: `منح مالك للمؤسسة ${tenantId} حتى ${grant.expiresAt.slice(0, 10)} — السبب: ${grant.reason}`,
+    summaryFr: `Dérogation propriétaire pour ${tenantId} jusqu’au ${grant.expiresAt.slice(0, 10)} — raison : ${grant.reason}`,
+    summaryEn: `Owner grant for ${tenantId} until ${grant.expiresAt.slice(0, 10)} — reason: ${grant.reason}`,
+    details: { tenantId, grantId: grant.id, reason: grant.reason, days: grant.days, expiresAt: grant.expiresAt },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, grant });
+});
+
+app.post('/api/admin/entitlement/enforce', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  const policy = setEntitlementEnforcement(store, { graceDays: req.body?.graceDays });
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'entitlement.enforcement_enabled',
+    entity: 'entitlement_policy',
+    entityId: 'entitlement',
+    summaryAr: `تفعيل تطبيق الاستحقاق المشتق من الخادم (سماح ${policy.graceDays} أيام ثم قراءة فقط)`,
+    summaryFr: `Application de l’entitlement serveur activée (grâce ${policy.graceDays} j puis lecture seule)`,
+    summaryEn: `Server-derived entitlement enforcement enabled (grace ${policy.graceDays}d then read-only)`,
+    details: { graceDays: policy.graceDays, enforcedAt: policy.enforcedAt },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, policy });
+});
+
+app.post('/api/storefront/owner/trial-grants/regrant', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  if (ensureStorefrontStore(store)) writeStore(store);
+  const programId = String(req.body?.programId || '');
+  const program = (store.storePrograms || []).find((p) => p.id === programId && p.status !== 'archived');
+  if (!program) return res.status(404).json({ error: 'البرنامج غير موجود (404)' });
+  let grant;
+  try {
+    grant = grantTrialException(store, {
+      programId,
+      tenantId: req.body?.tenantId || null,
+      userEmail: req.body?.userEmail || '',
+      phone: req.body?.phone || null,
+      deviceFingerprint: req.body?.deviceFingerprint || null,
+      reason: req.body?.reason,
+      grantedBy: authCtx.user?.email || 'founder',
+    });
+  } catch (err) {
+    if (err instanceof StorefrontError && err.code === 'invalid_reason') return res.status(400).json({ error: 'إعادة منح التجربة تتطلب سببًا مكتوبًا (400)', code: 'invalid_reason' });
+    throw err;
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'storefront.trial_regranted',
+    entity: 'trial_grant',
+    entityId: grant.id,
+    summaryAr: `استثناء مالك: إعادة منح تجربة ${programId} — السبب: ${grant.reason}`,
+    summaryFr: `Exception propriétaire : essai ${programId} réaccordé — raison : ${grant.reason}`,
+    summaryEn: `Owner exception: trial re-granted for ${programId} — reason: ${grant.reason}`,
+    details: { grantId: grant.id, programId, tenantId: grant.tenantId, phone: grant.phone, reason: grant.reason },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, grant });
 });
 
 // Wave 9C — owner licensing console (HQ-only, same guard family as AI

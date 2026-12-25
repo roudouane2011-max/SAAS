@@ -23,6 +23,7 @@ import {
 import type { AppState, NavTab, StoreProgram, StorefrontPublicSettings } from '../types';
 import { t } from '../lib/i18n';
 import { api } from '../lib/api';
+import { collectDeviceFingerprint } from '../lib/desktopActivation';
 
 interface Props {
   state: AppState;
@@ -121,7 +122,10 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
     if (!isAuthed) { onRequireAuth?.(); return; }
     setBusyId(p.id);
     try {
-      const r = await api.startProgramTrial(p.id);
+      // Wave 10: one trial per identity (account + phone + device). Send the
+      // hashed device fingerprint; the server falls back to the account phone.
+      const deviceFingerprint = await collectDeviceFingerprint().catch(() => undefined);
+      const r = await api.startProgramTrial(p.id, deviceFingerprint ? { deviceFingerprint } : undefined);
       onToast(t(
         lang,
         `تم تفعيل تجريب ${p.name} لمدة ${trialDays} يومًا — ستجده في حسابك قريبًا`,
@@ -132,7 +136,12 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
       setSelected(null);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
-      if (/409|نشط/.test(msg)) {
+      if (/استُهلكت|already used/.test(msg)) {
+        // Wave 10: the single free trial for this identity is spent — surface
+        // the buy CTA instead of a dead-end error.
+        onToast(t(lang, `تجربتك المجانية لـ ${p.name} استُهلكت سابقًا — الشراء متاح الآن`, `Your free ${p.name} trial was already used — you can buy now`, `Votre essai gratuit ${p.name} a déjà été utilisé — achetez maintenant`));
+        setSelected(p);
+      } else if (/409|نشط/.test(msg)) {
         onToast(t(lang, `لديك تجريب نشط لـ ${p.name} — لا حاجة لبدء آخر`, `You already have an active ${p.name} trial`, `Vous avez déjà un essai actif pour ${p.name}`));
       } else {
         onToast(msg || t(lang, 'تعذّر بدء التجريب', 'Failed to start trial', 'Échec du démarrage de l’essai'));
