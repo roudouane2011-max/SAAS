@@ -55,8 +55,10 @@ const badgeCls = (s: string) =>
 /**
  * Wave 9B — EL GOLEA DEV customer account ("حسابي"): my programs & licenses
  * (from 9A trial records), device binding + capped transfers, invoices and
- * downloads. Purchases flip licenses to 'active' in 9E; the signed installer
- * lands in 9D — both are stated honestly in the UI, never faked.
+ * downloads. Purchases flip licenses to 'active' in 9E; desktop activation
+ * (9D) binds licenses to device fingerprints with 7-day offline grace and
+ * the downloads below carry the installer's SHA-256 fingerprint — stated
+ * honestly in the UI, never faked (commercial signing is a later ops step).
  * Born glassy (9A.1): glass-card / glass-panel surfaces.
  */
 export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, onRequireAuth }) => {
@@ -137,9 +139,9 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
   const installerComingToast = () => {
     onToast(t(
       lang,
-      'المثبّت الموقّع يتوفر مع موجة سطح المكتب القادمة (9D) — ترخيصك التجريبي مسجّل في حسابك الآن',
-      'The signed installer arrives with the desktop wave (9D) — your trial license is already recorded in your account',
-      'L’installateur signé arrive avec la vague desktop (9D) — votre licence d’essai est déjà enregistrée'
+      'مثبّت سطح المكتب قيد النشر — ستظهر هنا بصمة SHA-256 للتحقق فور جاهزيته. ترخيصك مسجّل في حسابك الآن',
+      'The desktop installer is being published — its SHA-256 fingerprint will appear here once ready. Your license is already recorded in your account',
+      'L’installateur desktop est en cours de publication — son empreinte SHA-256 apparaîtra ici. Votre licence est déjà enregistrée'
     ));
   };
 
@@ -254,6 +256,8 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
                       ? `${t(lang, 'الجهاز:', 'Device:', 'Appareil :')} ${l.deviceLabel}`
                       : t(lang, 'غير مرتبط بجهاز بعد', 'Not bound to a device yet', 'Pas encore lié à un appareil')}
                     {p ? ` · ${t(lang, 'الإصدار', 'Version', 'Version')} ${p.version}` : ''}
+                    {l.deviceFingerprintHint ? ` · ${t(lang, 'بصمة الجهاز', 'Device fingerprint', 'Empreinte')} ${l.deviceFingerprintHint}` : ''}
+                    {l.lastActivatedAt ? ` · ${t(lang, 'آخر تفعيل', 'Last activated', 'Dernière activation')} ${fmtDate(l.lastActivatedAt, lang)}` : ''}
                   </p>
                   {l.effectiveStatus === 'trial' && (
                     <div>
@@ -279,10 +283,17 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
                           : `${t(lang, 'تجديد مبكر', 'Renew early', 'Renouveler tôt')}${p ? ` — ${fmtDzd(p.priceDzd)}` : ''}`}
                     </button>
                     <div className="grid grid-cols-2 gap-2.5">
-                      <button type="button" onClick={installerComingToast} className="vip-btn-secondary min-h-[44px] rounded-xl font-bold text-[13px] flex items-center justify-center gap-1.5">
-                        <Download className="w-4 h-4" />
-                        {t(lang, 'تحميل المثبّت', 'Download installer', 'Télécharger')}
-                      </button>
+                      {p?.installerUrl && p?.installerSha256 ? (
+                        <a href={p.installerUrl} target="_blank" rel="noreferrer" className="vip-btn-secondary min-h-[44px] rounded-xl font-bold text-[13px] flex items-center justify-center gap-1.5">
+                          <Download className="w-4 h-4" />
+                          {t(lang, 'تحميل المثبّت', 'Download installer', 'Télécharger')}
+                        </a>
+                      ) : (
+                        <button type="button" onClick={installerComingToast} className="vip-btn-secondary min-h-[44px] rounded-xl font-bold text-[13px] flex items-center justify-center gap-1.5">
+                          <Download className="w-4 h-4" />
+                          {t(lang, 'تحميل المثبّت', 'Download installer', 'Télécharger')}
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={busyId === l.id}
@@ -380,7 +391,7 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
           {t(lang, 'التحميل والتحديثات', 'Downloads & Updates', 'Téléchargements & mises à jour')}
         </h4>
         <p className="text-[12px] mb-3" style={{ color: 'var(--text-secondary)' }}>
-          {t(lang, 'المثبّتات الموقّعة وآخر إصدار لكل برنامج تملكه أو تجرّبه.', 'Signed installers and the latest version of each program you own or trial.', 'Installateurs signés et dernière version de chaque programme.')}
+          {t(lang, 'مثبّتات سطح المكتب مع بصمة SHA-256 للتحقق من سلامة التنزيل، وآخر إصدار لكل برنامج تملكه أو تجرّبه. فعّل الترخيص من تطبيق سطح المكتب بعد التسطيب.', 'Desktop installers with a SHA-256 fingerprint to verify download integrity, and the latest version of each program you own or trial. Activate your license from the desktop app after installing.', 'Installateurs desktop avec empreinte SHA-256 de vérification, et dernière version de chaque programme. Activez votre licence depuis l’application desktop après l’installation.')}
         </p>
         {licenses.length === 0 ? (
           <p className="text-[13px] py-2" style={{ color: 'var(--text-muted)' }}>
@@ -393,13 +404,25 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
                 <div>
                   <p className="font-black text-[14px]" dir="ltr" style={{ color: 'var(--text-primary)', textAlign: 'start' }}>{l.program?.name || l.programId}</p>
                   <p className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
-                    {t(lang, 'إصدار', 'Version', 'Version')} <span dir="ltr">{l.program?.version || '—'}</span> · {t(lang, 'مثبّت موقّع', 'Signed installer', 'Installateur signé')} · <span dir="ltr">Windows</span>
+                    {t(lang, 'إصدار', 'Version', 'Version')} <span dir="ltr">{l.program?.version || '—'}</span> · <span dir="ltr">Windows</span>
+                    {l.program?.installerSha256 ? (
+                      <> · {t(lang, 'بصمة SHA-256', 'SHA-256 fingerprint', 'Empreinte SHA-256')} <span dir="ltr">{`${l.program.installerSha256.slice(0, 12)}…${l.program.installerSha256.slice(-8)}`}</span>{l.program.installerSizeMb ? ` · ${l.program.installerSizeMb} MB` : ''}</>
+                    ) : (
+                      <> · {t(lang, 'المثبّت قيد النشر', 'Installer being published', 'Installateur en publication')}</>
+                    )}
                   </p>
                 </div>
-                <button type="button" onClick={installerComingToast} className="vip-btn-secondary px-3.5 py-2 rounded-lg text-[12.5px] font-bold flex items-center gap-1.5">
-                  <Download className="w-4 h-4" />
-                  {t(lang, 'تحميل', 'Download', 'Télécharger')}
-                </button>
+                {l.program?.installerUrl && l.program?.installerSha256 ? (
+                  <a href={l.program.installerUrl} target="_blank" rel="noreferrer" className="vip-btn-secondary px-3.5 py-2 rounded-lg text-[12.5px] font-bold flex items-center gap-1.5">
+                    <Download className="w-4 h-4" />
+                    {t(lang, 'تحميل', 'Download', 'Télécharger')}
+                  </a>
+                ) : (
+                  <button type="button" onClick={installerComingToast} className="vip-btn-secondary px-3.5 py-2 rounded-lg text-[12.5px] font-bold flex items-center gap-1.5">
+                    <Download className="w-4 h-4" />
+                    {t(lang, 'قريبًا', 'Soon', 'Bientôt')}
+                  </button>
+                )}
               </li>
             ))}
           </ul>

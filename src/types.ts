@@ -1779,6 +1779,10 @@ export interface StoreProgram {
   featsEn: string[];
   priceDzd: number;
   version: string;
+  installerSha256?: string | null;
+  installerUrl?: string | null;
+  installerSizeMb?: number | null;
+  installerPublishedAt?: string | null;
   sample?: boolean;
   status?: string;
   sortOrder?: number;
@@ -1795,7 +1799,33 @@ export interface ProgramLicense {
   startedAt: string;
   endsAt: string;
   deviceLabel: string | null;
+  deviceFingerprint?: string | null;
+  lastActivatedAt?: string | null;
+  activationCount?: number;
   createdAt: string;
+}
+
+export interface DesktopActivation {
+  token: string;
+  mode: 'bound' | 'refreshed' | 'transferred';
+  effectiveStatus: string;
+  issuedAt: string;
+  expiresAt: string;
+  graceDays: number;
+  license: ProgramLicense;
+  transferLimit: number;
+}
+
+export interface InstallerManifest {
+  programId: string;
+  name: string;
+  version: string | null;
+  available: boolean;
+  sha256: string | null;
+  url: string | null;
+  sizeMb: number | null;
+  publishedAt: string | null;
+  integrity: string;
 }
 
 export interface MyProgramLicense extends ProgramLicense {
@@ -1803,6 +1833,7 @@ export interface MyProgramLicense extends ProgramLicense {
   effectiveStatus: string;
   daysRemaining: number;
   deviceBoundAt?: string | null;
+  deviceFingerprintHint?: string | null;
   transferCount?: number;
   lastTransferredAt?: string | null;
 }
@@ -1820,6 +1851,9 @@ export interface OwnerLicenseRow {
   startedAt: string;
   endsAt: string;
   deviceLabel: string | null;
+  deviceFingerprintHint: string | null;
+  lastActivatedAt: string | null;
+  activationCount: number;
   transferCount: number;
   source: string;
 }
