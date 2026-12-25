@@ -3608,4 +3608,5 @@ export const INITIAL_SEED = {
   notificationSuppressions: [],
   // Phase 8A — Offline-First Sync Receipts (idempotent device-operation ingest)
   syncReceipts: [],
+  supportTickets: [],
 };

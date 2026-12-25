@@ -151,6 +151,13 @@ import {
   SYNC_OPERATION_KINDS,
 } from './offlineSync.mjs';
 import { issueOfflineLicense, OFFLINE_GRACE_DAYS } from './offlineLicense.mjs';
+import {
+  answerSupportQuestion,
+  createSupportTicket,
+  listSupportTickets,
+  updateSupportTicket,
+  ensureSupportStore,
+} from './supportAi.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -2796,6 +2803,110 @@ app.post('/api/sync/license', (req, res) => {
     },
     serverTime: new Date().toISOString(),
   });
+});
+
+// Phase 8G — Support AI: grounded answers (KB or configured provider) +
+// human ticket escalation. HQ (tnt-founder) sees/manages ALL tickets;
+// tenants see and create only their own. Every create/update is audited.
+app.post('/api/support/ask', async (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'Support AI requires an authenticated session (401).' });
+  const message = String(req.body?.message || '').trim();
+  if (!message) return res.status(400).json({ error: 'message is required (400)' });
+  const settings = getTenantSettings(store, authCtx.tenant.id);
+  const lang = ['ar', 'fr', 'en'].includes(req.body?.lang) ? req.body.lang : settings.language || 'ar';
+  const context = {
+    screen: String(req.body?.context?.screen || ''),
+    category: String(req.body?.context?.category || 'question'),
+    tenantId: authCtx.tenant.id,
+    role: authCtx.user.role,
+    lang,
+  };
+  const result = await answerSupportQuestion({ message, lang, context });
+  res.json({ ok: true, ...result });
+});
+
+app.post('/api/support/tickets', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'Support tickets require an authenticated session (401).' });
+  const message = String(req.body?.message || '').trim();
+  if (!message) return res.status(400).json({ error: 'message is required (400)' });
+  ensureSupportStore(store);
+  const ticket = createSupportTicket(store, {
+    tenantId: authCtx.tenant.id,
+    userEmail: authCtx.user.email,
+    userRole: authCtx.user.role,
+    category: String(req.body?.category || 'question'),
+    message,
+    transcript: Array.isArray(req.body?.transcript) ? req.body.transcript : [],
+    context: {
+      screen: String(req.body?.context?.screen || ''),
+      lang: String(req.body?.context?.lang || ''),
+      userAgent: String(req.body?.context?.userAgent || '').slice(0, 300),
+      lastError: req.body?.context?.lastError ? String(req.body.context.lastError).slice(0, 1000) : '',
+    },
+  });
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'support.ticket_created',
+    entity: 'support_ticket',
+    entityId: ticket.id,
+    summaryAr: `تذكرة دعم جديدة (${ticket.category}) من ${authCtx.user.email} — شاشة: ${ticket.context.screen || '—'}`,
+    summaryFr: `Nouveau ticket support (${ticket.category}) de ${authCtx.user.email}`,
+    summaryEn: `New support ticket (${ticket.category}) from ${authCtx.user.email} — screen: ${ticket.context.screen || '—'}`,
+    details: { ticketId: ticket.id, category: ticket.category },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, ticket });
+});
+
+app.get('/api/support/tickets', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'Support tickets require an authenticated session (401).' });
+  ensureSupportStore(store);
+  const isHq = authCtx.tenant.id === 'tnt-founder';
+  const filterTenant = isHq && req.query.tenantId ? String(req.query.tenantId) : null;
+  let tickets = listSupportTickets(store, authCtx.tenant.id, { allTenants: isHq });
+  if (filterTenant) tickets = tickets.filter((t) => t.tenantId === filterTenant);
+  res.json({ ok: true, isHQ: isHq, tickets });
+});
+
+app.patch('/api/support/tickets/:id', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'Support tickets require an authenticated session (401).' });
+  if (authCtx.tenant.id !== 'tnt-founder') {
+    return res.status(403).json({ error: 'معالجة التذاكر من صلاحيات فريق EL GOLEA فقط (403)' });
+  }
+  ensureSupportStore(store);
+  const ticket = updateSupportTicket(store, req.params.id, {
+    status: String(req.body?.status || ''),
+    resolutionNote: req.body?.resolutionNote,
+  });
+  if (!ticket) return res.status(404).json({ error: 'التذكرة غير موجودة (404)' });
+  recordAudit(store, {
+    organizationId: ticket.tenantId,
+    user: authCtx.user,
+    action: 'support.ticket_updated',
+    entity: 'support_ticket',
+    entityId: ticket.id,
+    summaryAr: `تحديث تذكرة دعم ${ticket.id} ← ${ticket.status}`,
+    summaryFr: `Ticket support ${ticket.id} ← ${ticket.status}`,
+    summaryEn: `Support ticket ${ticket.id} ← ${ticket.status}`,
+    details: { ticketId: ticket.id, status: ticket.status },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, ticket });
 });
 
 app.post('/api/platform/launch-preflight', (req, res) => {
