@@ -29,6 +29,7 @@ import { PricingView } from './components/PricingView';
 import { VipOperationsView } from './components/VipOperationsView';
 import { LaunchCenterView } from './components/LaunchCenterView';
 import { DevCenterView } from './components/DevCenterView';
+import { CustomerPortalView } from './components/CustomerPortalView';
 import { SaasRoadmapView } from './components/SaasRoadmapView';
 import { VipBrandStudioView } from './components/VipBrandStudioView';
 import { VipMemberModal } from './components/VipMemberModal';
@@ -457,6 +458,7 @@ export default function App() {
                 lang={state.settings.language}
                 onToast={showToast}
                 onNavigate={setActiveTab}
+                onRequireAuth={() => setAuthModalOpen(true)}
               />
             )}
 
@@ -481,6 +483,15 @@ export default function App() {
                 state={state}
                 onFullState={handleFullState}
                 onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'portal' && (
+              <CustomerPortalView
+                state={state}
+                onToast={showToast}
+                onNavigate={setActiveTab}
+                onRequireAuth={() => setAuthModalOpen(true)}
               />
             )}
 

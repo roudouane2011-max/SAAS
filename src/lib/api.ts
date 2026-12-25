@@ -52,7 +52,7 @@ import type {
   AiAgent,
   AiFinding,
   AiFindingStatus,
-  AiProviderPublicConfig, NotifyProviderPublicConfig, DevCenterOverview, DevAuditPage,
+  AiProviderPublicConfig, NotifyProviderPublicConfig, DevCenterOverview, DevAuditPage, PortalSubscription,
   PricingCatalog,
   PricingQuote,
   PlatformPromo,
@@ -1474,6 +1474,20 @@ export const api = {
     const res = await fetch('/api/dev-center/backup', { headers: buildHeaders() });
     if (!res.ok) throw new Error(`backup failed (${res.status})`);
     return res.blob();
+  },
+
+  // Phase 8Q: customer portal (own subscription self-service).
+  getMySubscription: () =>
+    fetch('/api/portal/my-subscription', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; portal: PortalSubscription }>(r)
+    ),
+
+  hasSessionToken: (): boolean => {
+    try {
+      return Boolean(localStorage.getItem('bizflow_vip_token') || localStorage.getItem('nokhba_vip_token'));
+    } catch {
+      return false;
+    }
   },
 
   // Phase 8J: pricing catalog, quotes, finance summary, platform promos (HQ only).

@@ -155,6 +155,7 @@ import {
   listDevAudit,
   buildDevBackup,
 } from './devCenter.mjs';
+import { getMySubscription } from './customerPortal.mjs';
 import {
   applyMarketQuickSale,
   applySchoolTuition,
@@ -3317,6 +3318,17 @@ app.get('/api/dev-center/backup', (req, res) => {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="elgolea-backup-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '')}.json"`);
   res.send(JSON.stringify(backup, null, 2));
+});
+
+// Phase 8Q — Customer Portal: the caller's own subscription self-service view.
+app.get('/api/portal/my-subscription', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) {
+    return res.status(401).json({ error: 'Customer portal requires an authenticated session (401).' });
+  }
+  res.json({ ok: true, portal: getMySubscription(store, authCtx.tenant) });
 });
 
 // Phase 8K — Public customer pricing (read-only catalog + pure-math quote &
