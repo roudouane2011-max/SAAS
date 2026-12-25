@@ -211,6 +211,9 @@ import {
   listTenantLicenses,
   linkLicenseDevice,
   transferLicenseDevice,
+  updateStoreProgram,
+  issueManualLicense,
+  summarizeOwnerLicensing,
   LICENSE_TRANSFER_LIMIT,
   StorefrontError,
   STORE_CATEGORIES,
@@ -3452,6 +3455,85 @@ function handleStorefrontDeviceAction(req, res, mode) {
 
 app.post('/api/storefront/licenses/:id/device', (req, res) => handleStorefrontDeviceAction(req, res, 'link'));
 app.post('/api/storefront/licenses/:id/transfer', (req, res) => handleStorefrontDeviceAction(req, res, 'transfer'));
+
+// Wave 9C — owner licensing console (HQ-only, same guard family as AI
+// Company): KPIs/drill-downs over programLicenses + paid DZD transactions,
+// program price/version editing (reflected on the public storefront), and
+// manual license issuance for cash-on-install sales.
+app.get('/api/storefront/owner/overview', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store } = ctx;
+  if (ensureStorefrontStore(store)) writeStore(store);
+  res.json({ ok: true, overview: summarizeOwnerLicensing(store) });
+});
+
+app.patch('/api/storefront/owner/programs/:id', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  let program;
+  try {
+    program = updateStoreProgram(store, req.params.id, { priceDzd: req.body?.priceDzd, version: req.body?.version });
+  } catch (err) {
+    if (err instanceof StorefrontError && err.code === 'program_not_found') return res.status(404).json({ error: 'البرنامج غير موجود (404)' });
+    if (err instanceof StorefrontError && (err.code === 'invalid_price' || err.code === 'invalid_version')) return res.status(400).json({ error: 'قيمة غير صالحة (400)' });
+    throw err;
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'storefront.program_updated',
+    entity: 'store_program',
+    entityId: program.id,
+    summaryAr: `تحديث برنامج ${program.id} — السعر ${program.priceDzd} دج، الإصدار ${program.version}`,
+    summaryFr: `Programme ${program.id} mis à jour — prix ${program.priceDzd} DA, version ${program.version}`,
+    summaryEn: `Program ${program.id} updated — price ${program.priceDzd} DZD, version ${program.version}`,
+    details: { programId: program.id, priceDzd: program.priceDzd, version: program.version, sample: program.sample },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, program });
+});
+
+app.post('/api/storefront/owner/licenses/issue', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  const programId = String(req.body?.programId || '');
+  const tenantId = String(req.body?.tenantId || '');
+  if (!programId) return res.status(400).json({ error: 'programId مطلوب (400)' });
+  if (!tenantId) return res.status(400).json({ error: 'tenantId مطلوب (400)' });
+  const tenant = (Array.isArray(store.tenants) ? store.tenants : []).find((t) => t.id === tenantId);
+  if (!tenant) return res.status(404).json({ error: 'المؤسسة غير موجودة (404)' });
+  let issued;
+  try {
+    issued = issueManualLicense(store, {
+      programId,
+      tenantId,
+      userEmail: String(req.body?.userEmail || ''),
+      months: req.body?.months,
+      deviceLabel: req.body?.deviceLabel || null,
+    });
+  } catch (err) {
+    if (err instanceof StorefrontError && err.code === 'program_not_found') return res.status(404).json({ error: 'البرنامج غير موجود (404)' });
+    throw err;
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'storefront.license_issued',
+    entity: 'program_license',
+    entityId: issued.license.id,
+    summaryAr: `إصدار يدوي (${issued.mode}): ${issued.license.programId} للمؤسسة ${tenantId} حتى ${issued.license.endsAt.slice(0, 10)}`,
+    summaryFr: `Émission manuelle (${issued.mode}) : ${issued.license.programId} pour ${tenantId} jusqu’au ${issued.license.endsAt.slice(0, 10)}`,
+    summaryEn: `Manual issuance (${issued.mode}): ${issued.license.programId} for ${tenantId} until ${issued.license.endsAt.slice(0, 10)}`,
+    details: { programId: issued.license.programId, tenantId, licenseId: issued.license.id, mode: issued.mode, endsAt: issued.license.endsAt },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(issued.mode === 'created' ? 201 : 200).json({ ok: true, license: issued.license, mode: issued.mode });
+});
 
 // Phase 8I — Cloud AI Provider config (HQ-only). The API key is write-only:
 // responses carry only a masked hint (••••last4) and audits never include it.

@@ -34,6 +34,7 @@ const DevCenterView = lazy(() => import('./components/DevCenterView').then((m) =
 const AiEngineeringView = lazy(() => import('./components/AiEngineeringView').then((m) => ({ default: m.AiEngineeringView })));
 const DevStoreView = lazy(() => import('./components/DevStoreView').then((m) => ({ default: m.DevStoreView })));
 const MyProgramsView = lazy(() => import('./components/MyProgramsView').then((m) => ({ default: m.MyProgramsView })));
+const OwnerLicensingView = lazy(() => import('./components/OwnerLicensingView').then((m) => ({ default: m.OwnerLicensingView })));
 const CustomerPortalView = lazy(() => import('./components/CustomerPortalView').then((m) => ({ default: m.CustomerPortalView })));
 const AutoPartsView = lazy(() => import('./components/AutoPartsView').then((m) => ({ default: m.AutoPartsView })));
 const SaasRoadmapView = lazy(() => import('./components/SaasRoadmapView').then((m) => ({ default: m.SaasRoadmapView })));
@@ -592,6 +593,14 @@ export default function App() {
                 state={state}
                 onToast={showToast}
                 onNavigate={setActiveTab}
+                onRequireAuth={() => setAuthModalOpen(true)}
+              />
+            )}
+
+            {activeTab === 'owner_licensing' && (
+              <OwnerLicensingView
+                state={state}
+                onToast={showToast}
                 onRequireAuth={() => setAuthModalOpen(true)}
               />
             )}

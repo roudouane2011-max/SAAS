@@ -61,6 +61,7 @@ const TAB_TITLES: Record<NavTab, { ar: string; fr: string; en: string }> = {
   ai_engineering: { ar: 'هندسة الذكاء الاصطناعي — مركز الوكلاء وأنظمة الذكاء', fr: 'Ingénierie IA — Centre des agents & systèmes IA', en: 'AI Engineering — Agents & AI Systems Center' },
   dev_store: { ar: 'متجر EL GOLEA DEV — برامج سطح مكتب تعمل بلا إنترنت', fr: 'Boutique EL GOLEA DEV — logiciels desktop hors-ligne', en: 'EL GOLEA DEV Store — offline desktop programs' },
   my_programs: { ar: 'حسابي — برامجي وتراخيصي وأجهزتي وفواتيري', fr: 'Mon compte — programmes, licences, appareils & factures', en: 'My Account — programs, licenses, devices & invoices' },
+  owner_licensing: { ar: 'لوحة المالك — التراخيص والبرامج والأسعار', fr: 'Console propriétaire — licences, programmes & prix', en: 'Owner Console — licenses, programs & pricing' },
   portal: { ar: 'بوابة الزبون — اشتراكي وحدوده وفواتيري ودعمي في مكان واحد', fr: 'Portail Client — abonnement, limites, factures et support', en: 'Customer Portal — my subscription, limits, invoices & support' },
   auto_parts: { ar: 'متجر قطع غيار السيارات والآليات والدراجات — توافق مركبات وسلاسل استبدال واسترجاع قلب وضمان', fr: 'Pièces auto, engins & motos — compatibilité, supersession, consignes et garanties', en: 'Auto Parts, Machinery & Motorcycles — fitment, supersession, core returns & warranty' },
   roadmap: { ar: 'خارطة طريق بناء SaaS VIP', fr: 'Feuille de Route SaaS VIP', en: 'SaaS VIP Execution Playbook' },

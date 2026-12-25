@@ -225,6 +225,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           badge: '9B',
         },
         {
+          id: 'owner_licensing',
+          labelAr: 'لوحة المالك — التراخيص',
+          labelFr: 'Console propriétaire — licences',
+          labelEn: 'Owner Console — Licensing',
+          icon: <LayoutDashboard className="w-[17px] h-[17px]" />,
+          badge: '9C',
+        },
+        {
           id: 'portal',
           labelAr: 'بوابة الزبون — اشتراكي',
           labelFr: 'Portail Client — Mon abonnement',
