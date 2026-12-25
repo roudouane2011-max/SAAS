@@ -83,7 +83,12 @@ function renderVerticalIcon(id: string, className = 'w-4 h-4') {
     case 'cosmetics':
       return <Sparkles className={className} />;
     case 'wholesale':
+    case 'furniture_decor':
       return <Package className={className} />;
+    case 'auto_parts':
+      return <Wrench className={className} />;
+    case 'pharmacy':
+      return <Sparkles className={className} />;
     default:
       return <Store className={className} />;
   }

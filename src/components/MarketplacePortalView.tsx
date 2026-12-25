@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Store,
   Sparkles,
@@ -21,8 +21,11 @@ import {
   Crown,
   HardDrive,
   Activity,
+  Download,
+  CheckSquare,
+  Square,
 } from 'lucide-react';
-import type { AppState, CommerceVerticalId, IsolationTier, NavTab, NoCodeCustomField } from '../types';
+import type { AcerDiagnosticsResult, AppState, CommerceVerticalId, IsolationTier, NavTab, NoCodeCustomField } from '../types';
 import { t, getLocalizedOrgName } from '../lib/i18n';
 import { formatMoney } from '../lib/format';
 import { api, setAuthCredentials } from '../lib/api';
@@ -50,6 +53,40 @@ export const MarketplacePortalView: React.FC<MarketplacePortalProps> = ({
   const [section, setSection] = useState<'catalog' | 'nocode' | 'control' | 'acer'>('catalog');
   const [busyAppId, setBusyAppId] = useState<string | null>(null);
   const [syncingDb, setSyncingDb] = useState(false);
+  const [acerDiag, setAcerDiag] = useState<AcerDiagnosticsResult | null>(null);
+  const [creatingBackup, setCreatingBackup] = useState(false);
+  const [lastBackupMeta, setLastBackupMeta] = useState<{ filename: string; sizeKb: number; checksumSha256: string; scope: string } | null>(null);
+
+  useEffect(() => {
+    if (section === 'acer') {
+      api.getAcerDiagnostics().then((r) => setAcerDiag(r.diagnostics)).catch(() => {});
+    }
+  }, [section, state.auth.tenant.id]);
+
+  const handleDownloadBackupSnapshot = async () => {
+    try {
+      setCreatingBackup(true);
+      const res = await api.createBackupSnapshot();
+      const blob = new Blob([JSON.stringify(res.snapshot.payload, null, 2)], { type: 'application/json;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = res.snapshot.filename;
+      a.click();
+      URL.revokeObjectURL(url);
+      setLastBackupMeta({
+        filename: res.snapshot.filename,
+        sizeKb: res.snapshot.sizeKb,
+        checksumSha256: res.snapshot.checksumSha256,
+        scope: res.snapshot.scope,
+      });
+      onToast(t(lang, `تم تصدير النسخة الاحتياطية المعزولة (${res.snapshot.sizeKb}KB · SHA-256 ✓)`, `Exported isolated backup snapshot (${res.snapshot.sizeKb}KB · SHA-256 ✓)`));
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Backup failed');
+    } finally {
+      setCreatingBackup(false);
+    }
+  };
 
   // No-Code Customizer state
   const provisionedApps = useMemo(() => {
@@ -328,6 +365,14 @@ export const MarketplacePortalView: React.FC<MarketplacePortalProps> = ({
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => onNavigate('ai_builder')}
+            className="ms-auto px-4 py-2 rounded-xl text-xs font-extrabold vip-btn-primary flex items-center gap-1.5 shadow-lg"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>{t(lang, 'استوديو AI Builder المتقدم (تقارير • سير عمل • 14 قالب)', 'AI Builder Studio (Reports • Workflows • 14 Verticals)', 'Studio AI Builder (Rapports • Workflows • 14 Modèles)')}</span>
+          </button>
         </div>
       </section>
 
@@ -804,6 +849,15 @@ export const MarketplacePortalView: React.FC<MarketplacePortalProps> = ({
                       : t(lang, 'حفظ التخصيص وتوثيقه في سجل التدقيق ✓', 'Save & Audit Configuration ✓', 'Enregistrer & Auditer ✓')}
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => onNavigate('ai_builder')}
+                  className="w-full py-2 rounded-xl text-xs font-bold vip-btn-secondary flex items-center justify-center gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent-bright)' }} />
+                  <span>{t(lang, 'فتح استوديو التخصيص الذكي AI Builder المتقدم ←', 'Open Advanced AI Builder Studio →', 'Ouvrir AI Builder Studio Avancé →')}</span>
+                </button>
               </div>
             </div>
           )}
@@ -1005,6 +1059,94 @@ export const MarketplacePortalView: React.FC<MarketplacePortalProps> = ({
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                 </div>
               ))}
+            </div>
+          </div>
+
+          {/* Phase 5: Live Acer Diagnostics, Pilot Onboarding Readiness & Isolated SHA-256 Backup */}
+          <div className="lg:col-span-2 grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div className="p-5 rounded-2xl border space-y-3" style={{ background: 'var(--bg-surface)', borderColor: 'var(--accent-border-strong)' }}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-emerald-400" />
+                  <h4 className="text-sm font-extrabold">{t(lang, 'تشخيص خادم Acer الحي', 'Live Acer Diagnostics')}</h4>
+                </div>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold theme-pro-badge">
+                  {acerDiag?.hostProfile.ramHeadroomSafe ? 'RAM SAFE ✓' : 'LIVE'}
+                </span>
+              </div>
+              {acerDiag ? (
+                <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                  <div className="p-2.5 rounded-xl border" style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}>
+                    <div className="text-[10px] opacity-70">Node RSS RAM</div>
+                    <div className="text-sm font-black text-emerald-400">{acerDiag.hostProfile.rssMb} MB</div>
+                  </div>
+                  <div className="p-2.5 rounded-xl border" style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}>
+                    <div className="text-[10px] opacity-70">Schema / RLS</div>
+                    <div className="text-sm font-black" style={{ color: 'var(--accent-bright)' }}>{acerDiag.database.schemaTables}T · {acerDiag.database.rlsPolicyCount} RLS</div>
+                  </div>
+                  <div className="p-2.5 rounded-xl border col-span-2 flex items-center justify-between" style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}>
+                    <span className="text-[11px]">Uptime / Node</span>
+                    <strong>{acerDiag.hostProfile.uptimeSec}s · {acerDiag.hostProfile.nodeVersion}</strong>
+                  </div>
+                </div>
+              ) : (
+                <div className="text-xs opacity-70">{t(lang, 'جاري قياس الأداء...', 'Measuring...')}</div>
+              )}
+            </div>
+
+            <div className="p-5 rounded-2xl border space-y-3" style={{ background: 'var(--bg-surface)', borderColor: 'var(--accent-border)' }}>
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-sm font-extrabold">{t(lang, 'جاهزية الإطلاق الميداني للمؤسسة', 'Pilot Launch Readiness')}</h4>
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-black font-mono theme-diamond-badge">
+                  {acerDiag?.onboarding.scorePct ?? 0}%
+                </span>
+              </div>
+              {acerDiag && (
+                <div className="space-y-1.5">
+                  {acerDiag.onboarding.items.map((it) => (
+                    <button
+                      key={it.id}
+                      type="button"
+                      onClick={() => onNavigate(it.tab)}
+                      className="w-full text-start p-1.5 rounded-lg hover:bg-white/5 flex items-center gap-2 text-[11px]"
+                    >
+                      {it.done ? <CheckSquare className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Square className="w-3.5 h-3.5 opacity-50 shrink-0" />}
+                      <span className={it.done ? 'line-through opacity-70' : 'font-semibold'}>{lang === 'ar' ? it.labelAr : it.labelEn}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="p-5 rounded-2xl border space-y-3 flex flex-col justify-between" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <HardDrive className="w-4 h-4" style={{ color: 'var(--accent-bright)' }} />
+                  <h4 className="text-sm font-extrabold">{t(lang, 'نسخة احتياطية فورية معزولة (SHA-256)', 'Isolated Backup Snapshot (SHA-256)')}</h4>
+                </div>
+                <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                  {t(
+                    lang,
+                    'يُصدّر أرشيف JSON كامل يخص مؤسستك الحالية فقط مع بصمة تحقق SHA-256 — المؤسس العام وحده يمكنه تصدير أرشيف المنصة الكاملة.',
+                    'Exports a strictly tenant-isolated JSON archive with SHA-256 integrity checksum (HQ founder exports full platform scope).'
+                  )}
+                </p>
+                {lastBackupMeta && (
+                  <div className="p-2.5 rounded-xl border text-[10px] font-mono space-y-0.5" style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--accent-border)' }}>
+                    <div className="font-bold text-emerald-400">✓ {lastBackupMeta.filename} ({lastBackupMeta.sizeKb} KB)</div>
+                    <div className="truncate opacity-75">SHA-256: {lastBackupMeta.checksumSha256}</div>
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={creatingBackup}
+                onClick={handleDownloadBackupSnapshot}
+                className="w-full py-2.5 rounded-xl text-xs font-extrabold vip-btn-primary disabled:opacity-50 flex items-center justify-center gap-1.5"
+              >
+                <Download className="w-4 h-4" />
+                <span>{creatingBackup ? t(lang, 'جاري التجهيز...', 'Archiving...') : t(lang, 'تصدير نسخة احتياطية معزولة الآن ↓', 'Export Isolated Backup Snapshot ↓')}</span>
+              </button>
             </div>
           </div>
         </section>

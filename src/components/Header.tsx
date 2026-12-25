@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Menu,
   Plus,
@@ -10,15 +10,22 @@ import {
   Store,
   Calculator,
   Cloud,
+  Wand2,
+  Bell,
+  CheckCheck,
+  AlertTriangle,
+  Info,
 } from 'lucide-react';
 import type { AppState, Currency, Language, NavTab, VipTheme } from '../types';
 import { t, getLocalizedOrgName } from '../lib/i18n';
 import { VIP_THEMES } from '../lib/format';
+import { api } from '../lib/api';
 
 interface HeaderProps {
   state: AppState;
   activeTab: NavTab;
   onNavigate: (tab: NavTab) => void;
+  onFullState?: (next: AppState) => void;
   onOpenMobileMenu: () => void;
   onUpdateSettings: (patch: Partial<AppState['settings']>) => void;
   onQuickAddClient: () => void;
@@ -29,6 +36,7 @@ interface HeaderProps {
 const TAB_TITLES: Record<NavTab, { ar: string; fr: string; en: string }> = {
   dashboard: { ar: 'لوحة القيادة الشاملة — EL GOLEA CLOUD', fr: 'Tableau de Bord Exécutif — EL GOLEA CLOUD', en: 'Executive All-in-One — EL GOLEA CLOUD' },
   marketplace: { ar: 'متجر برامج EL GOLEA CLOUD، التخصيص بدون كود و PostgreSQL RLS', fr: 'Marketplace EL GOLEA CLOUD, No-Code & PostgreSQL RLS', en: 'EL GOLEA CLOUD Marketplace, No-Code & PostgreSQL RLS' },
+  ai_builder: { ar: 'التخصيص الذكي AI Builder — تقارير مخصصة، سير عمل آلي وقوالب 14 قطاعاً', fr: 'AI Builder — Rapports Personnalisés, Workflows & 14 Modèles', en: 'AI Builder Studio — Custom Reports, Workflows & 14 Verticals' },
   organization: { ar: 'إدارة المؤسسة، الفروع، RBAC وسجل التدقيق', fr: 'Organisation, Agences, RBAC & Audit', en: 'Organization, Branches, RBAC & Audit Log' },
   hub: { ar: 'مركز القطاعات والمنظومات (وغيرها)', fr: 'Centre Multi-Secteurs & Modules', en: 'Multi-Industry Suites Hub' },
   schools: { ar: 'المدارس الخاصة وكشوف النقاط A4', fr: 'Écoles Privées & Bulletins Scolaires A4', en: 'Private Schools & A4 Report Cards' },
@@ -47,14 +55,37 @@ export const Header: React.FC<HeaderProps> = ({
   state,
   activeTab,
   onNavigate,
+  onFullState,
   onOpenMobileMenu,
   onUpdateSettings,
   onQuickAddClient,
   onOpenMemberModal,
   onOpenAuthModal,
 }) => {
-  const { settings, metrics, auth } = state;
+  const { settings, metrics, auth, bizflowNotifications = [] } = state;
   const lang: Language = settings.language;
+  const [notifOpen, setNotifOpen] = useState(false);
+  const unreadCount = bizflowNotifications.filter((n) => !n.read).length;
+
+  const handleOpenNotif = async (id: string, targetTab: NavTab) => {
+    try {
+      const res = await api.markNotificationRead(id);
+      onFullState?.(res.state);
+    } catch {
+      // ignore
+    }
+    setNotifOpen(false);
+    onNavigate(targetTab);
+  };
+
+  const handleMarkAllRead = async () => {
+    try {
+      const res = await api.markAllNotificationsRead();
+      onFullState?.(res.state);
+    } catch {
+      // ignore
+    }
+  };
 
   const currencies: { id: Currency; label: string }[] = [
     { id: 'DZD', label: lang === 'ar' ? 'دج' : 'DA' },
@@ -70,6 +101,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   const quickSectors: { id: NavTab; labelAr: string; labelFr: string; labelEn: string; icon: React.ReactNode }[] = [
     { id: 'marketplace', labelAr: 'متجر البرامج', labelFr: 'Marketplace', labelEn: 'Marketplace', icon: <Store className="w-3.5 h-3.5" /> },
+    { id: 'ai_builder', labelAr: 'AI Builder', labelFr: 'AI Builder', labelEn: 'AI Builder', icon: <Wand2 className="w-3.5 h-3.5" /> },
     { id: 'organization', labelAr: 'المؤسسة RBAC', labelFr: 'Org & RBAC', labelEn: 'Org/RBAC', icon: <Building2 className="w-3.5 h-3.5" /> },
     { id: 'schools', labelAr: 'مدارس', labelFr: 'Écoles', labelEn: 'Schools', icon: <GraduationCap className="w-3.5 h-3.5" /> },
     { id: 'retail', labelAr: 'محلات POS', labelFr: 'POS', labelEn: 'Retail', icon: <Store className="w-3.5 h-3.5" /> },
@@ -210,6 +242,81 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
               );
             })}
+          </div>
+
+          {/* Phase 5 VIP Notifications Bell & Dropdown */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setNotifOpen((o) => !o)}
+              className="relative p-2 rounded-xl border transition-colors vip-btn-secondary"
+              title={t(lang, 'مركز الإشعارات والتنبيهات التشغيلية', 'Notifications & Operational Alerts', 'Centre de notifications')}
+            >
+              <Bell className="w-4 h-4" style={{ color: unreadCount > 0 ? 'var(--accent-bright)' : 'var(--text-secondary)' }} />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-black font-mono flex items-center justify-center bg-rose-500 text-white">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
+
+            {notifOpen && (
+              <div
+                className="absolute end-0 mt-2 w-80 sm:w-96 rounded-2xl border p-3 shadow-2xl z-50 space-y-2.5"
+                style={{ background: 'var(--bg-surface)', borderColor: 'var(--accent-border-strong)' }}
+              >
+                <div className="flex items-center justify-between gap-2 pb-2 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <div className="flex items-center gap-1.5 text-xs font-extrabold">
+                    <Bell className="w-3.5 h-3.5" style={{ color: 'var(--accent-bright)' }} />
+                    <span>{t(lang, `الإشعارات التشغيلية (${unreadCount} غير مقروء)`, `Alerts (${unreadCount} unread)`, `Alertes (${unreadCount})`)}</span>
+                  </div>
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleMarkAllRead}
+                      className="text-[11px] font-bold inline-flex items-center gap-1 hover:underline"
+                      style={{ color: 'var(--accent-bright)' }}
+                    >
+                      <CheckCheck className="w-3.5 h-3.5" />
+                      <span>{t(lang, 'قراءة الكل', 'Mark all read')}</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="max-h-80 overflow-y-auto space-y-1.5">
+                  {bizflowNotifications.length === 0 ? (
+                    <div className="py-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+                      {t(lang, 'لا توجد إشعارات جديدة — كل شيء يعمل بسلاسة ✓', 'No alerts — all systems operational ✓')}
+                    </div>
+                  ) : (
+                    bizflowNotifications.slice(0, 12).map((ntf) => (
+                      <button
+                        key={ntf.id}
+                        type="button"
+                        onClick={() => handleOpenNotif(ntf.id, ntf.targetTab)}
+                        className="w-full p-2.5 rounded-xl border text-start transition-all flex items-start gap-2"
+                        style={{
+                          background: ntf.read ? 'var(--bg-surface-elevated)' : 'var(--accent-soft)',
+                          borderColor: ntf.read ? 'var(--border-subtle)' : 'var(--accent-border)',
+                          opacity: ntf.read ? 0.72 : 1,
+                        }}
+                      >
+                        {ntf.severity === 'critical' || ntf.severity === 'warning' ? (
+                          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+                        ) : (
+                          <Info className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-bold truncate">{lang === 'ar' ? ntf.titleAr : ntf.titleEn}</div>
+                          <div className="text-[11px] opacity-80 line-clamp-2 mt-0.5">{lang === 'ar' ? ntf.messageAr : ntf.messageEn}</div>
+                        </div>
+                        {!ntf.read && <span className="w-2 h-2 rounded-full shrink-0 mt-1.5" style={{ background: 'var(--accent-primary)' }} />}
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Multi-Org Login / Switcher Button */}

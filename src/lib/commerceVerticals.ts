@@ -11,6 +11,9 @@ export type CommerceVerticalId =
   | 'bookstores'
   | 'cosmetics'
   | 'wholesale'
+  | 'auto_parts'
+  | 'pharmacy'
+  | 'furniture_decor'
   | 'custom_shop';
 
 export type PosPaymentMethod = 'cash' | 'cib' | 'edahabia' | 'card' | 'credit' | 'installment';
@@ -274,6 +277,76 @@ export const COMMERCE_VERTICALS: CommerceVerticalPreset[] = [
     field2: { key: 'minWholesaleQty', ar: 'الحد الأدنى للجملة', fr: 'Quantité Min. Gros', en: 'Min. Wholesale Qty', placeholderAr: '10', placeholderEn: '10' },
     supportsWholesalePrice: true,
     supportsBarcode: true,
+  },
+  {
+    id: 'auto_parts',
+    emoji: '🚗',
+    labelAr: 'قطع غيار السيارات والميكانيك',
+    labelFr: 'Pièces Auto & Mécanique',
+    labelEn: 'Auto Parts & Car Mechanics',
+    descAr: 'إدارة قطع الغيار ومرجع OEM، توافق الموديل والسنة، أجور الصيانة الميكانيكية، وعروض أسعار وفواتير الجملة',
+    descFr: 'Pièces détachées OEM, compatibilité modèle/année, main-d’œuvre atelier, devis et factures gros/détail',
+    descEn: 'OEM spare parts, vehicle model/year compatibility, mechanic workshop labor, quotes & retail/wholesale invoicing',
+    badgeAr: 'OEM وميكانيك',
+    badgeFr: 'OEM & Atelier',
+    badgeEn: 'OEM & Garage',
+    units: [
+      { ar: 'قطعة', fr: 'Pièce', en: 'Piece' },
+      { ar: 'طقم', fr: 'Kit / Jeu', en: 'Kit' },
+      { ar: 'لتر', fr: 'Litre', en: 'Liter' },
+      { ar: 'خدمة', fr: 'Main-d’œuvre', en: 'Labor' },
+    ],
+    defaultUnit: 'قطعة',
+    field1: { key: 'variantSize', ar: 'رقم القطعة OEM / المرجع', fr: 'Réf. OEM / Code', en: 'OEM Part No. / Ref.', placeholderAr: 'OEM-04465-33471', placeholderEn: 'OEM-04465-33471' },
+    field2: { key: 'authorOrBrand', ar: 'السيارات المتوافقة / الماركة', fr: 'Compatibilité / Marque', en: 'Car Compatibility / Brand', placeholderAr: 'Toyota / Hyundai 2016–2024', placeholderEn: 'Toyota / Hyundai 2016–2024' },
+    supportsWholesalePrice: true,
+    supportsBarcode: true,
+  },
+  {
+    id: 'pharmacy',
+    emoji: '💊',
+    labelAr: 'الصيدليات ومواد التجميل الصحي',
+    labelFr: 'Pharmacie & Parapharmacie',
+    labelEn: 'Pharmacy & Health / Parapharmacy',
+    descAr: 'إدارة الأدوية والمستلزمات الطبية بالباركود، تاريخ الصلاحية (DLC)، الشركة المصنعة، وتنبيهات النفاد العاجلة',
+    descFr: 'Médicaments & soins par code-barres, dates de péremption (DLC), laboratoires et alertes critiques de stock',
+    descEn: 'Medicines & health supplies by barcode, batch expiry (DLC), lab/manufacturer tracking & critical low-stock alerts',
+    badgeAr: 'صلاحية وباركود',
+    badgeFr: 'DLC & Code-barres',
+    badgeEn: 'Expiry & Barcode',
+    units: [
+      { ar: 'علبة', fr: 'Boîte', en: 'Box' },
+      { ar: 'قارورة', fr: 'Flacon', en: 'Bottle' },
+      { ar: 'قطعة', fr: 'Pièce', en: 'Piece' },
+    ],
+    defaultUnit: 'علبة',
+    field1: { key: 'barcode', ar: 'الباركود / رمز الدواء', fr: 'Code-barres / CIP', en: 'Barcode / Drug Code', placeholderAr: '6130098765432', placeholderEn: '6130098765432' },
+    field2: { key: 'batchExpiry', ar: 'تاريخ الصلاحية (DLC) / المخبر', fr: 'DLC / Laboratoire', en: 'Expiry (DLC) / Lab', placeholderAr: '2028-09 / SAIDAL', placeholderEn: '2028-09 / SAIDAL' },
+    supportsExpiryDate: true,
+    supportsBarcode: true,
+  },
+  {
+    id: 'furniture_decor',
+    emoji: '🛋️',
+    labelAr: 'الأثاث والمفروشات والديكور',
+    labelFr: 'Meubles, Décoration & Maison',
+    labelEn: 'Furniture, Decor & Home Living',
+    descAr: 'إدارة الأثاث والديكور والمفروشات، المقاسات والخامات والألوان، الطلبات الخاصة، والبيع بالتقسيط والتوصيل',
+    descFr: 'Meubles & décoration, dimensions, matières & coloris, commandes sur mesure, vente à tempérament & livraison',
+    descEn: 'Furniture & home decor, dimensions/materials/colors, custom orders, installment sales & delivery quotes',
+    badgeAr: 'ديكور وتقسيط',
+    badgeFr: 'Décor & Facilitation',
+    badgeEn: 'Decor & Installments',
+    units: [
+      { ar: 'قطعة', fr: 'Pièce', en: 'Piece' },
+      { ar: 'طقم', fr: 'Ensemble', en: 'Set' },
+      { ar: 'متر', fr: 'Mètre', en: 'Meter' },
+    ],
+    defaultUnit: 'قطعة',
+    field1: { key: 'variantSize', ar: 'الأبعاد / الخامة / اللون', fr: 'Dimensions / Matière / Couleur', en: 'Dimensions / Material / Color', placeholderAr: '220×160 سم — خشب بلوط', placeholderEn: '220×160 cm — Oak Wood' },
+    field2: { key: 'authorOrBrand', ar: 'المجموعة / الورشة / الماركة', fr: 'Collection / Atelier / Marque', en: 'Collection / Brand', placeholderAr: 'تشكيلة كلاسيك VIP', placeholderEn: 'Classic VIP Line' },
+    supportsWholesalePrice: true,
+    supportsBarcode: false,
   },
   {
     id: 'custom_shop',

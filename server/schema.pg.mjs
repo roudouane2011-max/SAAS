@@ -439,3 +439,105 @@ export const bizflowStockMovements = pgTable(
   },
   (t) => [index('idx_stock_mov_org').on(t.organizationId, t.createdAt)]
 );
+
+export const bizflowCustomReports = pgTable(
+  'bizflow_custom_reports',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    reportCode: text('report_code').notNull(),
+    titleAr: text('title_ar').notNull(),
+    titleFr: text('title_fr'),
+    titleEn: text('title_en').notNull(),
+    appId: text('app_id').notNull().default('app-ai-builder'),
+    dataset: text('dataset').notNull(),
+    groupBy: text('group_by').notNull().default('none'),
+    metric: text('metric').notNull().default('sum_total'),
+    dateRange: text('date_range').notNull().default('all'),
+    isPinned: boolean('is_pinned').notNull().default(false),
+    lastRunAt: text('last_run_at'),
+    createdBy: text('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_custom_reports_org').on(t.organizationId, t.createdAt),
+    uniqueIndex('uq_custom_reports_org_code').on(t.organizationId, t.reportCode),
+  ]
+);
+
+export const bizflowWorkflows = pgTable(
+  'bizflow_workflows',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    workflowCode: text('workflow_code').notNull(),
+    nameAr: text('name_ar').notNull(),
+    nameFr: text('name_fr'),
+    nameEn: text('name_en').notNull(),
+    appId: text('app_id').notNull().default('app-ai-builder'),
+    triggerEvent: text('trigger_event').notNull(),
+    actionType: text('action_type').notNull(),
+    thresholdValue: numeric('threshold_value', { precision: 14, scale: 2 }).notNull().default('5'),
+    enabled: boolean('enabled').notNull().default(true),
+    runCount: integer('run_count').notNull().default(0),
+    lastRunAt: text('last_run_at'),
+    executionLog: jsonb('execution_log').notNull().default([]),
+    createdBy: text('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_workflows_org').on(t.organizationId, t.createdAt),
+    uniqueIndex('uq_workflows_org_code').on(t.organizationId, t.workflowCode),
+  ]
+);
+
+export const bizflowNotifications = pgTable(
+  'bizflow_notifications',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    severity: text('severity').notNull().default('info'),
+    category: text('category').notNull().default('ops'),
+    titleAr: text('title_ar').notNull(),
+    titleFr: text('title_fr'),
+    titleEn: text('title_en').notNull(),
+    messageAr: text('message_ar').notNull(),
+    messageEn: text('message_en').notNull(),
+    targetTab: text('target_tab').notNull().default('dashboard'),
+    read: boolean('read').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('idx_notifications_org').on(t.organizationId, t.read, t.createdAt)]
+);
+
+export const aiSandboxProposals = pgTable(
+  'ai_sandbox_proposals',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    proposalCode: text('proposal_code').notNull(),
+    targetAppId: text('target_app_id').notNull().default('app-ai-builder'),
+    titleAr: text('title_ar').notNull(),
+    titleEn: text('title_en').notNull(),
+    promptSummary: text('prompt_summary').notNull(),
+    sandboxSpec: text('sandbox_spec').notNull(),
+    status: text('status').notNull().default('pending_review'),
+    safetyChecks: jsonb('safety_checks').notNull().default({}),
+    reviewedBy: text('reviewed_by'),
+    reviewNote: text('review_note'),
+    touchesProductionDbDirectly: boolean('touches_production_db_directly').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_sandbox_proposals_org').on(t.organizationId, t.status, t.createdAt),
+    uniqueIndex('uq_sandbox_proposals_org_code').on(t.organizationId, t.proposalCode),
+  ]
+);

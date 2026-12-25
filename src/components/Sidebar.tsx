@@ -19,6 +19,7 @@ import {
   Headphones,
   ShieldCheck,
   Repeat,
+  Wand2,
 } from 'lucide-react';
 import type { AppState, NavTab } from '../types';
 import { t, getLocalizedOrgName } from '../lib/i18n';
@@ -79,6 +80,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           labelEn: 'EL GOLEA Marketplace',
           icon: <Store className="w-[17px] h-[17px]" />,
           badge: `${state.tenantApps?.length || 1}`,
+        },
+        {
+          id: 'ai_builder',
+          labelAr: 'التخصيص الذكي AI Builder',
+          labelFr: 'AI Builder & No-Code',
+          labelEn: 'AI Builder & No-Code',
+          icon: <Wand2 className="w-[17px] h-[17px]" />,
+          badge: `${(state.bizflowCustomReports?.length || 0) + (state.bizflowWorkflows?.length || 0)}`,
         },
         {
           id: 'organization',

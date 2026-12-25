@@ -82,8 +82,8 @@ async function run() {
   assert(Array.isArray(initState.data.bizflowStockMovements) && initState.data.bizflowStockMovements.length >= 1, 'Initial state hydrates seeded bizflowStockMovements');
   assert(initState.data.commerceAnalytics && typeof initState.data.commerceAnalytics.totalRevenueUsd === 'number', 'Initial state hydrates commerceAnalytics');
   assert(
-    initState.data.database?.schemaTables === 17 && initState.data.database?.rlsReady === true,
-    'Database readiness reflects 17 Drizzle/PG16 tables with RLS enabled'
+    initState.data.database?.schemaTables >= 17 && initState.data.database?.rlsReady === true,
+    `Database readiness reflects ${initState.data.database?.schemaTables} Drizzle/PG16 tables with RLS enabled`
   );
 
   // 2. Restaurant Vertical (المطاعم والمقاهي)
