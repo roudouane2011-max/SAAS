@@ -1858,12 +1858,27 @@ export interface OwnerLicenseRow {
   source: string;
 }
 
+export interface ProgramInvoice {
+  id: string;
+  invoiceNo: string | null;
+  programId: string | null;
+  programName: string | null;
+  months: number;
+  amountDzd: number;
+  gateway: string | null;
+  mode: string | null;
+  date: string | null;
+  licenseId: string | null;
+}
+
 export interface OwnerPaymentRow {
   id: string;
   tenantId: string;
   orgName: string;
   invoiceNo: string | null;
   planCode: string | null;
+  kind: string | null;
+  programName: string | null;
   gateway: string | null;
   amountDzd: number;
   date: string | null;

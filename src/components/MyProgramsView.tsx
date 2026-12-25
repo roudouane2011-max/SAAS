@@ -13,8 +13,9 @@ import {
   ArrowRightLeft,
   X,
   ShieldCheck,
+  RefreshCw,
 } from 'lucide-react';
-import type { AppState, MyProgramLicense, NavTab } from '../types';
+import type { AppState, MyProgramLicense, NavTab, ProgramInvoice } from '../types';
 import { t } from '../lib/i18n';
 import { api } from '../lib/api';
 
@@ -55,7 +56,8 @@ const badgeCls = (s: string) =>
 /**
  * Wave 9B — EL GOLEA DEV customer account ("حسابي"): my programs & licenses
  * (from 9A trial records), device binding + capped transfers, invoices and
- * downloads. Purchases flip licenses to 'active' in 9E; desktop activation
+ * downloads. Purchases (9E) run a real Chargily checkout and flip licenses
+ * to 'active' on payment confirmation; desktop activation
  * (9D) binds licenses to device fingerprints with 7-day offline grace and
  * the downloads below carry the installer's SHA-256 fingerprint — stated
  * honestly in the UI, never faked (commercial signing is a later ops step).
@@ -70,6 +72,7 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
   const [loading, setLoading] = useState(true);
   const [needsAuth, setNeedsAuth] = useState(!isAuthed);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [invoices, setInvoices] = useState<ProgramInvoice[]>([]);
   const [deviceTarget, setDeviceTarget] = useState<MyProgramLicense | null>(null);
   const [deviceName, setDeviceName] = useState('');
 
@@ -77,9 +80,13 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
     if (!isAuthed) { setNeedsAuth(true); setLoading(false); return; }
     setLoading(true);
     try {
-      const r = await api.getMyLicenses();
+      const [r, inv] = await Promise.all([
+        api.getMyLicenses(),
+        api.getMyInvoices().catch(() => ({ ok: true, invoices: [] as ProgramInvoice[] })),
+      ]);
       setLicenses(r.licenses || []);
       setTransferLimit(r.transferLimit || 3);
+      setInvoices(inv.invoices || []);
       setNeedsAuth(false);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
@@ -91,6 +98,29 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
   }, [isAuthed, lang, onToast]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Wave 9E: buy/renew runs the real Chargily checkout for this license's
+  // program (12 months). Instant sandbox settlement flips it active right
+  // away; live keys redirect to the gateway and the signed webhook
+  // activates on confirmation — the account then reloads into truth.
+  const handleBuyLicense = async (l: MyProgramLicense) => {
+    setBusyId(l.id);
+    try {
+      const res = await api.purchaseProgram(l.programId, 12);
+      if (res.status === 'paid') {
+        onToast(t(lang, `تم الشراء — الترخيص فعّال الآن (فاتورة ${res.invoiceNo})`, `Purchased — license is now active (invoice ${res.invoiceNo})`, `Acheté — licence active (facture ${res.invoiceNo})`));
+        await load();
+      } else if (res.checkoutUrl) {
+        window.location.href = res.checkoutUrl;
+      } else {
+        onToast(t(lang, 'جارٍ تأكيد الدفع — سيُفعَّل ترخيصك فور التأكيد', 'Confirming payment — your license activates on confirmation', 'Confirmation en cours — activation dès confirmation'));
+      }
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : t(lang, 'تعذّر بدء الشراء', 'Failed to start purchase', 'Échec de l’achat'));
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setDeviceTarget(null); };
@@ -166,7 +196,6 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
     .filter((l) => l.effectiveStatus === 'trial' && l.daysRemaining <= 6)
     .sort((a, b) => a.daysRemaining - b.daysRemaining)[0];
   const boundDevices = licenses.filter((l) => l.deviceLabel);
-  const invoices = licenses.filter((l) => l.effectiveStatus === 'active');
 
   const statusLabel = (l: MyProgramLicense) => {
     if (l.effectiveStatus === 'active') return t(lang, 'فعال', 'Active', 'Active');
@@ -272,10 +301,12 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
                   <div className="grid gap-2.5 mt-auto pt-2">
                     <button
                       type="button"
-                      onClick={() => onNavigate?.('dev_store')}
-                      className="min-h-[48px] rounded-xl font-black text-[14px] text-white transition hover:brightness-110"
+                      disabled={busyId === l.id}
+                      onClick={() => void handleBuyLicense(l)}
+                      className="min-h-[48px] rounded-xl font-black text-[14px] text-white transition hover:brightness-110 disabled:opacity-60 flex items-center justify-center gap-2"
                       style={{ background: '#1D4ED8' }}
                     >
+                      {busyId === l.id ? <RefreshCw className="w-4 h-4 animate-spin" /> : null}
                       {l.effectiveStatus === 'trial'
                         ? `${t(lang, 'اشترِ الآن — ', 'Buy now — ', 'Acheter — ')}${p ? fmtDzd(p.priceDzd) : ''} / ${t(lang, 'سنة', 'year', 'an')}`
                         : l.effectiveStatus === 'expired'
@@ -368,15 +399,15 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
             </p>
           ) : (
             <ul className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-              {invoices.map((l) => (
-                <li key={l.id} className="py-3 flex items-center justify-between gap-3 flex-wrap">
+              {invoices.map((inv) => (
+                <li key={inv.id} className="py-3 flex items-center justify-between gap-3 flex-wrap">
                   <div>
-                    <p className="font-black text-[14px]" dir="ltr" style={{ color: 'var(--text-primary)', textAlign: 'start' }}>{l.program?.name || l.programId}</p>
+                    <p className="font-black text-[14px]" dir="ltr" style={{ color: 'var(--text-primary)', textAlign: 'start' }}>{inv.programName || inv.programId || '—'}{inv.invoiceNo ? <span className="text-[12px] font-bold" style={{ color: 'var(--text-muted)' }}> · {inv.invoiceNo}</span> : null}</p>
                     <p className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
-                      {t(lang, 'فُعّل في', 'Activated on', 'Activée le')} {fmtDate(l.startedAt, lang)}
+                      {inv.months} {t(lang, 'شهرًا', 'months', 'mois')} · {inv.gateway || ''} · {fmtDate(inv.date ? inv.date.replace(' ', 'T') : inv.date, lang)}
                     </p>
                   </div>
-                  <span className="font-black text-[14px]" style={{ color: 'var(--text-primary)' }}>{l.program ? fmtDzd(l.program.priceDzd) : '—'}</span>
+                  <span className="font-black text-[14px]" style={{ color: 'var(--text-primary)' }}>{fmtDzd(inv.amountDzd)}</span>
                 </li>
               ))}
             </ul>

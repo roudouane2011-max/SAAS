@@ -464,7 +464,7 @@ export function OwnerLicensingView({ state, onToast, onRequireAuth }: Props) {
                 {overview.recentPayments.map((p) => (
                   <div key={p.id} className="flex flex-wrap items-center gap-2">
                     <span className="font-bold">{p.orgName}</span>
-                    <span className="opacity-60">{p.planCode || ''}</span>
+                    <span className="opacity-60">{p.programName || p.planCode || ''}</span>
                     <span className="glass-chip px-2 py-0.5 rounded-full text-[11px]">{p.gateway || ''}</span>
                     <span className="ms-auto font-black">{fmtDzd(p.amountDzd)}</span>
                     <span className="text-xs opacity-50">{fmtDate(p.date, lang)}</span>
