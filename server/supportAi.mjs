@@ -149,6 +149,10 @@ function normalize(text) {
     .replace(/[\u0640]/g, '');
 }
 
+export function getKnowledgeBaseSize() {
+  return KB.length;
+}
+
 export function searchKnowledgeBase(message, lang = 'ar') {
   const text = normalize(message);
   if (!text.trim()) return null;

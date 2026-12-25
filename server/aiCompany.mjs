@@ -99,12 +99,19 @@ export function ensureAiAgents(store) {
       store.aiAgents.push({
         ...seed,
         status: 'idle',
+        enabled: true,
         lastRunAt: null,
         lastStatus: '',
         findingsTotal: 0,
+        lastFindingsCount: 0,
         createdAt: now,
       });
     }
+  }
+  // Wave 8Y: backfill enablement for agents seeded before per-agent pause existed.
+  for (const a of store.aiAgents) {
+    if (a.enabled === undefined) a.enabled = true;
+    if (a.lastFindingsCount === undefined) a.lastFindingsCount = 0;
   }
   return store.aiAgents;
 }
@@ -506,13 +513,22 @@ const SKILLS = {
 
 export function runAgentCycle(store, { agentId = null } = {}) {
   ensureAiAgents(store);
-  const targets = agentId ? store.aiAgents.filter((a) => a.id === agentId) : [...store.aiAgents];
-  if (agentId && targets.length === 0) {
-    return { error: 'agent_not_found', agentsRun: 0, findingsCreated: 0, findings: [] };
+  // Wave 8Y: cycle-all respects per-agent enablement (paused agents are
+  // skipped and reported); an explicit agentId run is operator intent.
+  const all = agentId ? store.aiAgents.filter((a) => a.id === agentId) : [...store.aiAgents];
+  if (agentId && all.length === 0) {
+    return { error: 'agent_not_found', agentsRun: 0, findingsCreated: 0, findings: [], skippedDisabled: [] };
+  }
+  const skippedDisabled = [];
+  const targets = [];
+  for (const a of all) {
+    if (!agentId && a.enabled === false) skippedDisabled.push(a.id);
+    else targets.push(a);
   }
   const created = [];
   for (const agent of targets) {
     agent.status = 'running';
+    let producedCount = 0;
     for (const skillId of agent.skills) {
       const skill = SKILLS[skillId];
       if (!skill) continue;
@@ -520,14 +536,58 @@ export function runAgentCycle(store, { agentId = null } = {}) {
       for (const f of produced) {
         store.aiFindings.unshift(f);
         created.push(f);
+        producedCount += 1;
         agent.findingsTotal = Number(agent.findingsTotal || 0) + 1;
       }
     }
     agent.status = 'idle';
     agent.lastRunAt = new Date().toISOString();
     agent.lastStatus = 'ok';
+    agent.lastFindingsCount = producedCount;
   }
-  return { agentsRun: targets.length, findingsCreated: created.length, findings: created };
+  return { agentsRun: targets.length, findingsCreated: created.length, findings: created, skippedDisabled };
+}
+
+export function setAgentEnabled(store, agentId, enabled) {
+  ensureAiAgents(store);
+  const agent = store.aiAgents.find((a) => a.id === agentId);
+  if (!agent) return null;
+  agent.enabled = Boolean(enabled);
+  return agent;
+}
+
+export function summarizeAgents(store) {
+  ensureAiAgents(store);
+  const newByAgent = new Map();
+  for (const f of store.aiFindings) {
+    if (f.status === 'new') newByAgent.set(f.agentId, (newByAgent.get(f.agentId) || 0) + 1);
+  }
+  return store.aiAgents.map((a) => ({
+    ...a,
+    enabled: a.enabled !== false,
+    findingsNew: newByAgent.get(a.id) || 0,
+  }));
+}
+
+/* Wave 8Y scheduler config: AI_COMPANY_SCHEDULE_MINUTES>0 enables a periodic
+   enabled-agents cycle (0/unset = off; deterministic skills are cheap, but
+   auto-running reviewers is an operator choice, never a silent default). */
+export function getAgentScheduleConfig() {
+  const raw = Number.parseInt(String(process.env.AI_COMPANY_SCHEDULE_MINUTES || '0'), 10);
+  const minutes = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 1440) : 0;
+  return { enabled: minutes > 0, intervalMinutes: minutes, intervalMs: minutes * 60000 };
+}
+
+export function runScheduledCycle(store) {
+  const result = runAgentCycle(store, { agentId: null });
+  store.aiCompanyMeta = {
+    ...(store.aiCompanyMeta && typeof store.aiCompanyMeta === 'object' ? store.aiCompanyMeta : {}),
+    lastScheduledRunAt: new Date().toISOString(),
+    lastScheduledAgentsRun: result.agentsRun,
+    lastScheduledFindingsCreated: result.findingsCreated,
+    lastScheduledSkippedDisabled: result.skippedDisabled || [],
+  };
+  return result;
 }
 
 /**

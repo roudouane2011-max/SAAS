@@ -31,6 +31,7 @@ const PricingView = lazy(() => import('./components/PricingView').then((m) => ({
 const VipOperationsView = lazy(() => import('./components/VipOperationsView').then((m) => ({ default: m.VipOperationsView })));
 const LaunchCenterView = lazy(() => import('./components/LaunchCenterView').then((m) => ({ default: m.LaunchCenterView })));
 const DevCenterView = lazy(() => import('./components/DevCenterView').then((m) => ({ default: m.DevCenterView })));
+const AiEngineeringView = lazy(() => import('./components/AiEngineeringView').then((m) => ({ default: m.AiEngineeringView })));
 const CustomerPortalView = lazy(() => import('./components/CustomerPortalView').then((m) => ({ default: m.CustomerPortalView })));
 const AutoPartsView = lazy(() => import('./components/AutoPartsView').then((m) => ({ default: m.AutoPartsView })));
 const SaasRoadmapView = lazy(() => import('./components/SaasRoadmapView').then((m) => ({ default: m.SaasRoadmapView })));
@@ -564,6 +565,13 @@ export default function App() {
               <DevCenterView
                 state={state}
                 onFullState={handleFullState}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'ai_engineering' && (
+              <AiEngineeringView
+                state={state}
                 onToast={showToast}
               />
             )}

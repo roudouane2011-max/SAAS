@@ -24,6 +24,7 @@ import {
   Truck,
   BookOpen,
   BrainCircuit,
+  Bot,
   Rocket,
   Code2,
   Wallet,
@@ -259,6 +260,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           labelEn: 'Developer Center',
           icon: <Code2 className="w-[17px] h-[17px]" />,
           badge: '8P',
+        },
+        {
+          id: 'ai_engineering',
+          labelAr: 'هندسة الذكاء الاصطناعي',
+          labelFr: 'Ingénierie IA',
+          labelEn: 'AI Engineering',
+          icon: <Bot className="w-[17px] h-[17px]" />,
+          badge: '8Y',
         },
         {
           id: 'roadmap',

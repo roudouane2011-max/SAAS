@@ -189,6 +189,7 @@ import {
   listSupportTickets,
   updateSupportTicket,
   ensureSupportStore,
+  getKnowledgeBaseSize,
 } from './supportAi.mjs';
 import {
   ensureAiAgents,
@@ -197,6 +198,10 @@ import {
   updateAiFinding,
   ensureAiCompanyStore,
   enrichFindingsWithAi,
+  setAgentEnabled,
+  summarizeAgents,
+  getAgentScheduleConfig,
+  runScheduledCycle,
 } from './aiCompany.mjs';
 import {
   AI_PROVIDERS,
@@ -300,6 +305,17 @@ app.use('/api', (req, res, next) => {
   mutationQueue = run.then(() => undefined, () => undefined);
   return run;
 });
+
+// Wave 8Y: background mutations (AI Engineering scheduler) join the same
+// serialized queue as HTTP mutations so they can never interleave with a
+// request's read-modify-write cycle.
+function enqueueBackgroundMutation(fn) {
+  const run = mutationQueue.then(async () => {
+    try { await fn(); } catch (err) { console.error('[ai-engineering] background mutation failed:', err?.message || err); }
+  });
+  mutationQueue = run.then(() => undefined, () => undefined);
+  return run;
+}
 
 function getBaseUrl(req) {
   const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
@@ -3208,7 +3224,7 @@ app.post('/api/ai-company/run', async (req, res) => {
     ip: getClientIp(req),
   });
   writeStore(store);
-  res.status(201).json({ ok: true, agentsRun: result.agentsRun, findingsCreated: result.findingsCreated, aiEnriched, findings: result.findings, agents: store.aiAgents });
+  res.status(201).json({ ok: true, agentsRun: result.agentsRun, findingsCreated: result.findingsCreated, aiEnriched, skippedDisabled: result.skippedDisabled || [], findings: result.findings, agents: store.aiAgents });
 });
 
 app.get('/api/ai-company/findings', (req, res) => {
@@ -3240,6 +3256,91 @@ app.patch('/api/ai-company/findings/:id', (req, res) => {
   });
   writeStore(store);
   res.json({ ok: true, finding: item });
+});
+
+// Wave 8Y — AI Engineering: per-agent pause/resume (HQ-only).
+app.patch('/api/ai-company/agents/:id', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  const enabled = Boolean(req.body?.enabled);
+  const agent = setAgentEnabled(store, req.params.id, enabled);
+  if (!agent) return res.status(404).json({ error: 'الوكيل غير موجود (404)' });
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'ai_company.agent_toggled',
+    entity: 'ai_agent',
+    entityId: agent.id,
+    summaryAr: `${enabled ? 'تفعيل' : 'إيقاف'} الوكيل ${agent.id}`,
+    summaryFr: `${enabled ? 'Activation' : 'Pause'} de l’agent ${agent.id}`,
+    summaryEn: `${enabled ? 'Enabling' : 'Pausing'} agent ${agent.id}`,
+    details: { agentId: agent.id, enabled },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, agent });
+});
+
+// Wave 8Y — AI Engineering unified status (HQ-only): agents + findings +
+// support AI + AI Builder + LLM provider posture in one payload. Counts and
+// masked provider state only — never secrets, never tenant payloads.
+app.get('/api/ai-engineering/status', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store } = ctx;
+  ensureAiAgents(store);
+  ensureSupportStore(store);
+  ensureAiProviderStore(store);
+  writeStore(store); // persist enablement backfill for pre-8Y agents
+  const agents = summarizeAgents(store);
+  const findingsNew = store.aiFindings.filter((f) => f.status === 'new').length;
+  const findingsCritical = store.aiFindings.filter((f) => f.status === 'new' && f.severity === 'critical').length;
+  const tickets = Array.isArray(store.supportTickets) ? store.supportTickets : [];
+  const provider = getPublicAiProviderConfig(store);
+  let endpointHost = '';
+  try { endpointHost = provider.endpoint ? new URL(provider.endpoint).host : ''; } catch { endpointHost = ''; }
+  const schedule = getAgentScheduleConfig();
+  res.json({
+    ok: true,
+    generatedAt: new Date().toISOString(),
+    scheduling: {
+      enabled: schedule.enabled,
+      intervalMinutes: schedule.intervalMinutes,
+      lastScheduledRunAt: store.aiCompanyMeta?.lastScheduledRunAt || null,
+      lastScheduledAgentsRun: store.aiCompanyMeta?.lastScheduledAgentsRun ?? null,
+      lastScheduledSkippedDisabled: store.aiCompanyMeta?.lastScheduledSkippedDisabled || [],
+    },
+    agents,
+    agentsSummary: {
+      total: agents.length,
+      enabled: agents.filter((a) => a.enabled).length,
+      paused: agents.filter((a) => !a.enabled).length,
+    },
+    findingsSummary: { total: store.aiFindings.length, new: findingsNew, criticalNew: findingsCritical },
+    supportAi: {
+      knowledgeBaseEntries: getKnowledgeBaseSize(),
+      ticketsTotal: tickets.length,
+      ticketsOpen: tickets.filter((t) => t.status === 'open').length,
+      ticketsInProgress: tickets.filter((t) => t.status === 'in_progress').length,
+      ticketsResolved: tickets.filter((t) => t.status === 'resolved').length,
+      providerMode: provider.configured ? 'llm' : 'knowledge-base',
+    },
+    aiBuilder: {
+      customReports: Array.isArray(store.bizflowCustomReports) ? store.bizflowCustomReports.length : 0,
+      workflows: Array.isArray(store.bizflowWorkflows) ? store.bizflowWorkflows.length : 0,
+      sandboxProposals: Array.isArray(store.aiSandboxProposals) ? store.aiSandboxProposals.length : 0,
+    },
+    provider: {
+      configured: provider.configured,
+      provider: provider.provider,
+      model: provider.model,
+      endpointHost,
+      apiKeyMasked: provider.apiKeyMasked,
+      hasKey: provider.hasKey,
+      source: provider.source,
+    },
+  });
 });
 
 // Phase 8I — Cloud AI Provider config (HQ-only). The API key is write-only:
@@ -9222,7 +9323,36 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, HOST, async () => {
+  // Wave 8Y: periodic AI company cycle — enabled only when the operator sets
+// AI_COMPANY_SCHEDULE_MINUTES (>0). Runs through the mutation queue so it
+// can never race an HTTP handler's read-modify-write.
+function startAiCompanyScheduler() {
+  const cfg = getAgentScheduleConfig();
+  if (!cfg.enabled) return;
+  console.log(`[ai-engineering] agent scheduler ON — cycle every ${cfg.intervalMinutes} minute(s)`);
+  const tick = () => enqueueBackgroundMutation(() => {
+    const store = readStore();
+    const result = runScheduledCycle(store);
+    if (result.agentsRun > 0) {
+      recordAudit(store, {
+        organizationId: 'tnt-founder',
+        user: { id: 'system', fullName: 'AI Engineering Scheduler', role: 'system' },
+        action: 'ai_company.scheduled_run',
+        entity: 'ai_agent',
+        entityId: 'all',
+        summaryAr: `تشغيل مجدول: ${result.agentsRun} وكيل — نتائج جديدة: ${result.findingsCreated}`,
+        summaryFr: `Cycle planifié : ${result.agentsRun} agent(s) — ${result.findingsCreated} nouvelle(s) découverte(s)`,
+        summaryEn: `Scheduled cycle: ${result.agentsRun} agent(s) — ${result.findingsCreated} new finding(s)`,
+        details: { agentsRun: result.agentsRun, findingsCreated: result.findingsCreated, skippedDisabled: result.skippedDisabled || [] },
+        ip: '127.0.0.1',
+      });
+    }
+    writeStore(store);
+  });
+  setInterval(tick, cfg.intervalMs).unref();
+}
+
+app.listen(PORT, HOST, async () => {
     const pgState = await initPostgresConnection();
     console.log(`✨ EL GOLEA CLOUD Platform (Multi-App Marketplace + BizFlow VIP + RBAC + Drizzle/PG16 [${pgState.mode}]) running at http://${HOST}:${PORT}`);
     if (IS_PROD) console.log('[security] production mode — demo fallback OFF (unless ALLOW_DEMO_MODE=true), /api/reset locked, unsigned webhooks rejected, SESSION_SECRET enforced');
@@ -9231,6 +9361,7 @@ async function startServer() {
     if (!IS_PROD && !['127.0.0.1', 'localhost', '::1'].includes(HOST)) {
       console.warn(`[security] WARNING: DEVELOPMENT mode bound to non-loopback HOST=${HOST} — demo-founder fallback, unauthenticated reset and unverified webhooks are OPEN on this address. Set NODE_ENV=production for any exposed deployment.`);
     }
+    startAiCompanyScheduler();
   });
 }
 
