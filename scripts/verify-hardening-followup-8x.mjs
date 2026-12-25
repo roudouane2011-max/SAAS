@@ -52,6 +52,9 @@ assert((read('server/aiProvider.mjs').match(/redirect: 'error'/g) || []).length 
 assert(read('server/secretsCrypto.mjs').includes('aes-256-gcm') && read('server/secretsCrypto.mjs').includes('enc1.'), 'AES-256-GCM secret encryption module present');
 assert(read('server/aiProvider.mjs').includes('encryptSecret(nextKey)') && read('server/notifyProvider.mjs').includes('encryptSecret(decryptSecret(mergeSecret'), 'Provider secrets encrypted on save');
 assert(idxSrc.includes('verifyStripeSignature') && idxSrc.includes("includes('v1=')"), 'Stripe handler prefers real t/v1 scheme');
+assert(idxSrc.includes("!IS_PROD && verifyHmacSignature(raw, String(sig), secret)"), 'Wave 10.1: Stripe legacy plain-HMAC fallback is dev-only (no prod scheme downgrade)');
+const baseUrlBody = idxSrc.slice(idxSrc.indexOf('function getBaseUrl'), idxSrc.indexOf('function getBaseUrl') + 900);
+assert(baseUrlBody.includes('TRUST_PROXY_HOPS > 0') && baseUrlBody.includes('x-forwarded-proto'), 'Wave 10.1: getBaseUrl honors forwarded headers only behind TRUST_PROXY hops');
 assert(read('server/billing.mjs').includes('export function verifyStripeSignature'), 'verifyStripeSignature exported from billing.mjs');
 const pgSrc = read('server/pg-store.mjs');
 assert(pgSrc.includes("PG_SSL_REJECT_UNAUTHORIZED !== 'false'") && pgSrc.includes('PG_SSL_CA') && !pgSrc.includes('{ rejectUnauthorized: false }'), 'PG TLS verifies by default (CA hook, no blanket opt-out)');
@@ -64,6 +67,7 @@ assert(read('server/audit.mjs').includes('audit-log.jsonl') && read('server/audi
 const tauriConf = JSON.parse(read('src-tauri/tauri.conf.json'));
 assert(tauriConf.app.security.csp !== null && String(tauriConf.app.security.csp).includes("'sha256-"), 'Tauri CSP enabled with hashed inline script');
 assert(read('Caddyfile').includes('Content-Security-Policy') && read('Caddyfile').includes('Strict-Transport-Security'), 'Caddy CSP + HSTS headers present');
+assert(read('Caddyfile').includes("'sha256-ZBJmUpvSDtHUuSBh4b0/VPa3YNi2Mc4BtVP5F0LpFZA='") && !/script-src[^;]*'unsafe-inline'/.test(read('Caddyfile')), 'Wave 10.1: Caddy script-src uses theme-init SHA-256 hash (no unsafe-inline)');
 assert(read('mobile/lib/main.dart').includes('FlutterSecureStorage') && read('mobile/lib/main.dart').includes('kDebugMode ?'), 'Flutter: secure-storage token + debug-only demo creds');
 assert(read('mobile/lib/core/app_config.dart').includes('must use https:// in release builds'), 'Flutter: release builds forced to HTTPS');
 assert(read('mobile/lib/core/sync_client.dart').includes('lastFailures') && read('mobile/lib/core/sync_client.dart').includes("status == 'applied'"), 'Flutter: receipt-driven queue drain (failed ops kept + surfaced)');
@@ -203,6 +207,11 @@ try {
   });
   assert(ssrfSave.status === 400, `SSRF save blocked: metadata endpoint -> 400 (got ${ssrfSave.status})`);
 
+  // Wave 10.1: raw x-forwarded-* headers are ignored when TRUST_PROXY is unset.
+  const spoofCfg = await req(DEV_BASE, '/api/billing/config', { headers: { 'x-forwarded-host': 'evil.example.com', 'x-forwarded-proto': 'https' } });
+  const hookUrl = spoofCfg.data?.chargily?.webhookUrl || '';
+  assert(spoofCfg.status === 200 && !hookUrl.includes('evil.example.com'), `Wave 10.1: forwarded host ignored without TRUST_PROXY (webhookUrl=${hookUrl})`);
+
   const aiSave = await req(DEV_BASE, '/api/ai-provider/config', {
     method: 'PUT', token: ft,
     body: { provider: 'openai-compatible', endpoint: 'https://api.openai.com/v1', model: 'gpt-4o-mini', apiKey: 'sk-8x-test-secret-1234' },
@@ -280,6 +289,7 @@ const prodEnv = {
   DATA_DIR: prodDir,
   SESSION_SECRET: 'eight-x-prod-secret-0123456789',
   SECRETS_ENCRYPTION_KEY: '8x-prod-secrets-key',
+  STRIPE_WEBHOOK_SECRET: 'whsec-8x-prod-test',
 };
 delete prodEnv.DATABASE_URL;
 delete prodEnv.ALLOW_PRIVATE_PROVIDER_URLS;
@@ -316,6 +326,18 @@ try {
   assert(okSave.status === 200, `Prod: public AI endpoint saves (got ${okSave.status})`);
   const prodStore = readFileSync(join(prodDir, 'store.json'), 'utf8');
   assert(!prodStore.includes('sk-prod-8x-9999') && prodStore.includes('enc1.'), 'Prod store.json holds only encrypted provider secrets');
+
+  // Wave 10.1: in production a legacy plain-HMAC Stripe signature (no t/v1
+  // scheme, hence replayable) must be refused even when the HMAC is valid;
+  // a real t/v1 signature over the same bytes is accepted.
+  const hookRaw = JSON.stringify({ id: 'evt_8x_prod', type: 'checkout.session.completed', data: { object: { id: 'cs_prod_none', payment_status: 'paid', metadata: { invoiceNo: 'INV-NOT-EXIST-8X' } } } });
+  const plainSig = createHmac('sha256', 'whsec-8x-prod-test').update(hookRaw).digest('hex');
+  const plainRes = await fetch(`${PROD_BASE}/api/billing/webhooks/stripe`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'stripe-signature': plainSig }, body: hookRaw });
+  assert(plainRes.status === 401, `Wave 10.1: prod refuses legacy plain-HMAC Stripe signature despite valid HMAC (got ${plainRes.status})`);
+  const tsNow = Math.floor(Date.now() / 1000);
+  const v1Sig = createHmac('sha256', 'whsec-8x-prod-test').update(`${tsNow}.${hookRaw}`).digest('hex');
+  const realRes = await fetch(`${PROD_BASE}/api/billing/webhooks/stripe`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'stripe-signature': `t=${tsNow},v1=${v1Sig}` }, body: hookRaw });
+  assert(realRes.status === 200, `Wave 10.1: prod accepts real t/v1 Stripe signature (got ${realRes.status})`);
 } catch (err) {
   failed++;
   console.error('  FAIL [prod] exception:', err?.message || err);

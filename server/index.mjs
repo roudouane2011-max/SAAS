@@ -419,9 +419,16 @@ function enqueueBackgroundMutation(fn) {
 }
 
 function getBaseUrl(req) {
-  const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
-  const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
-  return process.env.APP_BASE_URL || `${proto}://${host}`;
+  if (process.env.APP_BASE_URL) return process.env.APP_BASE_URL;
+  // Wave 10.1 security: forwarded headers are proxy assertions — honor them
+  // ONLY when a trusted proxy hop is configured (same gate as getClientIp),
+  // otherwise any client could spoof proto/host (webhook URLs, redirects).
+  const trustProxy = TRUST_PROXY_HOPS > 0;
+  const forwardedProto = trustProxy ? String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() : '';
+  const forwardedHost = trustProxy ? String(req.headers['x-forwarded-host'] || '').split(',')[0].trim() : '';
+  const proto = forwardedProto || req.protocol || 'http';
+  const host = forwardedHost || req.headers.host || `localhost:${PORT}`;
+  return `${proto}://${host}`;
 }
 
 function getClientIp(req) {
@@ -7918,7 +7925,11 @@ app.post('/api/billing/webhooks/stripe', (req, res) => {
       return res.status(503).json({ error: 'Stripe webhook secret is not configured on the server (503)' });
     }
     console.warn('[webhook] WARNING: accepting UNVERIFIED Stripe webhook in development mode (STRIPE_WEBHOOK_SECRET unset)');
-  } else if (!(String(sig).includes('v1=') ? verifyStripeSignature(raw, String(sig), secret) : verifyHmacSignature(raw, String(sig), secret))) {
+  } else if (!(String(sig).includes('v1=') ? verifyStripeSignature(raw, String(sig), secret) : (!IS_PROD && verifyHmacSignature(raw, String(sig), secret)))) {
+    // Wave 10.1 security: the legacy plain-HMAC fallback (no timestamp →
+    // replayable forever) is development-only. In production a signature
+    // without the t/v1 scheme is invalid even if the HMAC matches —
+    // no scheme downgrade.
     return res.status(401).json({ error: 'Invalid Stripe webhook signature' });
   }
 
