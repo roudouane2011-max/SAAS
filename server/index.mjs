@@ -19,6 +19,10 @@ import {
   createSignedToken,
   extractAuthContext,
   getUserAccessibleOrganizations,
+  loginRateLimitKey,
+  checkLoginRateLimit,
+  recordLoginFailure,
+  clearLoginFailures,
 } from './auth.mjs';
 import {
   ROLE_META,
@@ -235,8 +239,38 @@ const HOST = process.env.HOST || '0.0.0.0';
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 const app = express();
-app.use(cors());
-app.use(express.json({ limit: '1mb' }));
+// Wave 8V: CORS is an allowlist, not wildcard. Same-origin deployments need
+// no CORS at all; localhost dev servers and the Tauri/Capacitor shells are
+// always allowed, and operators can add public origins via
+// CORS_ALLOWED_ORIGINS (comma-separated). Disallowed origins simply receive
+// no CORS headers (browsers block the read; non-browser clients unaffected).
+const CORS_EXTRA_ORIGINS = String(process.env.CORS_ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+function isAllowedOrigin(origin) {
+  if (!origin) return true;
+  if (CORS_EXTRA_ORIGINS.includes(origin)) return true;
+  if (origin === 'tauri://localhost' || origin === 'http://tauri.localhost' || origin === 'https://tauri.localhost') return true;
+  if (origin === 'capacitor://localhost') return true;
+  return /^(tauri|capacitor)?https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
+}
+app.use(cors({ origin: (origin, cb) => cb(null, isAllowedOrigin(origin)) }));
+app.use(express.json({
+  limit: '1mb',
+  // Wave 8V: capture the RAW body for webhook signature verification —
+  // HMAC over a re-serialized JSON object is not the bytes the gateway signed.
+  verify: (req, res, buf) => {
+    if (req.path.startsWith('/api/billing/webhooks/')) req.rawBody = buf.toString('utf-8');
+  },
+}));
+// Wave 8V: baseline security headers on every API response.
+app.use('/api', (req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
 
 function getBaseUrl(req) {
   const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
@@ -891,9 +925,34 @@ app.post('/api/auth/login', (req, res) => {
   }
 
   const user = (store.users || []).find((u) => u.email.toLowerCase() === email);
+
+  // Wave 8V: credential-stuffing brake — too many recent failures for this
+  // (IP, email) pair -> 429 until the lock expires, audited.
+  const rateKey = loginRateLimitKey(getClientIp(req), email);
+  const rate = checkLoginRateLimit(rateKey);
+  if (rate.limited) {
+    recordAudit(store, {
+      organizationId: user?.tenantId || 'tnt-founder',
+      user: { id: user?.id || 'system', fullName: user?.fullName || 'النظام', role: user?.role || 'system' },
+      action: 'auth.login_rate_limited',
+      entity: 'session',
+      entityId: email,
+      summaryAr: `حُظر تسجيل الدخول مؤقتًا لكثرة المحاولات الفاشلة (${email})`,
+      summaryFr: `Connexion temporairement bloquée (échecs répétés) — ${email}`,
+      summaryEn: `Login temporarily locked after repeated failures — ${email}`,
+      details: { email, retryAfterSec: rate.retryAfterSec },
+      status: 'failed',
+      ip: getClientIp(req),
+    });
+    writeStore(store);
+    return res.status(429).json({ error: 'تم تجاوز محاولات تسجيل الدخول المؤقت — حاول بعد قليل (429)', retryAfterSec: rate.retryAfterSec });
+  }
+
   if (!user || !verifyPassword(password, user.passwordHash)) {
+    recordLoginFailure(rateKey);
     return res.status(401).json({ error: 'بيانات الدخول غير صحيحة — تأكد من البريد وكلمة المرور' });
   }
+  clearLoginFailures(rateKey);
 
   const safeUser = {
     id: user.id,
@@ -6876,7 +6935,7 @@ app.post('/api/billing/checkout', async (req, res) => {
 });
 
 app.post('/api/billing/webhooks/chargily', (req, res) => {
-  const raw = JSON.stringify(req.body || {});
+  const raw = req.rawBody ?? JSON.stringify(req.body || {}); // Wave 8V: verify over the exact gateway-signed bytes
   const sig = req.headers.signature || req.headers['x-chargily-signature'] || '';
   const secret = process.env.CHARGILY_WEBHOOK_SECRET;
 
@@ -6889,6 +6948,13 @@ app.post('/api/billing/webhooks/chargily', (req, res) => {
     console.warn('[webhook] WARNING: accepting UNVERIFIED Chargily webhook in development mode (CHARGILY_WEBHOOK_SECRET unset)');
   } else if (!verifyHmacSignature(raw, String(sig), secret)) {
     return res.status(401).json({ error: 'Invalid Chargily webhook signature' });
+  }
+
+  // Wave 8V: an explicit non-paid provider status never activates anything
+  // (absent status keeps the previous behaviour for gateways that omit it).
+  const chargilyStatus = String(req.body?.data?.status || '').toLowerCase();
+  if (chargilyStatus && !['paid', 'succeeded', 'success', 'completed', 'complete'].includes(chargilyStatus)) {
+    return res.json({ ok: true, received: true, provider: 'chargily', ignored: 'provider_status_not_paid', providerStatus: chargilyStatus });
   }
 
   const store = readStore();
@@ -6911,7 +6977,7 @@ app.post('/api/billing/webhooks/chargily', (req, res) => {
 });
 
 app.post('/api/billing/webhooks/stripe', (req, res) => {
-  const raw = JSON.stringify(req.body || {});
+  const raw = req.rawBody ?? JSON.stringify(req.body || {}); // Wave 8V: verify over the exact gateway-signed bytes
   const sig = req.headers['stripe-signature'] || '';
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
 
@@ -6923,6 +6989,12 @@ app.post('/api/billing/webhooks/stripe', (req, res) => {
     console.warn('[webhook] WARNING: accepting UNVERIFIED Stripe webhook in development mode (STRIPE_WEBHOOK_SECRET unset)');
   } else if (!verifyHmacSignature(raw, String(sig), secret)) {
     return res.status(401).json({ error: 'Invalid Stripe webhook signature' });
+  }
+
+  // Wave 8V: explicit non-paid provider status never activates (see Chargily guard).
+  const stripeStatus = String(req.body?.data?.object?.payment_status || req.body?.data?.object?.status || '').toLowerCase();
+  if (stripeStatus && !['paid', 'complete', 'completed', 'succeeded', 'success'].includes(stripeStatus)) {
+    return res.json({ ok: true, received: true, provider: 'stripe', ignored: 'provider_status_not_paid', providerStatus: stripeStatus });
   }
 
   const store = readStore();

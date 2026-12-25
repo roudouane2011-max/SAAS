@@ -43,6 +43,11 @@ function migrateAndHydrate(raw) {
   if (!raw || typeof raw !== 'object') return seed;
 
   const merged = { ...seed, ...raw, schemaVersion: seed.schemaVersion };
+  // Wave 8V (external audit follow-up): demo seed USERS must never materialize
+  // in a production store during migration. A store without a users array
+  // would otherwise inherit the seed users WITH the published demo password,
+  // and deleted seed accounts would resurrect on every upgrade.
+  if (IS_PROD && !Array.isArray(raw.users)) merged.users = [];
   merged.settings = { ...seed.settings, ...(raw.settings || {}) };
   merged.tenantSettings = { ...seed.tenantSettings, ...(raw.tenantSettings || {}) };
 
@@ -248,11 +253,14 @@ function migrateAndHydrate(raw) {
     ...p,
   }));
 
-  // Ensure multi-org consultant demo user exists additively
-  const userEmails = new Set((merged.users || []).map((u) => String(u.email || '').toLowerCase()));
-  for (const seedU of seed.users) {
-    if (!userEmails.has(seedU.email.toLowerCase())) {
-      merged.users.push(seedU);
+  // Ensure multi-org consultant demo user exists additively (development
+  // only — in production seed users are never re-added; see guard above).
+  if (!IS_PROD) {
+    const userEmails = new Set((merged.users || []).map((u) => String(u.email || '').toLowerCase()));
+    for (const seedU of seed.users) {
+      if (!userEmails.has(seedU.email.toLowerCase())) {
+        merged.users.push(seedU);
+      }
     }
   }
 
