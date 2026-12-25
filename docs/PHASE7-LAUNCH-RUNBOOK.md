@@ -45,6 +45,13 @@ echo "30 3 * * * BACKUP_RETENTION_DAYS=14 /path/to/SAAS/scripts/backup-offsite.s
 ```
 السكربت ينشئ `pg_dump -Fc` + أرشيف بيانات التطبيق + مانيفست `SHA256SUMS.txt` ويحذف القديم بعد 14 يوماً.
 
+## 5ب) النسخ الاحتياطي الخارجي عبر Google Drive (مفعّل الآن — Wave 7B)
+حوكمة «لا تعتمد على قرص واحد» مطبّقة فعلياً عبر موصّل Google Drive:
+- المجلد: **«EL GOLEA CLOUD — Offsite Backups»** (`drive.google.com/drive/folders/1IiBGppSDL3GwWIFk9K3IZz-T302pIaI4`)
+- أول لقطة HQ موثّقة ومرفوعة: `elgolea-backup-tnt-founder-2026-12-25.json` ‏(72,606 بايت، Schema v11، نطاق `platform_full_hq`، مُعقّمة: لا مستخدمين/لا كلمات مرور) مع بصمتَي SHA-256 في وصف الملف.
+- دورياً: أنشئ لقطة من تبويب مركز الإطلاق/العمليات (`POST /api/platform/backup-snapshot` كـ Founder) وارفع الناتج إلى نفس المجلد؛ تحقق من البصمة (`sha256sum`) قبل/بعد الرفع.
+- على خادم Acer لاحقاً: سكربت `backup-offsite.sh` اليومي + مزامنة مجلد النسخ إلى نفس مجلد Drive هذا.
+
 ## 6) التراجع الآمن (Rollback)
 ```bash
 docker compose down        # البيانات محفوظة في volumes (pg_data / app_data)

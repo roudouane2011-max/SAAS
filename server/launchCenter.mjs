@@ -574,3 +574,168 @@ export function runLaunchPreflight(store, tenantId) {
     readiness,
   };
 }
+
+/**
+ * Wave 7B — Pilot Operations: HQ monitoring of each field pilot's linked tenant.
+ * Pure derived view (no new storage): subscription, onboarding, activity counts,
+ * last audit activity, unread notifications → health verdict + next action.
+ */
+export function buildPilotOps(store) {
+  ensureLaunchStore(store);
+  const now = Date.now();
+  const DAY = 86400000;
+  const byTenant = (arr, tenantId) => (arr || []).filter((x) => x.tenantId === tenantId || x.organizationId === tenantId);
+
+  const entries = store.launchPilots.map((pilot) => {
+    const tenant = pilot.tenantId ? (store.tenants || []).find((t) => t.id === pilot.tenantId) : null;
+    const reasonsAr = [];
+    const reasonsEn = [];
+    let health = 'on_track';
+    let nextActionAr = '';
+    let nextActionEn = '';
+
+    if (!tenant) {
+      health = 'not_provisioned';
+      reasonsAr.push('لا حساب منصة مرتبط بهذه المؤسسة التجريبية بعد');
+      reasonsEn.push('No platform account linked to this pilot yet');
+      nextActionAr = 'أنشئ حساب المؤسسة على المنصة ثم حدّث المؤسسة التجريبية بـ tenantId';
+      nextActionEn = 'Provision the organization account, then set tenantId on the pilot';
+      return {
+        pilotId: pilot.id,
+        orgNameAr: pilot.orgNameAr,
+        orgNameEn: pilot.orgNameEn,
+        sector: pilot.sector,
+        status: pilot.status,
+        tenantId: null,
+        tenantNameAr: null,
+        planCode: null,
+        subscriptionStatus: null,
+        onboardingScorePct: null,
+        counts: null,
+        lastActivityAt: null,
+        unreadNotifications: null,
+        targetGoLive: pilot.targetGoLive || null,
+        health,
+        reasonsAr,
+        reasonsEn,
+        nextActionAr,
+        nextActionEn,
+      };
+    }
+
+    const onboarding = computeOnboardingChecklistScore(store, tenant.id);
+    const counts = {
+      sales: byTenant(store.retailSales, tenant.id).length,
+      students: byTenant(store.schoolStudents, tenant.id).length,
+      clinicAppointments: byTenant(store.clinicAppointments, tenant.id).length,
+      deliveryOrders: byTenant(store.deliveryOrders, tenant.id).length,
+      products: byTenant(store.retailProducts, tenant.id).length,
+      members: (store.organizationMemberships || []).filter(
+        (m) => m.organizationId === tenant.id && m.status !== 'removed'
+      ).length,
+    };
+    const orgAudits = (store.auditLogs || []).filter((a) => a.organizationId === tenant.id);
+    const stamps = orgAudits.map((a) => a.timestamp || a.createdAt).filter(Boolean).sort();
+    const lastActivityAt = stamps.length ? stamps[stamps.length - 1] : null;
+    const unreadNotifications = byTenant(store.bizflowNotifications, tenant.id).filter((n) => !n.read).length;
+
+    if (['suspended', 'cancelled'].includes(tenant.subscriptionStatus || '')) {
+      health = 'at_risk';
+      reasonsAr.push(`حالة الاشتراك: ${tenant.subscriptionStatus}`);
+      reasonsEn.push(`Subscription status: ${tenant.subscriptionStatus}`);
+      nextActionAr = 'تواصل مع المؤسسة لتجديد الاشتراك قبل فقدان البيانات (مهلة الاحتفاظ 90 يوماً)';
+      nextActionEn = 'Contact the organization to renew before the 90-day retention window';
+    } else if (tenant.subscriptionStatus === 'trial' && tenant.trialEndsAt) {
+      const daysLeft = Math.ceil((new Date(tenant.trialEndsAt).getTime() - now) / DAY);
+      if (daysLeft <= 3) {
+        health = 'at_risk';
+        reasonsAr.push(`الفترة التجريبية تنتهي خلال ${Math.max(0, daysLeft)} أيام`);
+        reasonsEn.push(`Trial expires in ${Math.max(0, daysLeft)} days`);
+        nextActionAr = 'قدّم عرض التحويل لاشتراك مدفوع (Chargily/Stripe) خلال هذا الأسبوع';
+        nextActionEn = 'Present the paid-plan conversion offer (Chargily/Stripe) this week';
+      }
+    }
+    if (health !== 'at_risk' && pilot.status === 'active_pilot' && onboarding.scorePct < 34) {
+      health = 'attention';
+      reasonsAr.push(`تهيئة المؤسسة ${onboarding.scorePct}% فقط رغم كونها تجريبية نشيطة`);
+      reasonsEn.push(`Onboarding only ${onboarding.scorePct}% despite active-pilot status`);
+      if (!nextActionAr) {
+        nextActionAr = 'أكمل خطوات التهيئة الناقصة من قائمة «جاهزية المؤسسة»';
+        nextActionEn = 'Complete the missing onboarding checklist steps';
+      }
+    }
+    if (health === 'on_track' && pilot.status === 'active_pilot') {
+      const idleDays = lastActivityAt ? Math.floor((now - new Date(lastActivityAt).getTime()) / DAY) : null;
+      if (idleDays === null || idleDays > 14) {
+        health = 'attention';
+        reasonsAr.push(
+          idleDays === null
+            ? 'لا نشاط موثّق في سجل التدقيق لهذه المؤسسة'
+            : `لا نشاط منذ ${idleDays} أيام`
+        );
+        reasonsEn.push(
+          idleDays === null ? 'No recorded audit activity for this organization' : `No activity for ${idleDays} days`
+        );
+        nextActionAr = 'اتصال متابعة ميدانية للتحقق من الاستخدام الفعلي';
+        nextActionEn = 'Schedule a field follow-up call to verify real usage';
+      }
+    }
+    if (!nextActionAr) {
+      nextActionAr = 'المتابعة الدورية الأسبوعية المعتادة';
+      nextActionEn = 'Routine weekly follow-up';
+    }
+
+    return {
+      pilotId: pilot.id,
+      orgNameAr: pilot.orgNameAr,
+      orgNameEn: pilot.orgNameEn,
+      sector: pilot.sector,
+      status: pilot.status,
+      tenantId: tenant.id,
+      tenantNameAr: tenant.orgNameAr,
+      planCode: tenant.planCode || null,
+      subscriptionStatus: tenant.subscriptionStatus || null,
+      onboardingScorePct: onboarding.scorePct,
+      counts,
+      lastActivityAt,
+      unreadNotifications,
+      targetGoLive: pilot.targetGoLive || null,
+      health,
+      reasonsAr,
+      reasonsEn,
+      nextActionAr,
+      nextActionEn,
+    };
+  });
+
+  return {
+    generatedAt: new Date().toISOString(),
+    summary: {
+      total: entries.length,
+      onTrack: entries.filter((e) => e.health === 'on_track').length,
+      attention: entries.filter((e) => e.health === 'attention').length,
+      atRisk: entries.filter((e) => e.health === 'at_risk').length,
+      notProvisioned: entries.filter((e) => e.health === 'not_provisioned').length,
+    },
+    pilots: entries,
+  };
+}
+
+export function getPilotOpsForView(store, tenantId, role, authenticated = true) {
+  if (!authenticated) return { generatedAt: new Date().toISOString(), summary: { total: 0, onTrack: 0, attention: 0, atRisk: 0, notProvisioned: 0 }, pilots: [] };
+  const ops = buildPilotOps(store);
+  const isHq = tenantId === 'tnt-founder' && (role === 'founder' || role === 'owner');
+  if (isHq) return ops;
+  const own = ops.pilots.filter((e) => e.tenantId && e.tenantId === tenantId);
+  return {
+    generatedAt: ops.generatedAt,
+    summary: {
+      total: own.length,
+      onTrack: own.filter((e) => e.health === 'on_track').length,
+      attention: own.filter((e) => e.health === 'attention').length,
+      atRisk: own.filter((e) => e.health === 'at_risk').length,
+      notProvisioned: 0,
+    },
+    pilots: own,
+  };
+}
