@@ -20,7 +20,7 @@
 - **البنية التحتية للبيانات**: **41 جدولاً** (`Drizzle / PostgreSQL 16`) + **38 سياسة `Row Level Security`** (`RLS`) + ترحيل إضافي غير متلف (`v2 → v11`).
 - **الاختبارات المؤتمتة**: **282 / 282 ناجحة** (`verify-market-school-6e`, `verify-phase6cd-clinic-delivery`, `verify-phase6-commerce-pro`, `verify-phase1`, `verify-elgolea-cloud`, `verify-bizflow-commerce`, `verify-phase4-ai-builder`, `verify-phase5-ops-sandbox`).
 | **Phase 7 (Wave 7A)** | **مركز الإطلاق الميداني (`Field Launch Center`)**: بوابة Go-Live مبنية على أدلة حية (16 فحصاً مرجّحاً: قاعدة البيانات/RLS، أسرار الجلسة، بوابات Chargily/Stripe وويب هوك HMAC، حزمة Docker+Caddy، النسخ الاحتياطي، حماية Ollama على 8GB، عزل EL NAJAH SCHOOL، رابط HTTPS، تهيئة المؤسسة) بدرجة وحكم (`GO` / `GO_WITH_WARNINGS` / `NO_GO`) دون عرض أي سرّ؛ ميزانية سعة Acer صريحة (PG16 ‏512MB + App ‏768MB + Caddy ‏128MB + احتياطي نظام — هامش حر يكفي 15 مؤسسة تجريبية)؛ برنامج المؤسسات التجريبية الـ15 (HQ فقط، جهات اتصال مقنّعة للمستأجرين، تطبيع هواتف `05/06/07`، منع التكرار 409، دورة حياة حتى التحويل لعميل دائم)؛ وفحص ما قبل الإطلاق مع اختبار ذاتي لتوقيع HMAC ورفض التزوير — إضافة إلى إصلاح سكربت النسخ الاحتياطي (`elgolea-postgres/elgolea_cloud`) ودليل تشغيل ميداني كامل (`docs/PHASE7-LAUNCH-RUNBOOK.md`) | ✅ منجز (`wave-7a`) | `ADR-007` |
-- **الاختبارات المؤتمتة (محدثة)**: **462 / 462 ناجحة (0 فشل)** عبر 13 حزمة (+ `verify-offline-sync-8a`: 35/35، `verify-desktop-sync-8b`: 23/23).
+- **الاختبارات المؤتمتة (محدثة)**: **493 / 493 ناجحة (0 فشل)** عبر 14 حزمة (+ `verify-desktop-sync-8b`: 23/23، `verify-mobile-sync-8c`: 31/31).
 
 #### قرارات المالك (2026-12-25) + Wave 7C — بوابة إشعارات WhatsApp/SMS الحقيقية: ✅ منجز
 - **القرارات المسجّلة**: (1) النشر على Acer يبقى مؤجلاً — لا استضافة مؤقتة؛ (2) الدفع: **Chargily أولاً** ‏(`PAYMENTS_STRATEGY=chargily_first` — Stripe مؤجل عمداً ولا يُحتسب فجوة جاهزية)؛ (3) المستودعات القديمة الـ8: حُوّلت محاولة الـ Private عبر API ففشلت بـ `403` (نطاق التوكن لا يسمح بتغيير الرؤية) — موثّقة في القضية #9 بخطوات يدوية للمالك، و`SAAS` ‏Private.
@@ -73,3 +73,10 @@
 - **وسم مصدر الجهاز**: كل عملية مزامنة تحمل `source` ‏(`web-pwa` / `tauri-sqlite` / `flutter` / `api`) — الخادم يعقّمه (أي قيمة غريبة ← `api`) ويثبته على الوصول حتى عند التكرار؛ `GET /api/sync/status` يعيد `bySource`، ولوحة 8A تعرض التوزيع.
 - **الاختبارات**: `verify-desktop-sync-8b` ‏23/23 — المجموع **462/462** عبر 13 حزمة (المخطط v11 ‏41/38 دون تغيير).
 - **التالي**: 8C تطبيق جوال Flutter بنفس وسم المصدر `flutter` ونفس API.
+
+#### Wave 8C — جوال Flutter مهيأ حسب الوحدة المشتراة: ✅ منجز برمجياً
+- **المبدأ**: تطبيق جوال واحد يتهيأ من الخادم حسب برنامج العميل المشترى — حساب المدرسة لا يرى POS وحساب المحل لا يرى رسوماً مدرسية (مثبت بالاختبارات).
+- **نقطة تكوين خادمية** `GET /api/mobile/config` (جلسة إلزامية 401): اشتراكات المستأجر الفعلية (`tenantAppSubscriptions` ⋈ الكتالوج) عبر `MOBILE_MODULE_MAP` — ‏POS ← `pos_quick_sale`، ‏School ← `school_tuition`، ‏Booking ← `clinic_agenda`، ‏BizFlow ← `business_dashboard` — مع عقد المزامنة (`source=flutter`، دفعة 50).
+- **مشروع Flutter** (`mobile/`): دخول + رئيسية مولّدة من التكوين فقط + شاشتا بيع سريع ورسوم تعملان دون اتصال كاملاً + طابور **SQLite** ‏(`elgolea-local.db`/`sync_ops` — نفس مخطط سطح المكتب) + مزامنة تلقائية عند عودة الاتصال عبر `connectivity_plus`؛ ملفات المنصات تُولّد بـ `flutter create .` على مضيف Flutter (موثق في `mobile/README.md` + ‏`ADR-011`).
+- **اكتمال ثلاثية الأجهزة**: PWA/IndexedDB ‏(8A) · Tauri/SQLite سطح مكتب ‏(8B) · Flutter/SQLite جوال ‏(8C) — محرك مزامنة واحد، PostgreSQL مصدر الحقيقة.
+- **الاختبارات**: `verify-mobile-sync-8c` ‏31/31 — المجموع **493/493** عبر 14 حزمة (المخطط v11 ‏41/38 دون تغيير).

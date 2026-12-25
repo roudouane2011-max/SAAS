@@ -2709,6 +2709,52 @@ app.get('/api/sync/status', (req, res) => {
   res.json({ ok: true, status: getSyncStatus(store, authCtx.tenant.id), kinds: SYNC_OPERATION_KINDS });
 });
 
+// Phase 8C — Flutter Mobile Config: the app is configured by the PURCHASED
+// modules of the signed-in tenant (server-authoritative module map). Each
+// module declares which mobile screen it unlocks and which offline sync
+// operation kinds it may queue ('market_quick_sale' | 'school_tuition').
+const MOBILE_MODULE_MAP = {
+  'app-pos-saas': { screen: 'pos_quick_sale', queueKinds: ['market_quick_sale'] },
+  'app-school-saas': { screen: 'school_tuition', queueKinds: ['school_tuition'] },
+  'app-booking-saas': { screen: 'clinic_agenda', queueKinds: [] },
+  'app-bizflow': { screen: 'business_dashboard', queueKinds: [] },
+  'app-ai-builder': { screen: 'ai_builder', queueKinds: [] },
+};
+
+app.get('/api/mobile/config', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'Mobile config requires an authenticated session (401).' });
+  const catalog = Array.isArray(store.appsCatalog) ? store.appsCatalog : [];
+  const subs = getOrgApps(store, authCtx.tenant.id);
+  const modules = subs.map((sub) => {
+    const def = catalog.find((a) => a.id === sub.appId) || {};
+    return {
+      appId: sub.appId,
+      slug: def.slug || sub.appId,
+      nameAr: def.nameAr || sub.appId,
+      nameEn: def.nameEn || sub.appId,
+      status: sub.status,
+      enabledModules: Array.isArray(sub.enabledModules) ? sub.enabledModules : [],
+      mobile: MOBILE_MODULE_MAP[sub.appId] || { screen: 'business_dashboard', queueKinds: [] },
+    };
+  });
+  res.json({
+    ok: true,
+    device: 'flutter',
+    tenant: { id: authCtx.tenant.id, nameAr: authCtx.tenant.orgNameAr || authCtx.tenant.nameAr || '' },
+    sync: {
+      source: 'flutter',
+      batchSize: 50,
+      pushPath: '/api/sync/push',
+      statusPath: '/api/sync/status',
+      kinds: SYNC_OPERATION_KINDS,
+    },
+    modules,
+  });
+});
+
 app.post('/api/platform/launch-preflight', (req, res) => {
   const store = readStore();
   const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
