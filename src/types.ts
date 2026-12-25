@@ -23,6 +23,7 @@ export type NavTab =
   | 'operations'
   | 'launch_center'
   | 'dev_center'
+  | 'ai_engineering'
   | 'portal'
   | 'auto_parts'
   | 'roadmap'
@@ -1741,10 +1742,24 @@ export interface AiAgent {
   roleEn: string;
   skills: string[];
   status: string;
+  enabled?: boolean;
+  findingsNew?: number;
   lastRunAt: string | null;
   lastStatus: string;
   findingsTotal: number;
+  lastFindingsCount?: number;
   createdAt: string;
+}
+
+export interface AiEngineeringStatus {
+  generatedAt: string;
+  scheduling: { enabled: boolean; intervalMinutes: number; lastScheduledRunAt: string | null; lastScheduledAgentsRun: number | null; lastScheduledSkippedDisabled: string[] };
+  agents: AiAgent[];
+  agentsSummary: { total: number; enabled: number; paused: number };
+  findingsSummary: { total: number; new: number; criticalNew: number };
+  supportAi: { knowledgeBaseEntries: number; ticketsTotal: number; ticketsOpen: number; ticketsInProgress: number; ticketsResolved: number; providerMode: string };
+  aiBuilder: { customReports: number; workflows: number; sandboxProposals: number };
+  provider: { configured: boolean; provider: string; model: string; endpointHost: string; apiKeyMasked: string; hasKey: boolean; source: string };
 }
 
 export interface AiFinding {

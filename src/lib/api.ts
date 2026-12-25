@@ -52,6 +52,7 @@ import type {
   AiAgent,
   AiFinding,
   AiFindingStatus,
+  AiEngineeringStatus,
   AiProviderPublicConfig, NotifyProviderPublicConfig, DevCenterOverview, DevAuditPage, PortalSubscription, AutoPartsOverview, AutoPart, AutoVehicle, AutoPartSale,
   PricingCatalog,
   PricingQuote,
@@ -1401,7 +1402,7 @@ export const api = {
     ),
 
   runAiCompanyCycle: (agentId?: string) =>
-    reqJson<{ ok: boolean; agentsRun: number; findingsCreated: number; findings: AiFinding[]; agents: AiAgent[] }>(
+    reqJson<{ ok: boolean; agentsRun: number; findingsCreated: number; skippedDisabled: string[]; findings: AiFinding[]; agents: AiAgent[] }>(
       '/api/ai-company/run',
       agentId ? { agentId } : {}
     ),
@@ -1413,6 +1414,12 @@ export const api = {
 
   updateAiFinding: (id: string, status: AiFindingStatus) =>
     reqJson<{ ok: boolean; finding: AiFinding }>(`/api/ai-company/findings/${id}`, { status }, 'PATCH'),
+  setAiAgentEnabled: (id: string, enabled: boolean) =>
+    reqJson<{ ok: boolean; agent: AiAgent }>(`/api/ai-company/agents/${id}`, { enabled }, 'PATCH'),
+  getAiEngineeringStatus: () =>
+    fetch('/api/ai-engineering/status', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean } & AiEngineeringStatus>(r)
+    ),
 
   // Phase 8I: cloud AI provider configuration (HQ; key is write-only).
   getAiProviderConfig: () =>
