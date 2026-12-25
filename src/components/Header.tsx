@@ -5,14 +5,14 @@ import {
   Globe,
   Crown,
   CheckCircle2,
+  Building2,
   GraduationCap,
   Store,
   Calculator,
-  Stethoscope,
-  Grid2x2,
+  Cloud,
 } from 'lucide-react';
-import type { AppState, Currency, NavTab, VipTheme } from '../types';
-import { t } from '../lib/i18n';
+import type { AppState, Currency, Language, NavTab, VipTheme } from '../types';
+import { t, getLocalizedOrgName } from '../lib/i18n';
 import { VIP_THEMES } from '../lib/format';
 
 interface HeaderProps {
@@ -23,20 +23,24 @@ interface HeaderProps {
   onUpdateSettings: (patch: Partial<AppState['settings']>) => void;
   onQuickAddClient: () => void;
   onOpenMemberModal: () => void;
+  onOpenAuthModal: () => void;
 }
 
-const TAB_TITLES: Record<NavTab, { ar: string; en: string }> = {
-  dashboard: { ar: 'لوحة القيادة الشاملة VIP', en: 'Executive All-in-One VIP' },
-  hub: { ar: 'مركز القطاعات والمنظومات (وغيرها)', en: 'Multi-Industry Suites Hub' },
-  schools: { ar: 'برنامج المدارس الخاصة VIP', en: 'Private Schools VIP Suite' },
-  retail: { ar: 'برنامج المحلات التجارية و POS', en: 'Retail Stores & POS Suite' },
-  accounting: { ar: 'برنامج المحاسبين والمالية VIP', en: 'Accountants & Tax Suite' },
-  clinics: { ar: 'برنامج العيادات والحجوزات VIP', en: 'Clinics & Bookings Suite' },
-  clients: { ar: 'العملاء والكونسيرج VIP', en: 'VIP Clients & Concierge CRM' },
-  billing: { ar: 'الباقات والفوترة والأرباح', en: 'VIP Plans, Billing & Profit' },
-  operations: { ar: 'مركز العمليات والإطلاق', en: 'Launch Operations Board' },
-  roadmap: { ar: 'خارطة طريق بناء SaaS VIP', en: 'SaaS VIP Execution Playbook' },
-  studio: { ar: 'استوديو الهوية والتخصيص VIP', en: 'VIP Brand Studio' },
+const TAB_TITLES: Record<NavTab, { ar: string; fr: string; en: string }> = {
+  dashboard: { ar: 'لوحة القيادة الشاملة — EL GOLEA CLOUD', fr: 'Tableau de Bord Exécutif — EL GOLEA CLOUD', en: 'Executive All-in-One — EL GOLEA CLOUD' },
+  marketplace: { ar: 'متجر برامج EL GOLEA CLOUD، التخصيص بدون كود و PostgreSQL RLS', fr: 'Marketplace EL GOLEA CLOUD, No-Code & PostgreSQL RLS', en: 'EL GOLEA CLOUD Marketplace, No-Code & PostgreSQL RLS' },
+  organization: { ar: 'إدارة المؤسسة، الفروع، RBAC وسجل التدقيق', fr: 'Organisation, Agences, RBAC & Audit', en: 'Organization, Branches, RBAC & Audit Log' },
+  hub: { ar: 'مركز القطاعات والمنظومات (وغيرها)', fr: 'Centre Multi-Secteurs & Modules', en: 'Multi-Industry Suites Hub' },
+  schools: { ar: 'المدارس الخاصة وكشوف النقاط A4', fr: 'Écoles Privées & Bulletins Scolaires A4', en: 'Private Schools & A4 Report Cards' },
+  retail: { ar: 'المحلات التجارية و POS (حراري و A4)', fr: 'Commerce, POS & Factures (80mm / A4)', en: 'Retail POS (Thermal 80mm & A4)' },
+  accounting: { ar: 'المحاسبة والميزانية وجدول الاهتلاكات', fr: 'Comptabilité, Budgets & Amortissements', en: 'Accounting, Budgets & Depreciation' },
+  clinics: { ar: 'برنامج العيادات والحجوزات VIP', fr: 'Cliniques & Rendez-vous VIP', en: 'Clinics & Bookings Suite' },
+  clients: { ar: 'العملاء والكونسيرج VIP', fr: 'Clients CRM & Concierge VIP', en: 'VIP Clients & Concierge CRM' },
+  cloud: { ar: 'المؤسسات والدفع السحابي (Chargily & Stripe)', fr: 'Multi-Tenant, Chargily & Stripe Cloud', en: 'Multi-Tenants, Chargily & Stripe Cloud' },
+  billing: { ar: 'الباقات والفوترة والأرباح', fr: 'Forfaits, Facturation & Revenus', en: 'VIP Plans, Billing & Profit' },
+  operations: { ar: 'مركز العمليات والإطلاق', fr: 'Centre des Opérations & Lancement', en: 'Launch Operations Board' },
+  roadmap: { ar: 'خارطة طريق بناء SaaS VIP', fr: 'Feuille de Route SaaS VIP', en: 'SaaS VIP Execution Playbook' },
+  studio: { ar: 'استوديو الهوية والتخصيص VIP', fr: 'Studio Identité & Thèmes VIP', en: 'VIP Brand Studio' },
 };
 
 export const Header: React.FC<HeaderProps> = ({
@@ -47,34 +51,42 @@ export const Header: React.FC<HeaderProps> = ({
   onUpdateSettings,
   onQuickAddClient,
   onOpenMemberModal,
+  onOpenAuthModal,
 }) => {
-  const { settings, metrics } = state;
-  const lang = settings.language;
+  const { settings, metrics, auth } = state;
+  const lang: Language = settings.language;
 
   const currencies: { id: Currency; label: string }[] = [
-    { id: 'DZD', label: 'دج' },
-    { id: 'USD', label: '$' },
+    { id: 'DZD', label: lang === 'ar' ? 'دج' : 'DA' },
     { id: 'EUR', label: '€' },
+    { id: 'USD', label: '$' },
   ];
 
-  const quickSectors: { id: NavTab; labelAr: string; labelEn: string; icon: React.ReactNode }[] = [
-    { id: 'schools', labelAr: 'مدارس', labelEn: 'Schools', icon: <GraduationCap className="w-3.5 h-3.5" /> },
-    { id: 'retail', labelAr: 'محلات POS', labelEn: 'Retail POS', icon: <Store className="w-3.5 h-3.5" /> },
-    { id: 'accounting', labelAr: 'محاسبين', labelEn: 'CPAs', icon: <Calculator className="w-3.5 h-3.5" /> },
-    { id: 'clinics', labelAr: 'عيادات', labelEn: 'Clinics', icon: <Stethoscope className="w-3.5 h-3.5" /> },
-    { id: 'hub', labelAr: 'المزيد', labelEn: 'More+', icon: <Grid2x2 className="w-3.5 h-3.5" /> },
+  const languages: { id: Language; label: string }[] = [
+    { id: 'ar', label: 'عربي' },
+    { id: 'fr', label: 'FR' },
+    { id: 'en', label: 'EN' },
+  ];
+
+  const quickSectors: { id: NavTab; labelAr: string; labelFr: string; labelEn: string; icon: React.ReactNode }[] = [
+    { id: 'marketplace', labelAr: 'متجر البرامج', labelFr: 'Marketplace', labelEn: 'Marketplace', icon: <Store className="w-3.5 h-3.5" /> },
+    { id: 'organization', labelAr: 'المؤسسة RBAC', labelFr: 'Org & RBAC', labelEn: 'Org/RBAC', icon: <Building2 className="w-3.5 h-3.5" /> },
+    { id: 'schools', labelAr: 'مدارس', labelFr: 'Écoles', labelEn: 'Schools', icon: <GraduationCap className="w-3.5 h-3.5" /> },
+    { id: 'retail', labelAr: 'محلات POS', labelFr: 'POS', labelEn: 'Retail', icon: <Store className="w-3.5 h-3.5" /> },
+    { id: 'accounting', labelAr: 'محاسبين', labelFr: 'Compta', labelEn: 'CPAs', icon: <Calculator className="w-3.5 h-3.5" /> },
+    { id: 'cloud', labelAr: 'السحابة والدفع', labelFr: 'Cloud/Paiement', labelEn: 'Cloud/Pay', icon: <Cloud className="w-3.5 h-3.5" /> },
   ];
 
   return (
     <header
-      className="sticky top-0 z-30 border-b px-4 sm:px-6 lg:px-8 py-3 backdrop-blur-xl"
+      className="sticky top-0 z-30 border-b px-4 sm:px-6 lg:px-8 py-3 backdrop-blur-xl no-print"
       style={{
         background: 'color-mix(in srgb, var(--bg-canvas) 86%, transparent)',
         borderColor: 'var(--border-subtle)',
       }}
     >
       <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-3 flex-wrap">
-        {/* Title + Status */}
+        {/* Title + Active Organization & Status */}
         <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={onOpenMobileMenu}
@@ -87,10 +99,13 @@ export const Header: React.FC<HeaderProps> = ({
             <h1 className="text-base sm:text-lg font-extrabold tracking-tight truncate">
               {TAB_TITLES[activeTab][lang]}
             </h1>
-            <div className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+            <div className="flex items-center gap-2 text-xs flex-wrap" style={{ color: 'var(--text-muted)' }}>
               <span className="inline-flex items-center gap-1 theme-emerald-text font-semibold">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                {t(lang, `${metrics.sectorsCount} قطاعات متصلة 99.98%`, `${metrics.sectorsCount} Verticals Live 99.98%`)}
+                {getLocalizedOrgName(auth.tenant, lang)}
+              </span>
+              <span className="px-1.5 py-0.5 rounded-md font-mono text-[10px] font-bold uppercase" style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }}>
+                {auth.user.role}
               </span>
               <span className="hidden sm:inline">•</span>
               <span className="hidden sm:inline font-mono" dir="ltr">
@@ -100,7 +115,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Quick Sector Switcher Pills (desktop) */}
+        {/* Quick Switcher Pills */}
         <div className="hidden 2xl:flex items-center gap-1">
           {quickSectors.map((sec) => {
             const active = activeTab === sec.id;
@@ -116,7 +131,7 @@ export const Header: React.FC<HeaderProps> = ({
                 }}
               >
                 {sec.icon}
-                <span>{lang === 'ar' ? sec.labelAr : sec.labelEn}</span>
+                <span>{t(lang, sec.labelAr, sec.labelEn, sec.labelFr)}</span>
               </button>
             );
           })}
@@ -128,7 +143,7 @@ export const Header: React.FC<HeaderProps> = ({
           <div
             className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border"
             style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            title={t(lang, 'تبديل ثيم الواجهة VIP', 'Switch VIP Theme')}
+            title={t(lang, 'تبديل ثيم الواجهة VIP', 'Switch VIP Theme', 'Changer de thème VIP')}
           >
             {VIP_THEMES.map((th) => {
               const active = settings.theme === th.id;
@@ -136,24 +151,23 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   key={th.id}
                   onClick={() => onUpdateSettings({ theme: th.id as VipTheme })}
-                  title={lang === 'ar' ? th.nameAr : th.nameEn}
+                  title={lang === 'ar' ? th.nameAr : lang === 'fr' ? th.nameFr : th.nameEn}
                   className="w-5 h-5 rounded-full transition-transform flex items-center justify-center"
                   style={{
                     background: th.swatch,
                     transform: active ? 'scale(1.18)' : 'scale(1)',
-                    boxShadow: active
-                      ? '0 0 0 2px var(--bg-canvas), 0 0 0 3.5px var(--accent-primary)'
-                      : 'none',
+                    boxShadow: active ? '0 0 0 2px var(--bg-canvas), 0 0 0 3.5px var(--accent-primary)' : 'none',
                   }}
                 />
               );
             })}
           </div>
 
-          {/* Currency Toggle */}
+          {/* Currency Switcher: DZD / EUR / USD */}
           <div
             className="flex items-center rounded-xl p-0.5 border text-xs font-bold"
             style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+            title={t(lang, 'العملة (DZD / EUR / USD)', 'Currency (DZD / EUR / USD)', 'Devise (DZD / EUR / USD)')}
           >
             {currencies.map((c) => {
               const active = settings.currency === c.id;
@@ -161,7 +175,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   key={c.id}
                   onClick={() => onUpdateSettings({ currency: c.id })}
-                  className="px-2.5 py-1 rounded-lg transition-colors"
+                  className="px-2 py-1 rounded-lg transition-colors"
                   style={{
                     background: active ? 'var(--accent-soft)' : 'transparent',
                     color: active ? 'var(--accent-bright)' : 'var(--text-muted)',
@@ -173,19 +187,45 @@ export const Header: React.FC<HeaderProps> = ({
             })}
           </div>
 
-          {/* Language Toggle */}
-          <button
-            onClick={() => onUpdateSettings({ language: lang === 'ar' ? 'en' : 'ar' })}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold vip-btn-secondary"
+          {/* Trilingual Switcher: AR / FR / EN */}
+          <div
+            className="flex items-center rounded-xl p-0.5 border text-xs font-bold"
+            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+            title={t(lang, 'اللغة: العربية / Français / English', 'Language: AR / FR / EN', 'Langue : AR / FR / EN')}
           >
-            <Globe className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
-            <span>{lang === 'ar' ? 'EN' : 'عربي'}</span>
+            <Globe className="w-3.5 h-3.5 mx-1.5" style={{ color: 'var(--accent-primary)' }} />
+            {languages.map((l) => {
+              const active = lang === l.id;
+              return (
+                <button
+                  key={l.id}
+                  onClick={() => onUpdateSettings({ language: l.id })}
+                  className="px-2 py-1 rounded-lg transition-colors"
+                  style={{
+                    background: active ? 'var(--accent-soft)' : 'transparent',
+                    color: active ? 'var(--accent-bright)' : 'var(--text-muted)',
+                  }}
+                >
+                  {l.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Multi-Org Login / Switcher Button */}
+          <button
+            onClick={onOpenAuthModal}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors vip-btn-secondary"
+            title={t(lang, 'تسجيل الدخول / تبديل الشركة', 'Login / Switch Organization', 'Connexion / Changer d’Organisation')}
+          >
+            <Building2 className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+            <span className="hidden sm:inline">{t(lang, 'دخول / شركاتي', 'My Orgs', 'Mes Orgs')}</span>
           </button>
 
           {/* Founder VIP Pass */}
           <button
             onClick={onOpenMemberModal}
-            className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors"
+            className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors"
             style={{
               background: 'var(--accent-soft)',
               borderColor: 'var(--accent-border)',
@@ -193,8 +233,8 @@ export const Header: React.FC<HeaderProps> = ({
             }}
           >
             <Crown className="w-3.5 h-3.5" />
-            <span className="max-w-[120px] truncate">
-              {lang === 'ar' ? settings.founderName : settings.founderNameEn}
+            <span className="max-w-[110px] truncate">
+              {lang === 'ar' ? settings.founderName : lang === 'fr' ? settings.founderNameFr || settings.founderNameEn : settings.founderNameEn}
             </span>
           </button>
 
@@ -204,7 +244,7 @@ export const Header: React.FC<HeaderProps> = ({
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm vip-btn-primary"
           >
             <Plus className="w-4 h-4" strokeWidth={2.5} />
-            <span>{t(lang, 'عميل / مؤسسة VIP', 'New VIP Account')}</span>
+            <span>{t(lang, 'عميل / مؤسسة VIP', 'New VIP Account', 'Nouveau Compte')}</span>
           </button>
         </div>
       </div>

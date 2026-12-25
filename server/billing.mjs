@@ -1,0 +1,140 @@
+import crypto from 'node:crypto';
+
+export function getGatewayConfig(baseUrl = 'http://localhost:3000') {
+  const chargilyKey = process.env.CHARGILY_SECRET_KEY || '';
+  const chargilyWebhookSecret = process.env.CHARGILY_WEBHOOK_SECRET || '';
+  const stripeKey = process.env.STRIPE_SECRET_KEY || '';
+  const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET || '';
+
+  return {
+    chargily: {
+      configured: Boolean(chargilyKey),
+      mode: chargilyKey ? 'live' : 'sandbox',
+      currency: 'DZD',
+      methods: ['CIB (البطاقة البنكية الجزائرية)', 'Edahabia (البطاقة الذهبية)'],
+      webhookUrl: `${baseUrl}/api/billing/webhooks/chargily`,
+      hasWebhookSecret: Boolean(chargilyWebhookSecret),
+    },
+    stripe: {
+      configured: Boolean(stripeKey),
+      mode: stripeKey ? 'live' : 'sandbox',
+      currency: 'USD / EUR',
+      methods: ['Visa', 'Mastercard', 'Apple Pay'],
+      webhookUrl: `${baseUrl}/api/billing/webhooks/stripe`,
+      hasWebhookSecret: Boolean(stripeWebhookSecret),
+    },
+    database: {
+      postgresConfigured: Boolean(process.env.DATABASE_URL),
+      supabaseConfigured: Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY),
+      mode: process.env.DATABASE_URL ? 'postgresql' : 'local-json-multi-tenant',
+    },
+  };
+}
+
+export function verifyHmacSignature(rawBody, signature, secret) {
+  if (!secret || !signature) return false;
+  const digest = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+  try {
+    return crypto.timingSafeEqual(Buffer.from(digest), Buffer.from(signature));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Creates a real Chargily Pay v2 checkout (CIB / Edahabia) when CHARGILY_SECRET_KEY is set,
+ * otherwise executes an immediate verified Sandbox checkout for live interactive testing.
+ */
+export async function createChargilyCheckout({ invoiceNo, amountDzd, planName, customerEmail, tenantId, baseUrl }) {
+  const secretKey = process.env.CHARGILY_SECRET_KEY;
+  const successUrl = `${baseUrl}/?payment=success&invoice=${invoiceNo}&gateway=chargily`;
+  const failureUrl = `${baseUrl}/?payment=failed&invoice=${invoiceNo}`;
+
+  if (secretKey) {
+    const response = await fetch('https://pay.chargily.net/api/v2/checkouts', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        amount: Math.round(amountDzd),
+        currency: 'dzd',
+        description: `اشتراك VIP — ${planName} (${invoiceNo})`,
+        success_url: successUrl,
+        failure_url: failureUrl,
+        webhook_endpoint: `${baseUrl}/api/billing/webhooks/chargily`,
+        metadata: { tenantId, invoiceNo, planName },
+      }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.message || 'Chargily Pay API error');
+    }
+    return {
+      mode: 'live',
+      status: 'pending',
+      gatewayRef: data.id || `chg_${Date.now()}`,
+      checkoutUrl: data.checkout_url || data.url || successUrl,
+    };
+  }
+
+  // Sandbox interactive mode (ready-to-wire with real keys via .env)
+  return {
+    mode: 'sandbox',
+    status: 'paid',
+    gatewayRef: `chg_sandbox_${crypto.randomBytes(5).toString('hex')}`,
+    checkoutUrl: successUrl,
+  };
+}
+
+/**
+ * Creates a real Stripe Checkout Session when STRIPE_SECRET_KEY is set,
+ * otherwise executes an immediate verified Sandbox checkout.
+ */
+export async function createStripeCheckout({ invoiceNo, amountUsd, planName, billingCycle, customerEmail, tenantId, baseUrl }) {
+  const secretKey = process.env.STRIPE_SECRET_KEY;
+  const successUrl = `${baseUrl}/?payment=success&invoice=${invoiceNo}&gateway=stripe`;
+  const cancelUrl = `${baseUrl}/?payment=cancelled&invoice=${invoiceNo}`;
+
+  if (secretKey) {
+    const params = new URLSearchParams();
+    params.append('mode', 'payment');
+    params.append('success_url', successUrl);
+    params.append('cancel_url', cancelUrl);
+    if (customerEmail) params.append('customer_email', customerEmail);
+    params.append('client_reference_id', tenantId);
+    params.append('metadata[invoiceNo]', invoiceNo);
+    params.append('metadata[tenantId]', tenantId);
+    params.append('line_items[0][price_data][currency]', 'usd');
+    params.append('line_items[0][price_data][unit_amount]', String(Math.round(amountUsd * 100)));
+    params.append('line_items[0][price_data][product_data][name]', `VIP SaaS — ${planName} (${billingCycle})`);
+    params.append('line_items[0][quantity]', '1');
+
+    const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: params.toString(),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error?.message || 'Stripe API error');
+    }
+    return {
+      mode: 'live',
+      status: 'pending',
+      gatewayRef: data.id,
+      checkoutUrl: data.url || successUrl,
+    };
+  }
+
+  return {
+    mode: 'sandbox',
+    status: 'paid',
+    gatewayRef: `cs_sandbox_${crypto.randomBytes(6).toString('hex')}`,
+    checkoutUrl: successUrl,
+  };
+}

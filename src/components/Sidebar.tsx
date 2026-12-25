@@ -1,12 +1,14 @@
 import React from 'react';
 import {
   LayoutDashboard,
+  Store,
+  Building2,
   Grid2x2,
   GraduationCap,
-  Store,
   Calculator,
   Stethoscope,
   Users,
+  Cloud,
   CreditCard,
   KanbanSquare,
   Compass,
@@ -15,9 +17,11 @@ import {
   Crown,
   X,
   Headphones,
+  ShieldCheck,
+  Repeat,
 } from 'lucide-react';
 import type { AppState, NavTab } from '../types';
-import { t } from '../lib/i18n';
+import { t, getLocalizedOrgName } from '../lib/i18n';
 import { VipEmblem } from './VipEmblem';
 
 interface SidebarProps {
@@ -25,6 +29,7 @@ interface SidebarProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   onOpenMemberModal: () => void;
+  onOpenAuthModal: () => void;
   onQuickConcierge: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
@@ -35,32 +40,58 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   onSelectTab,
   onOpenMemberModal,
+  onOpenAuthModal,
   onQuickConcierge,
   mobileOpen,
   onCloseMobile,
 }) => {
-  const { settings, metrics } = state;
+  const { settings, metrics, auth } = state;
   const lang = settings.language;
-  const brandName = lang === 'ar' ? settings.brandNameAr : settings.brandNameEn;
+  const brandName =
+    lang === 'ar'
+      ? settings.brandNameAr || 'BizFlow VIP'
+      : lang === 'fr'
+        ? settings.brandNameFr || settings.brandNameEn || 'BizFlow VIP'
+        : settings.brandNameEn || 'BizFlow VIP';
 
   const groups: {
     titleAr: string;
+    titleFr: string;
     titleEn: string;
-    items: { id: NavTab; labelAr: string; labelEn: string; icon: React.ReactNode; badge?: string }[];
+    items: { id: NavTab; labelAr: string; labelFr: string; labelEn: string; icon: React.ReactNode; badge?: string }[];
   }[] = [
     {
-      titleAr: 'القيادة والقطاعات',
-      titleEn: 'Command & Hub',
+      titleAr: 'القيادة والنواة السحابية',
+      titleFr: 'Direction & Fondation SaaS',
+      titleEn: 'Command & SaaS Foundation',
       items: [
         {
           id: 'dashboard',
           labelAr: 'لوحة القيادة الشاملة',
+          labelFr: 'Tableau de Bord Exécutif',
           labelEn: 'Executive Command',
           icon: <LayoutDashboard className="w-[17px] h-[17px]" />,
         },
         {
+          id: 'marketplace',
+          labelAr: 'متجر EL GOLEA CLOUD',
+          labelFr: 'Marketplace EL GOLEA',
+          labelEn: 'EL GOLEA Marketplace',
+          icon: <Store className="w-[17px] h-[17px]" />,
+          badge: `${state.tenantApps?.length || 1}`,
+        },
+        {
+          id: 'organization',
+          labelAr: 'المؤسسة والفروع و RBAC',
+          labelFr: 'Organisation & RBAC',
+          labelEn: 'Organization & RBAC',
+          icon: <Building2 className="w-[17px] h-[17px]" />,
+          badge: `${state.branches?.length || 1}`,
+        },
+        {
           id: 'hub',
           labelAr: 'مركز القطاعات (وغيرها)',
+          labelFr: 'Secteurs & Modules',
           labelEn: 'All Sectors & More',
           icon: <Grid2x2 className="w-[17px] h-[17px]" />,
           badge: `${metrics.sectorsCount}`,
@@ -69,69 +100,88 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       titleAr: 'البرامج التخصصية VIP',
+      titleFr: 'Suites Métiers VIP',
       titleEn: 'Industry VIP Suites',
       items: [
         {
           id: 'schools',
-          labelAr: 'المدارس الخاصة VIP',
-          labelEn: 'Private Schools VIP',
+          labelAr: 'المدارس وكشوف النقاط',
+          labelFr: 'Écoles & Bulletins',
+          labelEn: 'Schools & Report Cards',
           icon: <GraduationCap className="w-[17px] h-[17px]" />,
           badge: `${metrics.schoolStudentsCount}`,
         },
         {
           id: 'retail',
-          labelAr: 'المحلات التجارية و POS',
-          labelEn: 'Retail Stores & POS',
+          labelAr: 'التجارة والمحلات و POS',
+          labelFr: 'Commerce & POS',
+          labelEn: 'Commerce & Shops POS',
           icon: <Store className="w-[17px] h-[17px]" />,
-          badge: metrics.retailLowStockCount > 0 ? `!${metrics.retailLowStockCount}` : undefined,
+          badge: metrics.retailLowStockCount > 0 ? `!${metrics.retailLowStockCount}` : `${state.retailProducts?.length || 0}`,
         },
         {
           id: 'accounting',
-          labelAr: 'المحاسبين والمالية',
-          labelEn: 'Accountants & Tax',
+          labelAr: 'المحاسبة والميزانية والاهتلاك',
+          labelFr: 'Comptabilité & Amort.',
+          labelEn: 'Accounting & Depreciation',
           icon: <Calculator className="w-[17px] h-[17px]" />,
         },
         {
           id: 'clinics',
           labelAr: 'العيادات والحجوزات',
-          labelEn: 'Clinics & Bookings',
+          labelFr: 'Cliniques & RDV',
           icon: <Stethoscope className="w-[17px] h-[17px]" />,
+          labelEn: 'Clinics & Bookings',
           badge: `${metrics.clinicAppointmentsCount}`,
         },
         {
           id: 'clients',
           labelAr: 'العملاء والكونسيرج VIP',
+          labelFr: 'Clients & Concierge',
           labelEn: 'VIP CRM & Concierge',
           icon: <Users className="w-[17px] h-[17px]" />,
         },
       ],
     },
     {
-      titleAr: 'إدارة وتطوير الـ SaaS',
-      titleEn: 'SaaS Growth & Brand',
+      titleAr: 'السحابة والدفع وإدارة الـ SaaS',
+      titleFr: 'Cloud, Paiement & SaaS',
+      titleEn: 'Cloud, Billing & SaaS Ops',
       items: [
+        {
+          id: 'cloud',
+          labelAr: 'المؤسسات والدفع السحابي',
+          labelFr: 'Multi-Tenant & Paiement',
+          labelEn: 'Tenants, Chargily & Stripe',
+          icon: <Cloud className="w-[17px] h-[17px]" />,
+          badge: 'LIVE',
+        },
         {
           id: 'billing',
           labelAr: 'الباقات والأرباح',
+          labelFr: 'Abonnements & Revenus',
           labelEn: 'Plans & VIP Billing',
           icon: <CreditCard className="w-[17px] h-[17px]" />,
         },
         {
           id: 'operations',
           labelAr: 'مركز العمليات',
+          labelFr: 'Centre Opérations',
           labelEn: 'Launch Operations',
           icon: <KanbanSquare className="w-[17px] h-[17px]" />,
         },
         {
           id: 'roadmap',
           labelAr: 'خارطة طريق SaaS',
+          labelFr: 'Feuille de Route SaaS',
           labelEn: 'SaaS VIP Playbook',
           icon: <Compass className="w-[17px] h-[17px]" />,
-          badge: lang === 'ar' ? '7 مراحل' : '7 Phases',
+          badge: lang === 'ar' ? '7 مراحل' : lang === 'fr' ? '7 Phases' : '7 Phases',
         },
         {
           id: 'studio',
           labelAr: 'استوديو الهوية VIP',
+          labelFr: 'Studio Identité VIP',
           labelEn: 'VIP Brand Studio',
           icon: <Palette className="w-[17px] h-[17px]" />,
         },
@@ -158,9 +208,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           <VipEmblem size="md" />
           <div className="min-w-0">
-            <div className="font-extrabold text-sm tracking-tight truncate">
-              {brandName}
-            </div>
+            <div className="font-extrabold text-sm tracking-tight truncate">{brandName}</div>
             <div className="flex items-center gap-1.5 mt-0.5">
               <span
                 className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full"
@@ -171,7 +219,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }}
               >
                 <Crown className="w-3 h-3" />
-                ALL-IN-ONE VIP
+                EL GOLEA CLOUD • VIP
               </span>
             </div>
           </div>
@@ -186,6 +234,59 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
       </div>
 
+      {/* Active Tenant & Multi-Org Switcher Card */}
+      <div className="px-3 pb-2 space-y-1.5">
+        <button
+          onClick={() => {
+            onSelectTab('organization');
+            onCloseMobile();
+          }}
+          className="w-full p-2.5 rounded-xl border text-start transition-all hover:opacity-95 flex items-center gap-2.5"
+          style={{
+            background: activeTab === 'organization' ? 'var(--accent-soft)' : 'var(--bg-surface)',
+            borderColor: activeTab === 'organization' ? 'var(--accent-border-strong)' : 'var(--accent-border)',
+          }}
+        >
+          <div
+            className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+            style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }}
+          >
+            <ShieldCheck className="w-4 h-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[10px] font-bold" style={{ color: 'var(--accent-bright)' }}>
+                {t(lang, 'المؤسسة المعزولة', 'Active Tenant', 'Organisation')}
+              </span>
+              <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded uppercase" style={{ background: 'var(--bg-surface-elevated)' }}>
+                {auth.user.role}
+              </span>
+            </div>
+            <div className="text-xs font-extrabold truncate">{getLocalizedOrgName(auth.tenant, lang)}</div>
+          </div>
+        </button>
+
+        {(auth.userOrganizations?.length || 0) > 1 && (
+          <button
+            onClick={() => {
+              onOpenAuthModal();
+              onCloseMobile();
+            }}
+            className="w-full py-1.5 px-2.5 rounded-lg text-[11px] font-bold vip-btn-secondary flex items-center justify-center gap-1.5"
+          >
+            <Repeat className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
+            <span>
+              {t(
+                lang,
+                `تبديل الشركة (${auth.userOrganizations.length} شركات متاحة)`,
+                `Switch Org (${auth.userOrganizations.length} accessible)`,
+                `Changer d’Org (${auth.userOrganizations.length})`
+              )}
+            </span>
+          </button>
+        )}
+      </div>
+
       <div className="mx-4 h-px" style={{ background: 'var(--border-subtle)' }} />
 
       {/* Grouped Navigation Links */}
@@ -196,11 +297,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
               className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider"
               style={{ color: 'var(--text-muted)' }}
             >
-              {lang === 'ar' ? group.titleAr : group.titleEn}
+              {t(lang, group.titleAr, group.titleEn, group.titleFr)}
             </div>
             {group.items.map((item) => {
               const active = activeTab === item.id;
               const isWarningBadge = item.id === 'retail' && item.badge?.startsWith('!');
+              const isLiveBadge = item.id === 'cloud';
               return (
                 <button
                   key={item.id}
@@ -219,7 +321,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <span style={{ color: active ? 'var(--accent-bright)' : 'var(--text-muted)' }}>
                       {item.icon}
                     </span>
-                    <span className="truncate">{lang === 'ar' ? item.labelAr : item.labelEn}</span>
+                    <span className="truncate">{t(lang, item.labelAr, item.labelEn, item.labelFr)}</span>
                   </span>
                   {item.badge && (
                     <span
@@ -227,14 +329,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       style={{
                         background: isWarningBadge
                           ? 'rgba(245, 158, 11, 0.2)'
-                          : item.id === 'roadmap'
+                          : item.id === 'roadmap' || isLiveBadge
                             ? 'var(--accent-gradient)'
                             : 'var(--bg-surface-elevated)',
-                        color: isWarningBadge
-                          ? 'var(--warning)'
-                          : item.id === 'roadmap'
+                        color:
+                          item.id === 'roadmap' || isLiveBadge
                             ? 'var(--accent-btn-text)'
-                            : 'var(--text-secondary)',
+                            : isWarningBadge
+                              ? 'var(--warning)'
+                              : 'var(--text-secondary)',
                       }}
                     >
                       {item.badge}
@@ -259,7 +362,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-bold flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
-              {t(lang, 'جاهزية إطلاق المنظومة', 'Suite Launch Readiness')}
+              {t(lang, 'جاهزية إطلاق المنظومة', 'Suite Launch Readiness', 'Maturité Plateforme')}
             </span>
             <span className="text-xs font-mono font-bold" style={{ color: 'var(--accent-bright)' }}>
               {metrics.launchReadiness}%
@@ -282,14 +385,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-bold vip-btn-secondary"
           >
             <Headphones className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
-            <span>{t(lang, 'كونسيرج VIP', 'Concierge')}</span>
+            <span>{t(lang, 'كونسيرج VIP', 'Concierge', 'Concierge')}</span>
           </button>
           <button
             onClick={onOpenMemberModal}
             className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-bold vip-btn-primary"
           >
             <Crown className="w-3.5 h-3.5" />
-            <span>{t(lang, 'بطاقتي VIP', 'VIP Pass')}</span>
+            <span>{t(lang, 'بطاقتي VIP', 'VIP Pass', 'Pass VIP')}</span>
           </button>
         </div>
       </div>
@@ -298,14 +401,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      <aside className="hidden lg:block shrink-0 sticky top-0 h-screen">{navContent}</aside>
+      <aside className="hidden lg:block shrink-0 sticky top-0 h-screen no-print">{navContent}</aside>
 
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-black/65 backdrop-blur-sm"
-            onClick={onCloseMobile}
-          />
+        <div className="fixed inset-0 z-50 lg:hidden flex no-print">
+          <div className="fixed inset-0 bg-black/65 backdrop-blur-sm" onClick={onCloseMobile} />
           <div className="relative z-10 h-full">{navContent}</div>
         </div>
       )}

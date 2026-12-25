@@ -123,10 +123,6 @@ body {
   overflow-x: hidden;
 }
 
-html[dir='ltr'] body {
-  font-family: 'Cairo', system-ui, -apple-system, sans-serif;
-}
-
 .vip-surface {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
@@ -139,14 +135,6 @@ html[dir='ltr'] body {
   border: 1px solid var(--accent-border);
   border-radius: 18px;
   box-shadow: var(--card-shadow);
-}
-
-.vip-surface-glass {
-  background: color-mix(in srgb, var(--bg-surface) 82%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--accent-border);
-  border-radius: 18px;
 }
 
 .vip-hero-banner {
@@ -174,10 +162,6 @@ html[dir='ltr'] body {
   box-shadow: 0 14px 30px -10px rgba(212, 175, 55, 0.68);
 }
 
-.vip-btn-primary:active {
-  transform: translateY(0);
-}
-
 .vip-btn-secondary {
   background: var(--bg-surface-elevated);
   color: var(--text-primary);
@@ -200,12 +184,7 @@ html[dir='ltr'] body {
 }
 
 .vip-shimmer-line {
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    var(--accent-bright) 50%,
-    transparent 100%
-  );
+  background: linear-gradient(90deg, transparent 0%, var(--accent-bright) 50%, transparent 100%);
   background-size: 200% 100%;
   animation: shimmer 4.5s linear infinite;
 }
@@ -229,7 +208,6 @@ html[dir='ltr'] body {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-/* Custom sleek scrollbar */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
@@ -250,6 +228,7 @@ html[dir='ltr'] body {
   cursor: pointer;
 }
 
+/* Adaptive high-contrast VIP badges for dark & ivory themes */
 .theme-diamond-badge {
   background: rgba(212, 175, 55, 0.15);
   color: #f5d77f;
@@ -304,3 +283,38 @@ html[dir='ltr'] body {
   color: #047857;
 }
 
+/* ============================================================================
+   OFFICIAL PRINT STYLES (A4 Report Cards, Certificates, Invoices, 80mm POS)
+   ============================================================================ */
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  #printable-document,
+  #printable-document * {
+    visibility: visible !important;
+  }
+  #printable-document {
+    position: fixed !important;
+    inset: 0 !important;
+    margin: 0 !important;
+    padding: 16px !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    box-shadow: none !important;
+    border: none !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    overflow: visible !important;
+    z-index: 99999 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  #printable-document * {
+    color: #111827 !important;
+    border-color: #d1d5db !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

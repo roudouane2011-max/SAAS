@@ -1,30 +1,308 @@
 export type VipTheme = 'gold' | 'emerald' | 'sapphire' | 'ivory';
-export type Language = 'ar' | 'en';
+export type Language = 'ar' | 'fr' | 'en';
 export type Currency = 'DZD' | 'USD' | 'EUR';
 export type NavTab =
   | 'dashboard'
+  | 'marketplace'
+  | 'organization'
   | 'hub'
   | 'schools'
   | 'retail'
   | 'accounting'
   | 'clinics'
   | 'clients'
+  | 'cloud'
   | 'billing'
   | 'operations'
   | 'roadmap'
   | 'studio';
 
+import type { CommerceVerticalId, PosPaymentMethod, RestaurantOrderMode } from './lib/commerceVerticals';
+
+export type { CommerceVerticalId, PosPaymentMethod, RestaurantOrderMode };
+export type OrgRole = 'founder' | 'owner' | 'admin' | 'accountant' | 'sales' | 'stock_mgr' | 'viewer';
 export type ClientTier = 'DIAMOND' | 'PLATINUM' | 'GOLD' | 'PRO';
 export type ClientStatus = 'vip_concierge' | 'active' | 'trial';
 export type TaskStage = 'todo' | 'in_progress' | 'done';
 export type TaskPriority = 'vip' | 'high' | 'medium';
+export type TenantIndustry = 'schools' | 'retail' | 'accounting' | 'clinics' | 'business' | 'all-in-one';
+export type IsolationTier = 'shared_rls' | 'dedicated_db';
+export type AppCatalogCategory = 'business' | 'education' | 'retail' | 'healthcare' | 'ai_platform';
+
+export interface NoCodeCustomField {
+  key: string;
+  labelAr: string;
+  labelFr?: string;
+  labelEn: string;
+  type: 'text' | 'number' | 'date';
+  required: boolean;
+}
+
+export interface SaasAppDefinition {
+  id: string;
+  slug: string;
+  nameAr: string;
+  nameFr: string;
+  nameEn: string;
+  taglineAr: string;
+  taglineFr: string;
+  taglineEn: string;
+  descriptionAr: string;
+  descriptionFr: string;
+  descriptionEn: string;
+  category: AppCatalogCategory;
+  version: string;
+  status: 'available' | 'beta' | 'coming_soon';
+  isFlagship: boolean;
+  monthlyPriceUsd: number;
+  yearlyPriceUsd: number;
+  trialDays: number;
+  supportedModules: { id: string; labelAr: string; labelFr: string; labelEn: string; defaultOn: boolean }[];
+  launchTab?: NavTab;
+  legacyServerNote?: { ar: string; fr: string; en: string };
+}
+
+export interface TenantAppSubscription {
+  id: string;
+  organizationId: string;
+  appId: string;
+  status: 'trial' | 'active' | 'suspended' | 'cancelled';
+  version: string;
+  isolationTier: IsolationTier;
+  enabledModules: string[];
+  customFields: NoCodeCustomField[];
+  provisionedAt: string;
+  trialEndsAt?: string;
+  expiresAt?: string;
+}
+
+export interface MarketplaceAppItem extends SaasAppDefinition {
+  isEnabled: boolean;
+  entitlement: TenantAppSubscription | null;
+  trialDaysLeft: number;
+}
+
+export interface PlatformOverview {
+  platformName: string;
+  platformLocation: string;
+  totalOrganizations: number;
+  totalProvisionedApps: number;
+  availableCatalogApps: number;
+  legacySchoolServerIsolated: boolean;
+  database: {
+    configured: boolean;
+    connected: boolean;
+    mode: string;
+    orm: string;
+    version?: string;
+    rlsReady: boolean;
+    schemaTables: number;
+    lastCheckedAt?: string;
+    lastSync?: {
+      synced: boolean;
+      executedAt: string;
+      rlsPoliciesActive?: number;
+      note?: string;
+      reason?: string;
+    } | null;
+    message: string;
+  };
+  acerHostingGuardrails: {
+    ramTotalGb: number;
+    diskTotalGb: number;
+    recommendedMaxContainers: number;
+    localOllamaAllowedNow: boolean;
+    ollamaRecommendationAr: string;
+    ollamaRecommendationFr: string;
+    ollamaRecommendationEn: string;
+    tailscaleReady: boolean;
+    offsiteBackupScript: string;
+    monitoringScript: string;
+    caddySubdomainPattern: string;
+  };
+}
+
+export interface Tenant {
+  id: string;
+  slug: string;
+  orgNameAr: string;
+  orgNameFr?: string;
+  orgNameEn: string;
+  industry: TenantIndustry;
+  planCode: string;
+  subscriptionStatus: 'trial' | 'active' | 'past_due' | 'suspended' | 'cancelled';
+  trialEndsAt?: string;
+  subscriptionEndsAt?: string;
+  paymentProvider: 'chargily' | 'stripe' | 'manual';
+  customDomain?: string;
+  countryCode?: 'DZ' | 'MA' | 'TN' | 'FR' | 'AE' | 'US';
+  timezone?: string;
+  taxLabel?: string;
+  isolationTier?: IsolationTier;
+  nif?: string;
+  rc?: string;
+  nis?: string;
+  ai?: string;
+  tvaRate?: number;
+  defaultCurrency?: Currency;
+  defaultLocale?: Language;
+  phone?: string;
+  address?: string;
+  shopVertical?: CommerceVerticalId | 'all_commerce';
+  shopVerticalCustomName?: string;
+  shopCustomFieldLabel?: string;
+  createdAt: string;
+}
+
+export interface UserOrgMembership {
+  id: string;
+  slug: string;
+  orgNameAr: string;
+  orgNameFr?: string;
+  orgNameEn: string;
+  industry: TenantIndustry;
+  subscriptionStatus: string;
+  role: OrgRole;
+  isCurrent: boolean;
+}
+
+export interface Branch {
+  id: string;
+  organizationId: string;
+  code: string;
+  nameAr: string;
+  nameFr?: string;
+  nameEn: string;
+  city: string;
+  address: string;
+  phone: string;
+  isMain: boolean;
+  status: 'active' | 'inactive';
+  createdAt: string;
+}
+
+export interface OrgMember {
+  id: string;
+  organizationId: string;
+  userId: string | null;
+  fullName: string;
+  email: string;
+  role: OrgRole;
+  branchId: string | null;
+  status: 'active' | 'invited' | 'removed';
+  joinedAt: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  organizationId: string;
+  userId: string;
+  userName: string;
+  userRole: string;
+  action: string;
+  entity: string;
+  entityId: string | null;
+  summaryAr: string;
+  summaryFr?: string;
+  summaryEn: string;
+  details?: Record<string, unknown> | null;
+  ip: string;
+  status: 'success' | 'blocked' | 'denied';
+  timestamp: string;
+}
+
+export interface RoleMetaItem {
+  id: OrgRole;
+  labelAr: string;
+  labelFr: string;
+  labelEn: string;
+  descAr: string;
+  descFr: string;
+  descEn: string;
+  badgeClass: string;
+}
+
+export interface SubscriptionLifecycle {
+  status: 'trial' | 'active' | 'past_due' | 'suspended' | 'cancelled';
+  rawStatus: string;
+  trialDaysLeft: number;
+  daysRemaining: number;
+  isReadOnlySuspended: boolean;
+  gracePolicyDays: number;
+  retentionDaysAfterSuspend: number;
+  limits: {
+    maxUsers: number;
+    maxBranches: number;
+    maxInvoicesMonthly: number;
+    priceDzd: number;
+    priceUsd: number;
+  };
+  usage: {
+    users: number;
+    branches: number;
+  };
+  quotaReached: {
+    users: boolean;
+    branches: boolean;
+  };
+}
+
+export interface AuthUser {
+  id: string;
+  tenantId: string;
+  fullName: string;
+  fullNameFr?: string;
+  fullNameEn?: string;
+  email: string;
+  role: OrgRole;
+  locale?: Language;
+  isDemoSession?: boolean;
+}
+
+export interface AuthInfo {
+  user: AuthUser;
+  tenant: Tenant;
+  isAuthenticated: boolean;
+  userOrganizations: UserOrgMembership[];
+  permissions: string[];
+  roleMeta: Record<string, RoleMetaItem>;
+  rolePermissions: Record<string, string[]>;
+  subscriptionLifecycle: SubscriptionLifecycle;
+}
+
+export interface BillingConfig {
+  chargily: {
+    configured: boolean;
+    mode: 'live' | 'sandbox';
+    currency: string;
+    methods: string[];
+    webhookUrl: string;
+    hasWebhookSecret: boolean;
+  };
+  stripe: {
+    configured: boolean;
+    mode: 'live' | 'sandbox';
+    currency: string;
+    methods: string[];
+    webhookUrl: string;
+    hasWebhookSecret: boolean;
+  };
+  database: {
+    postgresConfigured: boolean;
+    supabaseConfigured: boolean;
+    mode: string;
+  };
+}
 
 export interface SaasSettings {
   brandNameAr: string;
+  brandNameFr?: string;
   brandNameEn: string;
   taglineAr: string;
+  taglineFr?: string;
   taglineEn: string;
   founderName: string;
+  founderNameFr?: string;
   founderNameEn: string;
   founderEmail: string;
   theme: VipTheme;
@@ -33,6 +311,15 @@ export interface SaasSettings {
   ambientGlow: boolean;
   glassEffect: boolean;
   founderTier: string;
+  schoolNameAr?: string;
+  schoolNameEn?: string;
+  academicYear?: string;
+  storeNameAr?: string;
+  storeNameEn?: string;
+  storeTaxId?: string;
+  storeRc?: string;
+  storeAddressAr?: string;
+  storeAddressEn?: string;
 }
 
 export interface VipClient {
@@ -42,6 +329,12 @@ export interface VipClient {
   contact: string;
   contactEn: string;
   email: string;
+  phone?: string;
+  nif?: string;
+  rc?: string;
+  shopVertical?: CommerceVerticalId;
+  creditBalanceUsd?: number;
+  notes?: string;
   countryAr: string;
   countryEn: string;
   sector: string;
@@ -130,7 +423,13 @@ export interface MonthlyPoint {
   vipClients: number;
 }
 
-// 1. Schools Module Types
+export interface SchoolGradeItem {
+  subjectAr: string;
+  subjectEn: string;
+  score: number;
+  coeff: number;
+}
+
 export interface SchoolClass {
   id: string;
   nameAr: string;
@@ -154,12 +453,16 @@ export interface SchoolStudent {
   feePaidUsd: number;
   attendance: 'present' | 'absent' | 'late';
   enrolledAt: string;
+  academicYear?: string;
+  termAr?: string;
+  termEn?: string;
+  grades: SchoolGradeItem[];
 }
 
-// 2. Retail Stores & POS Module Types
 export interface RetailProduct {
   id: string;
   nameAr: string;
+  nameFr?: string;
   nameEn: string;
   sku: string;
   categoryAr: string;
@@ -168,22 +471,204 @@ export interface RetailProduct {
   costPriceUsd: number;
   stock: number;
   minStockAlert: number;
+  verticalType?: CommerceVerticalId;
+  unit?: string;
+  variantSize?: string;
+  variantColor?: string;
+  menuSection?: string;
+  prepMinutes?: number;
+  wholesalePriceUsd?: number;
+  minWholesaleQty?: number;
+  barcode?: string;
+  batchExpiry?: string;
+  isbn?: string;
+  authorOrBrand?: string;
+  imei?: string;
+  warrantyMonths?: number;
+  branchStocks?: Record<string, number>;
+}
+
+export interface RetailSaleItemLine {
+  productId: string;
+  sku?: string;
+  nameAr: string;
+  nameEn: string;
+  qty: number;
+  unit?: string;
+  unitPriceUsd: number;
+  costPriceUsd: number;
+  lineTotalUsd: number;
+  variantNote?: string;
 }
 
 export interface RetailSale {
   id: string;
   invoiceNo: string;
+  sku?: string;
   itemNameAr: string;
   itemNameEn: string;
+  items?: RetailSaleItemLine[];
   qty: number;
+  unitPriceUsd?: number;
+  subtotalUsd?: number;
+  discountPct?: number;
+  tvaPct?: number;
+  tvaAmountUsd?: number;
   totalUsd: number;
   profitUsd: number;
   customerName: string;
-  paymentMethod: 'cash' | 'cib' | 'card';
+  clientId?: string;
+  paymentMethod: PosPaymentMethod;
+  verticalType?: CommerceVerticalId;
+  tableNumber?: string;
+  orderMode?: RestaurantOrderMode;
+  kitchenNote?: string;
+  branchId?: string;
+  storeNameAr?: string;
+  storeNameEn?: string;
+  storeTaxId?: string;
+  storeRc?: string;
+  storeAddressAr?: string;
+  installmentPlanId?: string;
   createdAt: string;
 }
 
-// 3. Accountants & Financial Ledger Module Types
+export interface InstallmentPaymentRecord {
+  id: string;
+  amountUsd: number;
+  method: 'cash' | 'cib' | 'edahabia' | 'card';
+  paidAt: string;
+  note?: string;
+}
+
+export interface BizFlowInstallment {
+  id: string;
+  organizationId: string;
+  planNo: string;
+  saleId?: string;
+  invoiceNo?: string;
+  clientId?: string;
+  clientName: string;
+  clientPhone?: string;
+  titleAr: string;
+  productNameAr: string;
+  verticalType?: CommerceVerticalId;
+  totalAmountUsd: number;
+  downPaymentUsd: number;
+  paidAmountUsd: number;
+  remainingUsd: number;
+  installmentsCount: number;
+  installmentAmountUsd: number;
+  paidInstallmentsCount: number;
+  nextDueDate: string;
+  status: 'active' | 'completed' | 'overdue' | 'cancelled';
+  paymentHistory: InstallmentPaymentRecord[];
+  notes?: string;
+  createdAt: string;
+}
+
+export type PhoneRepairStatus = 'received' | 'diagnosing' | 'repairing' | 'ready' | 'delivered' | 'cancelled';
+
+export interface BizFlowPhoneRepair {
+  id: string;
+  organizationId: string;
+  ticketNo: string;
+  clientId?: string;
+  clientName: string;
+  clientPhone?: string;
+  deviceModel: string;
+  imei?: string;
+  faultDescription: string;
+  repairCostUsd: number;
+  partsCostUsd: number;
+  advanceDepositUsd: number;
+  warrantyDays: number;
+  technicianName: string;
+  status: PhoneRepairStatus;
+  spareProductId?: string;
+  deliveredInvoiceNo?: string;
+  notes?: string;
+  createdAt: string;
+  deliveredAt?: string;
+}
+
+export type StockMovementType = 'in' | 'out' | 'adjustment' | 'transfer';
+
+export interface BizFlowStockMovement {
+  id: string;
+  organizationId: string;
+  productId: string;
+  productNameAr: string;
+  sku: string;
+  type: StockMovementType;
+  qty: number;
+  previousStock: number;
+  newStock: number;
+  branchId?: string;
+  fromBranchId?: string;
+  toBranchId?: string;
+  reason: string;
+  unitCostUsd?: number;
+  createdBy?: string;
+  createdAt: string;
+}
+
+export interface BizFlowQuote {
+  id: string;
+  organizationId: string;
+  quoteNo: string;
+  clientId?: string;
+  clientName: string;
+  verticalType?: CommerceVerticalId;
+  items: { productId?: string; nameAr: string; nameEn: string; qty: number; unitPriceUsd: number; lineTotalUsd: number }[];
+  subtotalUsd: number;
+  tvaPct: number;
+  totalUsd: number;
+  status: 'draft' | 'sent' | 'accepted' | 'converted' | 'rejected';
+  validUntil: string;
+  convertedInvoiceNo?: string;
+  notes?: string;
+  createdAt: string;
+}
+
+export interface BizFlowPurchase {
+  id: string;
+  organizationId: string;
+  purchaseNo: string;
+  supplierName: string;
+  productId: string;
+  productNameAr: string;
+  productNameEn: string;
+  qty: number;
+  unitCostUsd: number;
+  totalCostUsd: number;
+  tvaPct: number;
+  verticalType?: CommerceVerticalId;
+  branchId?: string;
+  createdAt: string;
+}
+
+export interface CommerceAnalytics {
+  activeVertical: CommerceVerticalId | 'all_commerce';
+  totalRevenueUsd: number;
+  totalProfitUsd: number;
+  inventoryCostValueUsd: number;
+  inventoryRetailValueUsd: number;
+  lowStockItemsCount: number;
+  openQuotesCount: number;
+  convertedQuotesCount: number;
+  totalPurchasesCostUsd: number;
+  topProducts: { nameAr: string; nameEn: string; qtySold: number; revenueUsd: number; verticalType?: string }[];
+  paymentBreakdown: Record<string, { count: number; totalUsd: number }>;
+  verticalsBreakdown: Record<string, { count: number; totalUsd: number }>;
+  totalClientCreditUsd: number;
+  totalInstallmentRemainingUsd?: number;
+  activeInstallmentsCount?: number;
+  openRepairsCount?: number;
+  stockMovementsCount?: number;
+  outOfStockCount?: number;
+}
+
 export interface AccountingEntry {
   id: string;
   type: 'income' | 'expense';
@@ -206,7 +691,30 @@ export interface AccountantFiling {
   status: 'completed' | 'in_progress' | 'pending';
 }
 
-// 4. Clinics & Appointments Module Types
+export interface AccountingBudget {
+  id: string;
+  categoryAr: string;
+  categoryEn: string;
+  plannedUsd: number;
+  actualUsd: number;
+  period: string;
+}
+
+export interface FixedAsset {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  categoryAr: string;
+  categoryEn: string;
+  acquisitionValueUsd: number;
+  salvageValueUsd: number;
+  usefulLifeYears: number;
+  method: 'straight_line' | 'declining';
+  purchaseDate: string;
+  accumulatedDepreciationUsd: number;
+  postedToLedger: boolean;
+}
+
 export interface ClinicAppointment {
   id: string;
   patientName: string;
@@ -219,7 +727,6 @@ export interface ClinicAppointment {
   status: 'confirmed' | 'waiting' | 'completed' | 'cancelled';
 }
 
-// 5. Custom & Extra Sectors ("وغيرها") Module Types
 export interface CustomSector {
   id: string;
   nameAr: string;
@@ -231,6 +738,34 @@ export interface CustomSector {
   activeAccounts: number;
   growthPct: number;
   status: 'active' | 'vip_concierge';
+}
+
+export interface PaymentTransaction {
+  id: string;
+  tenantId: string;
+  orgNameAr: string;
+  orgNameEn: string;
+  invoiceNo: string;
+  planCode: string;
+  gateway: 'chargily' | 'stripe';
+  billingCycle: 'monthly' | 'yearly';
+  amountUsd: number;
+  amountDzd: number;
+  currency: string;
+  status: 'paid' | 'pending' | 'failed';
+  mode: 'live' | 'sandbox';
+  gatewayRef: string;
+  checkoutUrl?: string;
+  customerEmail: string;
+  createdAt: string;
+}
+
+export interface DemoAccountInfo {
+  email: string;
+  role: OrgRole;
+  tenantId: string;
+  fullName: string;
+  tenant: Tenant | null;
 }
 
 export interface SummaryMetrics {
@@ -248,7 +783,6 @@ export interface SummaryMetrics {
   totalSteps: number;
   launchReadiness: number;
   monthlyHistory: MonthlyPoint[];
-  // Multi-Industry Aggregated Metrics
   sectorsCount: number;
   schoolStudentsCount: number;
   schoolCollectedUsd: number;
@@ -260,13 +794,27 @@ export interface SummaryMetrics {
   accountingIncomeUsd: number;
   accountingExpenseUsd: number;
   accountingNetProfitUsd: number;
+  budgetPlannedUsd: number;
+  budgetActualUsd: number;
+  fixedAssetsTotalUsd: number;
+  fixedAssetsNetBookUsd: number;
   clinicAppointmentsCount: number;
   clinicRevenueUsd: number;
   customSectorsRevUsd: number;
 }
 
 export interface AppState {
+  auth: AuthInfo;
+  tenants: Tenant[];
+  demoAccounts: DemoAccountInfo[];
+  billingConfig: BillingConfig;
   settings: SaasSettings;
+  branches: Branch[];
+  members: OrgMember[];
+  auditLogs: AuditLogEntry[];
+  appsCatalog: SaasAppDefinition[];
+  tenantApps: TenantAppSubscription[];
+  platformOverview: PlatformOverview;
   clients: VipClient[];
   plans: SaasPlan[];
   tasks: LaunchTask[];
@@ -274,15 +822,23 @@ export interface AppState {
   conciergeTickets: ConciergeTicket[];
   activity: ActivityEvent[];
   monthlyHistory: MonthlyPoint[];
-  // Multi-Industry Modules
   schoolClasses: SchoolClass[];
   schoolStudents: SchoolStudent[];
   retailProducts: RetailProduct[];
   retailSales: RetailSale[];
+  bizflowQuotes: BizFlowQuote[];
+  bizflowPurchases: BizFlowPurchase[];
+  bizflowInstallments: BizFlowInstallment[];
+  bizflowPhoneRepairs: BizFlowPhoneRepair[];
+  bizflowStockMovements: BizFlowStockMovement[];
+  commerceAnalytics: CommerceAnalytics;
   accountingEntries: AccountingEntry[];
   accountantFilings: AccountantFiling[];
+  accountingBudgets: AccountingBudget[];
+  fixedAssets: FixedAsset[];
   clinicAppointments: ClinicAppointment[];
   customSectors: CustomSector[];
+  paymentTransactions: PaymentTransaction[];
   metrics: SummaryMetrics;
 }
 

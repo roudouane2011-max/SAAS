@@ -1,0 +1,67 @@
+# ============================================================================
+# EL GOLEA CLOUD — Production Docker Compose Stack (PostgreSQL 16 + App + Caddy)
+# Tuned specifically for Acer Central Server (8GB RAM / 128GB SSD) with Tailscale.
+# Legacy EL NAJAH SCHOOL server remains completely independent & untouched.
+# ============================================================================
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: elgolea-postgres
+    restart: unless-stopped
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=40"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-elgolea_cloud}
+      POSTGRES_USER: ${POSTGRES_USER:-elgolea}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-strong-password}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-elgolea} -d ${POSTGRES_DB:-elgolea_cloud}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 512m
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: elgolea-app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-elgolea}:${POSTGRES_PASSWORD:-change-me-strong-password}@db:5432/${POSTGRES_DB:-elgolea_cloud}
+      PGSSL: disable
+      OLLAMA_ENABLED: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - app_data:/app/data
+    mem_limit: 768m
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: elgolea-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+    mem_limit: 128m
+
+volumes:
+  pg_data:
+  app_data:
+  caddy_data:
+  caddy_config:

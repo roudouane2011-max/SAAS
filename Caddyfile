@@ -1,0 +1,26 @@
+# ============================================================================
+# EL GOLEA CLOUD — Caddy Reverse Proxy & Wildcard Subdomain Routing
+# Supports portal.elgoleacloud.dz, *.elgoleacloud.dz tenant subdomains & Tailscale
+# ============================================================================
+
+{
+	email {$ACME_EMAIL:admin@elgoleacloud.dz}
+}
+
+{$APP_DOMAIN:localhost}, *.{$BASE_DOMAIN:elgoleacloud.dz} {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	reverse_proxy app:3000
+}
+
+# Secure private admin access via Tailscale (no public port exposure required)
+http://acer-elgolea.internal {
+	reverse_proxy app:3000
+}

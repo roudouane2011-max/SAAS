@@ -12,15 +12,18 @@ export function convertUsd(amountUsd: number, currency: Currency): number {
 
 export function formatMoney(amountUsd: number, currency: Currency, lang: Language): string {
   const value = convertUsd(amountUsd, currency);
-  const formatted = new Intl.NumberFormat(lang === 'ar' ? 'ar-DZ' : 'en-US', {
+  const localeTag = lang === 'ar' ? 'ar-DZ' : lang === 'fr' ? 'fr-DZ' : 'en-US';
+  const formatted = new Intl.NumberFormat(localeTag, {
     maximumFractionDigits: 0,
   }).format(value);
 
   if (currency === 'DZD') {
-    return lang === 'ar' ? `${formatted} دج` : `DZD ${formatted}`;
+    if (lang === 'ar') return `${formatted} دج`;
+    if (lang === 'fr') return `${formatted} DA`;
+    return `DZD ${formatted}`;
   }
   if (currency === 'EUR') {
-    return `€${formatted}`;
+    return lang === 'fr' ? `${formatted} €` : `€${formatted}`;
   }
   return `$${formatted}`;
 }
@@ -41,22 +44,22 @@ export function formatCompactMoney(amountUsd: number, currency: Currency, lang: 
 export function getTierMeta(tier: ClientTier, lang: Language) {
   const map: Record<ClientTier, { label: string; badgeClass: string; dotClass: string }> = {
     DIAMOND: {
-      label: lang === 'ar' ? 'الماسي VIP' : 'VIP Diamond',
+      label: lang === 'ar' ? 'الماسي VIP' : lang === 'fr' ? 'Diamant VIP' : 'VIP Diamond',
       badgeClass: 'theme-diamond-badge',
       dotClass: 'bg-amber-400',
     },
     PLATINUM: {
-      label: lang === 'ar' ? 'البلاتيني VIP' : 'VIP Platinum',
+      label: lang === 'ar' ? 'البلاتيني VIP' : lang === 'fr' ? 'Platine VIP' : 'VIP Platinum',
       badgeClass: 'theme-platinum-badge',
       dotClass: 'bg-slate-300',
     },
     GOLD: {
-      label: lang === 'ar' ? 'الذهبي VIP' : 'VIP Gold',
+      label: lang === 'ar' ? 'الذهبي VIP' : lang === 'fr' ? 'Or VIP' : 'VIP Gold',
       badgeClass: 'theme-gold-badge',
       dotClass: 'bg-yellow-400',
     },
     PRO: {
-      label: lang === 'ar' ? 'الاحتراف Pro' : 'Pro',
+      label: lang === 'ar' ? 'الاحتراف Pro' : lang === 'fr' ? 'Pro' : 'Pro',
       badgeClass: 'theme-pro-badge',
       dotClass: 'bg-emerald-400',
     },
@@ -67,6 +70,7 @@ export function getTierMeta(tier: ClientTier, lang: Language) {
 export const VIP_THEMES: {
   id: VipTheme;
   nameAr: string;
+  nameFr: string;
   nameEn: string;
   swatch: string;
   descAr: string;
@@ -75,6 +79,7 @@ export const VIP_THEMES: {
   {
     id: 'gold',
     nameAr: 'الذهب الملكي',
+    nameFr: 'Or Royal',
     nameEn: 'Royal Obsidian Gold',
     swatch: 'linear-gradient(135deg, #F5D77F, #B38720)',
     descAr: 'فخامة سوداء داكنة مع لمسات الذهب الملكي',
@@ -83,6 +88,7 @@ export const VIP_THEMES: {
   {
     id: 'emerald',
     nameAr: 'الزمرد الإمبراطوري',
+    nameFr: 'Émeraude VIP',
     nameEn: 'Imperial Emerald VIP',
     swatch: 'linear-gradient(135deg, #6EE7B7, #047857)',
     descAr: 'أخضر زمردي ليلي ممزوج بلمسات ذهبية راقية',
@@ -91,6 +97,7 @@ export const VIP_THEMES: {
   {
     id: 'sapphire',
     nameAr: 'الياقوت التنفيذي',
+    nameFr: 'Saphir Exécutif',
     nameEn: 'Executive Sapphire',
     swatch: 'linear-gradient(135deg, #93C5FD, #1D4ED8)',
     descAr: 'أزرق ملكي ليلي مع بريق البلاتين التنفيذي',
@@ -99,6 +106,7 @@ export const VIP_THEMES: {
   {
     id: 'ivory',
     nameAr: 'الرخام الأبيض والذهب',
+    nameFr: 'Ivoire & Or',
     nameEn: 'Luxury Ivory & Gold',
     swatch: 'linear-gradient(135deg, #FFFFFF, #D4AF37)',
     descAr: 'أناقة كلاسيكية مشرقة بطابع تنفيذي فاخر',

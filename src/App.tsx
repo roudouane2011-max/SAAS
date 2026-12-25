@@ -1,28 +1,34 @@
 import React, { useEffect, useState } from 'react';
 import { Crown, CheckCircle2, AlertCircle } from 'lucide-react';
-import type { AppState, NavTab, SaasSettings } from './types';
-import { api } from './lib/api';
-import { t } from './lib/i18n';
+import type { AppState, CommerceVerticalId, NavTab, SaasSettings } from './types';
+import { api, setAuthCredentials } from './lib/api';
+import { t, getDir } from './lib/i18n';
+import { formatVerticalName } from './lib/commerceVerticals';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { ExecutiveDashboard } from './components/ExecutiveDashboard';
+import { MarketplacePortalView } from './components/MarketplacePortalView';
+import { OrganizationAdminView } from './components/OrganizationAdminView';
 import { MultiSectorHubView } from './components/MultiSectorHubView';
 import { SchoolsSuiteView } from './components/SchoolsSuiteView';
 import { RetailPosSuiteView } from './components/RetailPosSuiteView';
 import { AccountingSuiteView } from './components/AccountingSuiteView';
 import { ClinicsSuiteView } from './components/ClinicsSuiteView';
 import { VipClientsView } from './components/VipClientsView';
+import { CloudBillingTenantsView } from './components/CloudBillingTenantsView';
 import { VipBillingView } from './components/VipBillingView';
 import { VipOperationsView } from './components/VipOperationsView';
 import { SaasRoadmapView } from './components/SaasRoadmapView';
 import { VipBrandStudioView } from './components/VipBrandStudioView';
 import { VipMemberModal } from './components/VipMemberModal';
+import { VipAuthModal } from './components/VipAuthModal';
 
 export default function App() {
   const [state, setState] = useState<AppState | null>(null);
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [memberModalOpen, setMemberModalOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [openAddClientOnMount, setOpenAddClientOnMount] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +40,7 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 3400);
+    const timer = setTimeout(() => setToast(null), 3600);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -46,7 +52,7 @@ export default function App() {
         setLoading(false);
       })
       .catch((err) => {
-        setError(err instanceof Error ? err.message : 'Failed to load VIP workspace');
+        setError(err instanceof Error ? err.message : 'Failed to load BizFlow VIP workspace');
         setLoading(false);
       });
   }, []);
@@ -55,12 +61,16 @@ export default function App() {
     if (!state) return;
     const html = document.documentElement;
     html.setAttribute('data-theme', state.settings.theme);
-    html.setAttribute('dir', state.settings.language === 'ar' ? 'rtl' : 'ltr');
+    html.setAttribute('dir', getDir(state.settings.language));
     html.setAttribute('lang', state.settings.language);
   }, [state?.settings.theme, state?.settings.language]);
 
   const handleStatePatch = (patch: Partial<AppState>) => {
     setState((prev) => (prev ? { ...prev, ...patch } : prev));
+  };
+
+  const handleFullState = (next: AppState) => {
+    setState(next);
   };
 
   const handleUpdateSettings = async (patch: Partial<SaasSettings>) => {
@@ -78,7 +88,14 @@ export default function App() {
     try {
       const fresh = await api.resetDemo();
       setState(fresh);
-      showToast(t(fresh.settings.language, 'تمت استعادة بيانات المنظومة الشاملة VIP بنجاح ✓', 'All-in-One VIP workspace restored ✓'));
+      showToast(
+        t(
+          fresh.settings.language,
+          'تمت استعادة بيانات BizFlow VIP الافتراضية بنجاح ✓',
+          'BizFlow VIP demo workspace restored ✓',
+          'Données de démonstration BizFlow VIP restaurées ✓'
+        )
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error');
     }
@@ -95,9 +112,63 @@ export default function App() {
       t(
         state?.settings.language || 'ar',
         'يمكنك إرسال طلب كونسيرج VIP جديد من صندوق الكونسيرج أدناه',
-        'Submit a new VIP Concierge request in the Concierge Desk below'
+        'Submit a new VIP Concierge request in the Concierge Desk below',
+        'Soumettez une nouvelle demande au Concierge VIP ci-dessous'
       )
     );
+  };
+
+  const handleOpenShopVertical = async (verticalId: CommerceVerticalId, createDedicatedOrg = false) => {
+    if (!state) return;
+    const lang = state.settings.language;
+    const hasPosApp = (state.tenantApps || []).some(
+      (sub) => sub.appId === 'app-pos' && sub.status !== 'cancelled'
+    );
+    const canManageOrg = ['founder', 'owner', 'admin'].includes(state.auth.user.role);
+    try {
+      if (createDedicatedOrg || !hasPosApp) {
+        const res = await api.provisionAppTrial({
+          appId: 'app-pos',
+          createDedicatedOrg: true,
+          shopVertical: verticalId,
+        });
+        if (res.tenant) setAuthCredentials(res.token || null, res.tenant.id);
+        setState(res.state);
+        setActiveTab('retail');
+        showToast(
+          t(
+            lang,
+            `تم تجهيز مساحة عمل معزولة لـ "${formatVerticalName(verticalId, lang)}" بكتالوج جاهز! 🚀`,
+            `Dedicated isolated workspace for "${formatVerticalName(verticalId, lang)}" ready with starter catalog! 🚀`,
+            `Espace isolé "${formatVerticalName(verticalId, lang)}" prêt avec catalogue ! 🚀`
+          )
+        );
+        return;
+      }
+      if (!canManageOrg) {
+        setActiveTab('retail');
+        showToast(
+          t(
+            lang,
+            `تم فتح نقطة البيع — تغيير نوع التجارة يتطلب صلاحية مالك/مدير (403 RBAC)`,
+            `Opened POS — switching shop vertical requires owner/admin role (403 RBAC)`
+          )
+        );
+        return;
+      }
+      const res = await api.updateShopVertical({ shopVertical: verticalId, seedStarterCatalog: true });
+      setState(res.state);
+      setActiveTab('retail');
+      showToast(
+        t(
+          lang,
+          `تم تفعيل وضع "${formatVerticalName(verticalId, lang)}" وتجهيز الكتالوج ونقطة البيع ✓`,
+          `Activated "${formatVerticalName(verticalId, lang)}" mode & ready POS catalog ✓`
+        )
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error opening shop vertical');
+    }
   };
 
   if (loading) {
@@ -113,7 +184,7 @@ export default function App() {
           <Crown className="w-8 h-8" />
         </div>
         <div className="text-lg font-extrabold tracking-wide">
-          جاري تشغيل منظومة نُخبة الشاملة VIP (المدارس • المحلات • المحاسبة • العيادات)...
+          جاري تشغيل EL GOLEA CLOUD — منصة SaaS متعددة التطبيقات (BizFlow VIP)...
         </div>
       </div>
     );
@@ -140,7 +211,7 @@ export default function App() {
       style={{ background: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
     >
       {state.settings.ambientGlow && (
-        <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
+        <div className="pointer-events-none fixed inset-0 overflow-hidden z-0 no-print">
           <div
             className="absolute -top-32 end-[-6rem] w-[460px] h-[460px] rounded-full blur-[120px]"
             style={{ background: 'var(--ambient-1)' }}
@@ -161,6 +232,7 @@ export default function App() {
             setOpenAddClientOnMount(false);
           }}
           onOpenMemberModal={() => setMemberModalOpen(true)}
+          onOpenAuthModal={() => setAuthModalOpen(true)}
           onQuickConcierge={handleQuickConcierge}
           mobileOpen={mobileMenuOpen}
           onCloseMobile={() => setMobileMenuOpen(false)}
@@ -176,6 +248,7 @@ export default function App() {
           onUpdateSettings={handleUpdateSettings}
           onQuickAddClient={handleQuickAddClient}
           onOpenMemberModal={() => setMemberModalOpen(true)}
+          onOpenAuthModal={() => setAuthModalOpen(true)}
         />
 
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6">
@@ -188,10 +261,30 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'marketplace' && (
+              <MarketplacePortalView
+                state={state}
+                onFullState={handleFullState}
+                onNavigate={setActiveTab}
+                onOpenShopVertical={handleOpenShopVertical}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'organization' && (
+              <OrganizationAdminView
+                key={state.auth.tenant.id}
+                state={state}
+                onFullState={handleFullState}
+                onToast={showToast}
+              />
+            )}
+
             {activeTab === 'hub' && (
               <MultiSectorHubView
                 state={state}
                 onNavigate={setActiveTab}
+                onOpenShopVertical={handleOpenShopVertical}
                 onStatePatch={handleStatePatch}
                 onToast={showToast}
               />
@@ -200,7 +293,7 @@ export default function App() {
             {activeTab === 'schools' && (
               <SchoolsSuiteView
                 state={state}
-                onStatePatch={handleStatePatch}
+                onFullState={handleFullState}
                 onToast={showToast}
               />
             )}
@@ -208,7 +301,7 @@ export default function App() {
             {activeTab === 'retail' && (
               <RetailPosSuiteView
                 state={state}
-                onStatePatch={handleStatePatch}
+                onFullState={handleFullState}
                 onToast={showToast}
               />
             )}
@@ -216,7 +309,7 @@ export default function App() {
             {activeTab === 'accounting' && (
               <AccountingSuiteView
                 state={state}
-                onStatePatch={handleStatePatch}
+                onFullState={handleFullState}
                 onToast={showToast}
               />
             )}
@@ -239,10 +332,20 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'cloud' && (
+              <CloudBillingTenantsView
+                state={state}
+                onFullState={handleFullState}
+                onOpenAuthModal={() => setAuthModalOpen(true)}
+                onToast={showToast}
+              />
+            )}
+
             {activeTab === 'billing' && (
               <VipBillingView
                 state={state}
                 onStatePatch={handleStatePatch}
+                onNavigate={setActiveTab}
                 onToast={showToast}
               />
             )}
@@ -281,8 +384,16 @@ export default function App() {
         state={state}
       />
 
+      <VipAuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        state={state}
+        onFullState={handleFullState}
+        onToast={showToast}
+      />
+
       {toast && (
-        <div className="fixed bottom-5 end-5 z-50 max-w-md animate-floatSlow">
+        <div className="fixed bottom-5 end-5 z-50 max-w-md animate-floatSlow no-print">
           <div
             className="px-4 py-3 rounded-2xl border shadow-2xl flex items-center gap-2.5 text-xs sm:text-sm font-bold"
             style={{

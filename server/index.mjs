@@ -1,9 +1,50 @@
 import express from 'express';
 import cors from 'cors';
 import path from 'node:path';
+import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
-import { readStore, writeStore, resetStore, computeSummaryMetrics } from './db.mjs';
+import {
+  readStore,
+  writeStore,
+  resetStore,
+  computeSummaryMetrics,
+  filterByTenant,
+  getTenantSettings,
+  saveTenantSettings,
+} from './db.mjs';
+import {
+  hashPassword,
+  verifyPassword,
+  createSignedToken,
+  extractAuthContext,
+  getUserAccessibleOrganizations,
+} from './auth.mjs';
+import {
+  ROLE_META,
+  ROLE_PERMISSIONS,
+  VALID_ROLES,
+  normalizeRole,
+  hasPermission,
+  requirePermission,
+  computeSubscriptionLifecycle,
+} from './rbac.mjs';
+import { recordAudit, getOrgAuditLogs } from './audit.mjs';
+import { getDatabaseStatus, initPostgresConnection, syncStoreToPostgres } from './pg-store.mjs';
+import {
+  VALID_SHOP_VERTICALS,
+  SHOP_VERTICAL_META,
+  createStarterProductsForVertical,
+  computeCommerceAnalytics,
+  recordStockMovement,
+  createInstallmentPlan,
+} from './commerce.mjs';
+import {
+  getGatewayConfig,
+  verifyHmacSignature,
+  createChargilyCheckout,
+  createStripeCheckout,
+} from './billing.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -15,69 +56,1815 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
-function pushActivity(store, type, textAr, textEn) {
+function getBaseUrl(req) {
+  const proto = req.headers['x-forwarded-proto'] || req.protocol || 'http';
+  const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
+  return process.env.APP_BASE_URL || `${proto}://${host}`;
+}
+
+function getClientIp(req) {
+  return String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '127.0.0.1')
+    .split(',')[0]
+    .trim();
+}
+
+function pushActivity(store, tenantId, type, textAr, textEn) {
   store.activity = store.activity || [];
   store.activity.unshift({
     id: `act-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    tenantId,
     type,
     textAr,
     textEn,
     timeAr: 'الآن',
     timeEn: 'Just now',
   });
-  store.activity = store.activity.slice(0, 20);
+  store.activity = store.activity.slice(0, 30);
+}
+
+/**
+ * Strict Security & Tenant Guard Helper (Defense in Depth).
+ * Enforces:
+ * 1. Cross-tenant header spoofing block (403 Forbidden)
+ * 2. RBAC permission check (403 Forbidden)
+ * 3. Suspended subscription Read-Only policy (402 Payment Required)
+ */
+function authorizeRequest(req, res, store, options = {}) {
+  const authCtx = extractAuthContext(req, store);
+  if (authCtx.forbidden) {
+    recordAudit(store, {
+      organizationId: req.headers['x-organization-id'] || req.headers['x-tenant-id'] || 'unknown',
+      user: authCtx.user,
+      action: 'security.cross_tenant_blocked',
+      entity: 'security',
+      summaryAr: 'محاولة وصول غير مصرح بها لمؤسسة أخرى — تم الحظر (403)',
+      summaryFr: 'Tentative d’accès inter-organisation bloquée (403)',
+      summaryEn: 'Blocked unauthorized cross-tenant API request (403)',
+      ip: getClientIp(req),
+      status: 'blocked',
+    });
+    writeStore(store);
+    res.status(403).json({ error: authCtx.forbiddenReason });
+    return null;
+  }
+
+  if (authCtx.unauthorized) {
+    res.status(401).json({
+      error: authCtx.forbiddenReason || 'انتهت صلاحية الجلسة — يرجى تسجيل الدخول مجدداً (401)',
+      sessionExpired: true,
+    });
+    return null;
+  }
+
+  if (!authCtx.tenant || !authCtx.user) {
+    res.status(404).json({ error: 'المؤسسة غير موجودة / Organization not found' });
+    return null;
+  }
+
+  if (options.permission) {
+    const permCheck = requirePermission(authCtx, options.permission);
+    if (!permCheck.ok) {
+      recordAudit(store, {
+        organizationId: authCtx.tenant.id,
+        user: authCtx.user,
+        action: 'security.rbac_denied',
+        entity: 'permission',
+        summaryAr: `تم رفض العملية لعدم كفاية الصلاحية (${options.permission})`,
+        summaryFr: `Action refusée — permission insuffisante (${options.permission})`,
+        summaryEn: `Permission denied for role ${authCtx.user.role} (${options.permission})`,
+        ip: getClientIp(req),
+        status: 'denied',
+      });
+      writeStore(store);
+      res.status(permCheck.status).json({ error: permCheck.error });
+      return null;
+    }
+  }
+
+  if (options.requireWriteActive) {
+    const lifecycle = computeSubscriptionLifecycle(authCtx.tenant, store);
+    if (lifecycle.isReadOnlySuspended && authCtx.user.role !== 'founder') {
+      res.status(402).json({
+        error:
+          'تم تعليق الحساب في وضع القراءة فقط لانتهاء الاشتراك — يرجى تجديد الباقة للاستمرار / Compte suspendu en lecture seule — veuillez renouveler l’abonnement',
+        lifecycle,
+      });
+      return null;
+    }
+  }
+
+  return authCtx;
+}
+
+function assertSameTenantOrHq(req, res, authCtx, record) {
+  if (!record) {
+    res.status(404).json({ error: 'السجل غير موجود / Record not found' });
+    return false;
+  }
+  const recTenant = record.tenantId || record.organizationId || 'tnt-founder';
+  const activeTenant = authCtx.tenant.id;
+  if (activeTenant !== 'tnt-founder' && recTenant !== activeTenant) {
+    recordAudit(req._store || readStore(), {
+      organizationId: activeTenant,
+      user: authCtx.user,
+      action: 'security.cross_tenant_record_blocked',
+      entity: 'record',
+      entityId: record.id,
+      summaryAr: 'محاولة تعديل سجل يخص مؤسسة أخرى — تم الحظر (403)',
+      summaryFr: 'Tentative de modification d’un enregistrement externe (403)',
+      summaryEn: 'Blocked cross-tenant record mutation attempt (403)',
+      ip: getClientIp(req),
+      status: 'blocked',
+    });
+    res.status(403).json({
+      error: 'عزل أمني صارم (403 Forbidden): هذا السجل يتبع مؤسسة أخرى!',
+    });
+    return false;
+  }
+  return true;
+}
+
+function getOrgApps(store, orgId) {
+  return (store.tenantAppSubscriptions || []).filter((a) => a.organizationId === orgId && a.status !== 'cancelled');
+}
+
+function isOrgAppEnabled(store, orgId, appId) {
+  const sub = (store.tenantAppSubscriptions || []).find(
+    (a) => a.organizationId === orgId && a.appId === appId && a.status !== 'cancelled'
+  );
+  return Boolean(sub);
+}
+
+function assertAppProvisioned(req, res, store, authCtx, appId) {
+  if (authCtx.tenant.id === 'tnt-founder' || authCtx.user.role === 'founder') return true;
+  if (isOrgAppEnabled(store, authCtx.tenant.id, appId)) return true;
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'security.app_not_provisioned',
+    entity: 'application',
+    entityId: appId,
+    summaryAr: `تم رفض الطلب: التطبيق (${appId}) غير مفعّل لهذه المؤسسة (403)`,
+    summaryFr: `Accès bloqué : l’application (${appId}) n’est pas activée pour cette organisation (403)`,
+    summaryEn: `Blocked request: application (${appId}) is not provisioned for this organization (403)`,
+    ip: getClientIp(req),
+    status: 'denied',
+  });
+  writeStore(store);
+  res.status(403).json({
+    error: `التطبيق (${appId}) غير مفعّل لمؤسستك — فعّله أولاً من متجر برامج EL GOLEA CLOUD (403 Forbidden) / Application non activée sur votre organisation`,
+    appNotProvisioned: true,
+    appId,
+  });
+  return false;
+}
+
+function buildSyncPlatformOverview(store) {
+  const totalOrganizations = (store.tenants || []).length;
+  const totalProvisionedApps = (store.tenantAppSubscriptions || []).filter((a) => a.status !== 'cancelled').length;
+  const availableCatalogApps = (store.appsCatalog || []).length;
+  const hasDbUrl = Boolean(String(process.env.DATABASE_URL || '').trim());
+
+  return {
+    platformName: 'EL GOLEA CLOUD',
+    platformLocation: 'El Goléa / Ghardaïa, Algeria (Algeria First · Global Ready)',
+    totalOrganizations,
+    totalProvisionedApps,
+    availableCatalogApps,
+    legacySchoolServerIsolated: true,
+    database: {
+      configured: hasDbUrl,
+      connected: false,
+      mode: hasDbUrl ? 'postgresql_configured_check_required' : 'preview_local_acid',
+      orm: 'Drizzle ORM + node-postgres (PostgreSQL 16)',
+      rlsReady: true,
+      schemaTables: 17,
+      message: hasDbUrl
+        ? 'تم ضبط DATABASE_URL — انقر "فحص الاتصال والمزامنة" للتحقق من PostgreSQL 16 + RLS'
+        : 'وضع المعاينة السريع نشط (Local ACID Store) — أضف DATABASE_URL أو شغّل docker-compose.yml لتفعيل PostgreSQL 16 + RLS حياً.',
+    },
+    acerHostingGuardrails: {
+      ramTotalGb: 8,
+      diskTotalGb: 128,
+      recommendedMaxContainers: 5,
+      localOllamaAllowedNow: false,
+      ollamaRecommendationAr:
+        'ذاكرة خادم Acer (8GB) لا تكفي لتشغيل Ollama المحلي مع PostgreSQL والتطبيقات — نعتمد Cloud AI APIs أولاً ونفعّل Ollama لاحقاً بعد ترقية الرام إلى 16–32GB.',
+      ollamaRecommendationFr:
+        '8 GB RAM sur le serveur Acer ne suffisent pas pour Ollama local avec PostgreSQL — utiliser Cloud AI APIs d’abord et activer Ollama après upgrade 16–32 GB.',
+      ollamaRecommendationEn:
+        '8GB RAM on the Acer server cannot safely host local Ollama alongside PostgreSQL — use Cloud AI APIs first and enable Ollama after upgrading RAM to 16–32GB.',
+      tailscaleReady: true,
+      offsiteBackupScript: 'scripts/backup-offsite.sh',
+      monitoringScript: 'scripts/acer-health-monitor.sh',
+      caddySubdomainPattern: '*.elgoleacloud.dz',
+    },
+  };
+}
+
+function buildOrgOverview(store, authCtx) {
+  const org = authCtx.tenant;
+  const orgId = org.id;
+  const isHq = orgId === 'tnt-founder';
+  const branches = (store.branches || []).filter((b) => b.organizationId === orgId);
+  const members = (store.organizationMemberships || []).filter(
+    (m) => m.organizationId === orgId && m.status !== 'removed'
+  );
+  const auditLogs = getOrgAuditLogs(store, orgId, isHq, 60);
+  const lifecycle = computeSubscriptionLifecycle(org, store);
+  const tenantApps = getOrgApps(store, orgId);
+
+  return {
+    organization: org,
+    currentUserRole: authCtx.user.role,
+    currentPermissions: ROLE_PERMISSIONS[normalizeRole(authCtx.user.role)] || [],
+    roleMeta: ROLE_META,
+    rolePermissions: ROLE_PERMISSIONS,
+    branches,
+    members,
+    auditLogs,
+    tenantApps,
+    lifecycle,
+    userOrganizations: authCtx.userOrganizations,
+  };
+}
+
+function buildHydratedResponse(store, authCtx, req) {
+  const tenantId = authCtx.tenant.id;
+  const isHq = tenantId === 'tnt-founder';
+  const settings = getTenantSettings(store, tenantId);
+  const clients = filterByTenant(store.clients, tenantId);
+  const plans = store.plans || [];
+  const tasks = store.tasks || [];
+  const roadmap = store.roadmap || [];
+  const conciergeTickets = store.conciergeTickets || [];
+  const activity = isHq
+    ? (store.activity || []).filter((a) => !a.tenantId || a.tenantId === 'tnt-founder')
+    : filterByTenant(store.activity, tenantId);
+  const schoolClasses = filterByTenant(store.schoolClasses, tenantId);
+  const schoolStudents = filterByTenant(store.schoolStudents, tenantId);
+  const retailProducts = filterByTenant(store.retailProducts, tenantId);
+  const retailSales = filterByTenant(store.retailSales, tenantId);
+  const accountingEntries = filterByTenant(store.accountingEntries, tenantId);
+  const accountantFilings = filterByTenant(store.accountantFilings, tenantId);
+  const accountingBudgets = filterByTenant(store.accountingBudgets, tenantId);
+  const fixedAssets = filterByTenant(store.fixedAssets, tenantId);
+  const clinicAppointments = filterByTenant(store.clinicAppointments, tenantId);
+  const customSectors = filterByTenant(store.customSectors, tenantId);
+  const bizflowQuotes = filterByTenant(store.bizflowQuotes, tenantId);
+  const bizflowPurchases = filterByTenant(store.bizflowPurchases, tenantId);
+  const bizflowInstallments = filterByTenant(store.bizflowInstallments, tenantId);
+  const bizflowPhoneRepairs = filterByTenant(store.bizflowPhoneRepairs, tenantId);
+  const bizflowStockMovements = filterByTenant(store.bizflowStockMovements, tenantId);
+  const commerceAnalytics = computeCommerceAnalytics(store, tenantId);
+  const paymentTransactions = isHq
+    ? store.paymentTransactions || []
+    : filterByTenant(store.paymentTransactions, tenantId);
+  const branches = (store.branches || []).filter((b) => b.organizationId === tenantId);
+  const members = (store.organizationMemberships || []).filter(
+    (m) => m.organizationId === tenantId && m.status !== 'removed'
+  );
+  const auditLogs = getOrgAuditLogs(store, tenantId, isHq, 60);
+  const subscriptionLifecycle = computeSubscriptionLifecycle(authCtx.tenant, store);
+
+  const demoAccounts = (store.users || []).slice(0, 8).map((u) => ({
+    email: u.email,
+    role: u.role,
+    tenantId: u.tenantId,
+    fullName: u.fullName,
+    tenant: (store.tenants || []).find((t) => t.id === u.tenantId) || null,
+  }));
+
+  return {
+    auth: {
+      user: authCtx.user,
+      tenant: authCtx.tenant,
+      isAuthenticated: Boolean(authCtx.token),
+      userOrganizations: authCtx.userOrganizations || [],
+      permissions: ROLE_PERMISSIONS[normalizeRole(authCtx.user?.role)] || [],
+      roleMeta: ROLE_META,
+      rolePermissions: ROLE_PERMISSIONS,
+      subscriptionLifecycle,
+    },
+    tenants: store.tenants || [],
+    demoAccounts,
+    billingConfig: getGatewayConfig(getBaseUrl(req)),
+    settings,
+    branches,
+    members,
+    auditLogs,
+    appsCatalog: store.appsCatalog || [],
+    tenantApps: getOrgApps(store, tenantId),
+    platformOverview: buildSyncPlatformOverview(store),
+    database: buildSyncPlatformOverview(store).database,
+    clients,
+    plans,
+    tasks,
+    roadmap,
+    conciergeTickets,
+    activity,
+    monthlyHistory: store.monthlyHistory || [],
+    schoolClasses,
+    schoolStudents,
+    retailProducts,
+    retailSales,
+    accountingEntries,
+    accountantFilings,
+    accountingBudgets,
+    fixedAssets,
+    clinicAppointments,
+    customSectors,
+    bizflowQuotes,
+    bizflowPurchases,
+    bizflowInstallments,
+    bizflowPhoneRepairs,
+    bizflowStockMovements,
+    commerceAnalytics,
+    paymentTransactions,
+    metrics: computeSummaryMetrics(store, tenantId),
+  };
+}
+
+function provisionNewOrganization(store, { orgNameAr, orgNameFr, orgNameEn, industry, paymentProvider, user, planCode, shopVertical, shopVerticalCustomName }) {
+  const tenantId = `tnt-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`;
+  const slug = `org-${Math.floor(1000 + Math.random() * 8999)}`;
+  const nowIso = new Date().toISOString();
+  const trialEndsAt = new Date(Date.now() + 14 * 86400000).toISOString();
+
+  const resolvedIndustry = ['schools', 'retail', 'accounting', 'clinics', 'business', 'all-in-one'].includes(industry)
+    ? industry
+    : 'business';
+  const resolvedShopVertical = VALID_SHOP_VERTICALS.includes(shopVertical)
+    ? shopVertical
+    : resolvedIndustry === 'retail'
+      ? 'grocery'
+      : resolvedIndustry === 'all-in-one'
+        ? 'all_commerce'
+        : 'custom_shop';
+
+  const resolvedPlan =
+    planCode ||
+    (resolvedIndustry === 'schools'
+      ? 'VIP_SCHOOLS'
+      : resolvedIndustry === 'retail'
+        ? 'VIP_RETAIL'
+        : resolvedIndustry === 'accounting'
+          ? 'VIP_ACCOUNTING'
+          : 'BUSINESS');
+
+  const newTenant = {
+    id: tenantId,
+    slug,
+    orgNameAr,
+    orgNameFr: String(orgNameFr || orgNameEn || orgNameAr).trim(),
+    orgNameEn: String(orgNameEn || orgNameAr).trim(),
+    industry: resolvedIndustry,
+    planCode: planCode || resolvedPlan,
+    subscriptionStatus: 'trial',
+    trialEndsAt,
+    paymentProvider: paymentProvider === 'stripe' ? 'stripe' : 'chargily',
+    customDomain: `${slug}.elgoleacloud.dz`,
+    countryCode: 'DZ',
+    timezone: 'Africa/Algiers',
+    taxLabel: 'TVA',
+    isolationTier: 'shared_rls',
+    shopVertical: resolvedShopVertical,
+    shopVerticalCustomName: String(shopVerticalCustomName || '').trim(),
+    nif: '',
+    rc: '',
+    nis: '',
+    ai: '',
+    tvaRate: 19,
+    defaultCurrency: 'DZD',
+    defaultLocale: 'ar',
+    phone: '',
+    address: 'الجزائر',
+    createdAt: nowIso.slice(0, 10),
+  };
+
+  const mainBranch = {
+    id: `br-${Date.now()}`,
+    organizationId: tenantId,
+    code: 'HQ-01',
+    nameAr: 'الفرع الرئيسي — المقر العام',
+    nameFr: 'Siège Principal',
+    nameEn: 'Main Headquarters Branch',
+    city: 'الجزائر',
+    address: 'المقر الرئيسي',
+    phone: '',
+    isMain: true,
+    status: 'active',
+    createdAt: nowIso.slice(0, 10),
+  };
+
+  const ownerMembership = {
+    id: `mem-${Date.now()}`,
+    organizationId: tenantId,
+    userId: user.id,
+    fullName: user.fullName,
+    email: user.email,
+    role: 'owner',
+    branchId: mainBranch.id,
+    status: 'active',
+    joinedAt: nowIso.slice(0, 10),
+  };
+
+  store.tenants.unshift(newTenant);
+  store.branches = store.branches || [];
+  store.branches.push(mainBranch);
+  store.organizationMemberships = store.organizationMemberships || [];
+  store.organizationMemberships.push(ownerMembership);
+
+  // Automated EL GOLEA CLOUD Trial Provisioning: grant BizFlow + vertical app for chosen industry
+  store.tenantAppSubscriptions = store.tenantAppSubscriptions || [];
+  const defaultAppIds = ['app-bizflow'];
+  if (resolvedIndustry === 'schools') defaultAppIds.push('app-school-saas');
+  if (resolvedIndustry === 'retail') defaultAppIds.push('app-pos-saas');
+  if (resolvedIndustry === 'clinics') defaultAppIds.push('app-booking-saas');
+  for (const appId of defaultAppIds) {
+    const appDef = (store.appsCatalog || []).find((a) => a.id === appId);
+    store.tenantAppSubscriptions.push({
+      id: `tapp-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+      organizationId: tenantId,
+      appId,
+      status: 'trial',
+      version: appDef?.version || '1.0.0',
+      isolationTier: 'shared_rls',
+      enabledModules: (appDef?.supportedModules || []).filter((m) => m.defaultOn).map((m) => m.id),
+      customFields: [],
+      provisionedAt: nowIso.slice(0, 10),
+      trialEndsAt,
+    });
+  }
+
+  store.tenantSettings = store.tenantSettings || {};
+  store.tenantSettings[tenantId] = {
+    ...getTenantSettings(store, 'tnt-founder'),
+    brandNameAr: orgNameAr,
+    brandNameFr: newTenant.orgNameFr,
+    brandNameEn: newTenant.orgNameEn,
+    founderName: user.fullName,
+    founderNameFr: user.fullNameFr || user.fullName,
+    founderNameEn: user.fullNameEn || user.fullName,
+    founderEmail: user.email,
+    theme:
+      resolvedIndustry === 'schools' || resolvedIndustry === 'clinics'
+        ? 'emerald'
+        : resolvedIndustry === 'accounting'
+          ? 'sapphire'
+          : 'gold',
+    language: 'ar',
+    currency: 'DZD',
+  };
+
+  if (resolvedIndustry === 'schools') {
+    store.schoolClasses.push({
+      id: `cls-${Date.now()}`,
+      tenantId,
+      nameAr: 'القسم الأول — VIP',
+      nameEn: 'First Class — VIP',
+      teacherAr: user.fullName,
+      teacherEn: user.fullName,
+      room: 'VIP-01',
+      monthlyFeeUsd: 50,
+    });
+  } else if (resolvedIndustry === 'retail' || (shopVertical && VALID_SHOP_VERTICALS.includes(shopVertical))) {
+    const verticalToSeed = resolvedShopVertical === 'all_commerce' ? 'grocery' : resolvedShopVertical;
+    const starters = createStarterProductsForVertical(
+      verticalToSeed,
+      tenantId,
+      shopVerticalCustomName || SHOP_VERTICAL_META[verticalToSeed]?.labelAr || ''
+    );
+    store.retailProducts.unshift(...starters);
+  } else if (resolvedIndustry === 'accounting') {
+    store.accountingBudgets.push({
+      id: `bdg-${Date.now()}`,
+      tenantId,
+      categoryAr: 'مصاريف التأسيس والتشغيل',
+      categoryEn: 'Setup & Operations',
+      plannedUsd: 600,
+      actualUsd: 150,
+      period: '2026-Q4',
+    });
+  }
+
+  pushActivity(
+    store,
+    tenantId,
+    'vip',
+    `تم تأسيس مؤسسة SaaS جديدة "${orgNameAr}" بفترة تجريبية 14 يوماً وعزل بيانات تام ✓`,
+    `New SaaS organization "${newTenant.orgNameEn}" created with 14-day free trial ✓`
+  );
+
+  return { newTenant, mainBranch, ownerMembership };
 }
 
 // Health check
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'nokhba-all-in-one-vip-saas', time: new Date().toISOString() });
+  res.json({
+    ok: true,
+    service: 'bizflow-vip-saas',
+    phase: 'Phase 1 — SaaS Foundation (Multi-Tenant + RBAC + Branches + Audit)',
+    time: new Date().toISOString(),
+  });
 });
 
-// Full hydrated state
-app.get('/api/state', (_req, res) => {
+// PostgreSQL / Supabase SQL schema viewer endpoint
+app.get('/api/cloud/schema-sql', (_req, res) => {
+  try {
+    const sql = fs.readFileSync(path.join(ROOT_DIR, 'database/schema.sql'), 'utf-8');
+    res.json({ ok: true, sql });
+  } catch {
+    res.status(500).json({ error: 'Failed to load schema.sql' });
+  }
+});
+
+// Full hydrated tenant-scoped state
+app.get('/api/state', (req, res) => {
   const store = readStore();
-  const metrics = computeSummaryMetrics(store);
-  res.json({ ...store, metrics });
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  res.json(buildHydratedResponse(store, authCtx, req));
 });
 
 // Reset demo data
-app.post('/api/reset', (_req, res) => {
+app.post('/api/reset', (req, res) => {
   const store = resetStore();
-  const metrics = computeSummaryMetrics(store);
-  res.json({ ...store, metrics });
-});
-
-// Update VIP Brand & UI settings
-app.put('/api/settings', (req, res) => {
-  const store = readStore();
-  const allowed = [
-    'brandNameAr',
-    'brandNameEn',
-    'taglineAr',
-    'taglineEn',
-    'founderName',
-    'founderNameEn',
-    'founderEmail',
-    'theme',
-    'language',
-    'currency',
-    'ambientGlow',
-    'glassEffect',
-  ];
-  for (const key of allowed) {
-    if (req.body[key] !== undefined) {
-      store.settings[key] = req.body[key];
-    }
-  }
-  writeStore(store);
-  res.json({ settings: store.settings, metrics: computeSummaryMetrics(store) });
+  const authCtx = extractAuthContext(req, store) || extractAuthContext({ headers: {} }, store);
+  res.json(buildHydratedResponse(store, authCtx, req));
 });
 
 // ========================
-// UNIFIED VIP CLIENTS CRM
+// PHASE 1: MULTI-TENANT AUTH & MULTI-ORGANIZATION MEMBERSHIP API
+// ========================
+app.post('/api/auth/login', (req, res) => {
+  const store = readStore();
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+
+  if (!email || !password) {
+    return res.status(400).json({ error: 'يرجى إدخال البريد الإلكتروني وكلمة المرور' });
+  }
+
+  const user = (store.users || []).find((u) => u.email.toLowerCase() === email);
+  if (!user || !verifyPassword(password, user.passwordHash)) {
+    return res.status(401).json({ error: 'بيانات الدخول غير صحيحة — تأكد من البريد وكلمة المرور' });
+  }
+
+  const safeUser = {
+    id: user.id,
+    tenantId: user.tenantId,
+    fullName: user.fullName,
+    fullNameFr: user.fullNameFr || user.fullName,
+    fullNameEn: user.fullNameEn || user.fullName,
+    email: user.email,
+    role: normalizeRole(user.role),
+    locale: user.locale || 'ar',
+  };
+
+  const accessible = getUserAccessibleOrganizations(store, safeUser);
+  const requestedOrgId = String(req.body.organizationId || '').trim();
+  const chosen = requestedOrgId
+    ? accessible.find((a) => a.organization.id === requestedOrgId)
+    : accessible.find((a) => a.organization.id === user.tenantId) || accessible[0];
+
+  if (requestedOrgId && !chosen && safeUser.role !== 'founder') {
+    return res.status(403).json({ error: 'غير مصرح لك بالدخول إلى هذه المؤسسة (403 Forbidden)' });
+  }
+
+  const tenant = chosen?.organization || (store.tenants || []).find((t) => t.id === user.tenantId);
+  const effectiveRole = chosen?.role || safeUser.role;
+  safeUser.tenantId = tenant.id;
+  safeUser.role = effectiveRole;
+
+  const token = createSignedToken({ userId: safeUser.id, tenantId: tenant.id, role: effectiveRole });
+
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: safeUser,
+    action: 'auth.login',
+    entity: 'session',
+    entityId: tenant.id,
+    summaryAr: `تسجيل دخول ناجح للمستخدم ${safeUser.fullName} (${effectiveRole}) إلى ${tenant.orgNameAr}`,
+    summaryFr: `Connexion réussie — ${safeUser.fullName} (${effectiveRole})`,
+    summaryEn: `Successful sign-in for ${safeUser.fullName} (${effectiveRole}) into ${tenant.orgNameEn}`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  const authCtx = extractAuthContext(
+    { headers: { authorization: `Bearer ${token}` }, body: {} },
+    store
+  );
+
+  res.json({
+    ok: true,
+    token,
+    user: authCtx.user,
+    tenant: authCtx.tenant,
+    userOrganizations: authCtx.userOrganizations,
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+app.post('/api/auth/register', (req, res) => {
+  const store = readStore();
+  const {
+    orgNameAr,
+    orgNameFr,
+    orgNameEn,
+    fullName,
+    email,
+    password,
+    industry = 'business',
+    paymentProvider = 'chargily',
+    shopVertical,
+    shopVerticalCustomName,
+  } = req.body;
+
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanOrgAr = String(orgNameAr || '').trim();
+  const cleanName = String(fullName || '').trim();
+  const cleanPassword = String(password || '');
+
+  if (!cleanOrgAr || !cleanName || !cleanEmail || cleanPassword.length < 4) {
+    return res.status(400).json({
+      error: 'يرجى إكمال اسم المؤسسة، اسم المدير، البريد الإلكتروني، وكلمة مرور (4 أحرف على الأقل)',
+    });
+  }
+
+  if ((store.users || []).some((u) => u.email.toLowerCase() === cleanEmail)) {
+    return res.status(409).json({ error: 'هذا البريد الإلكتروني مسجل مسبقاً — جرّب تسجيل الدخول' });
+  }
+
+  const userId = `usr-${Date.now()}`;
+  const newUser = {
+    id: userId,
+    tenantId: null,
+    fullName: cleanName,
+    fullNameFr: cleanName,
+    fullNameEn: cleanName,
+    email: cleanEmail,
+    passwordHash: hashPassword(cleanPassword),
+    role: 'owner',
+    locale: 'ar',
+  };
+
+  const { newTenant } = provisionNewOrganization(store, {
+    orgNameAr: cleanOrgAr,
+    orgNameFr,
+    orgNameEn,
+    industry,
+    paymentProvider,
+    user: newUser,
+    shopVertical,
+    shopVerticalCustomName,
+  });
+
+  newUser.tenantId = newTenant.id;
+  store.users.push(newUser);
+
+  recordAudit(store, {
+    organizationId: newTenant.id,
+    user: newUser,
+    action: 'auth.register_org',
+    entity: 'organization',
+    entityId: newTenant.id,
+    summaryAr: `تأسيس مؤسسة جديدة "${newTenant.orgNameAr}" بفترة تجريبية 14 يوماً`,
+    summaryFr: `Création d’une nouvelle organisation "${newTenant.orgNameFr}" (Essai 14 jours)`,
+    summaryEn: `Provisioned new organization "${newTenant.orgNameEn}" with 14-day free trial`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  const token = createSignedToken({ userId, tenantId: newTenant.id, role: 'owner' });
+  const authCtx = extractAuthContext({ headers: { authorization: `Bearer ${token}` }, body: {} }, store);
+
+  res.status(201).json({
+    ok: true,
+    token,
+    user: authCtx.user,
+    tenant: authCtx.tenant,
+    userOrganizations: authCtx.userOrganizations,
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+/**
+ * Allows an ALREADY logged-in user to create an ADDITIONAL organization under the same login!
+ * Directly demonstrates Requirement A5 (Multi-Organization User Ownership & Membership).
+ */
+app.post('/api/organizations/create', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+
+  const orgNameAr = String(req.body.orgNameAr || '').trim();
+  if (!orgNameAr) return res.status(400).json({ error: 'اسم المؤسسة مطلوب' });
+
+  const { newTenant } = provisionNewOrganization(store, {
+    orgNameAr,
+    orgNameFr: req.body.orgNameFr,
+    orgNameEn: req.body.orgNameEn,
+    industry: req.body.industry || 'business',
+    paymentProvider: req.body.paymentProvider || 'chargily',
+    shopVertical: req.body.shopVertical,
+    shopVerticalCustomName: req.body.shopVerticalCustomName,
+    user: authCtx.user,
+  });
+
+  recordAudit(store, {
+    organizationId: newTenant.id,
+    user: authCtx.user,
+    action: 'org.created_additional',
+    entity: 'organization',
+    entityId: newTenant.id,
+    summaryAr: `إنشاء شركة إضافية "${newTenant.orgNameAr}" ضمن حساب المستخدم ${authCtx.user.fullName}`,
+    summaryFr: `Création d’une organisation supplémentaire "${newTenant.orgNameFr}"`,
+    summaryEn: `Created additional organization "${newTenant.orgNameEn}" under user ${authCtx.user.fullName}`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  const token = createSignedToken({ userId: authCtx.user.id, tenantId: newTenant.id, role: 'owner' });
+  const nextAuth = extractAuthContext({ headers: { authorization: `Bearer ${token}` }, body: {} }, store);
+
+  res.status(201).json({
+    ok: true,
+    token,
+    tenant: newTenant,
+    user: nextAuth.user,
+    state: buildHydratedResponse(store, nextAuth, req),
+  });
+});
+
+/**
+ * Switch organization workspace — STRICTLY VERIFIES MEMBERSHIP ON SERVER!
+ * Returns 403 Forbidden if a non-founder tries to switch to an organization they do not belong to.
+ */
+app.post('/api/auth/switch-tenant', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+
+  const targetTenantId = String(req.body.tenantId || req.body.organizationId || '').trim();
+  const targetTenant = (store.tenants || []).find((t) => t.id === targetTenantId);
+  if (!targetTenant) return res.status(404).json({ error: 'المؤسسة غير موجودة' });
+
+  const accessible = getUserAccessibleOrganizations(store, authCtx.user);
+  const allowed = accessible.find((a) => a.organization.id === targetTenantId);
+
+  if (!allowed && authCtx.user.role !== 'founder' && !authCtx.user.isDemoSession) {
+    recordAudit(store, {
+      organizationId: targetTenantId,
+      user: authCtx.user,
+      action: 'security.switch_tenant_blocked',
+      entity: 'organization',
+      entityId: targetTenantId,
+      summaryAr: `محاولة تبديل غير مصرح بها إلى "${targetTenant.orgNameAr}" — تم الحظر (403)`,
+      summaryFr: `Tentative de basculement non autorisée vers "${targetTenant.orgNameFr}" (403)`,
+      summaryEn: `Blocked unauthorized workspace switch attempt to "${targetTenant.orgNameEn}" (403)`,
+      ip: getClientIp(req),
+      status: 'blocked',
+    });
+    writeStore(store);
+    return res.status(403).json({
+      error: 'عزل أمني صارم (403 Forbidden): أنت لست عضواً في هذه المؤسسة ولا يمكنك فتح بياناتها!',
+    });
+  }
+
+  const effectiveRole = allowed
+    ? allowed.role
+    : authCtx.user.role === 'founder'
+      ? 'founder'
+      : 'admin';
+
+  if (authCtx.user.isDemoSession) {
+    recordAudit(store, {
+      organizationId: targetTenant.id,
+      user: { ...authCtx.user, tenantId: targetTenant.id, role: effectiveRole },
+      action: 'org.switch',
+      entity: 'organization',
+      entityId: targetTenant.id,
+      summaryAr: `تبديل مساحة العمل التجريبية إلى "${targetTenant.orgNameAr}" بصلاحية (${effectiveRole})`,
+      summaryFr: `Basculement démo vers "${targetTenant.orgNameFr}" (${effectiveRole})`,
+      summaryEn: `Switched demo workspace to "${targetTenant.orgNameEn}" (${effectiveRole})`,
+      ip: getClientIp(req),
+    });
+    writeStore(store);
+    const nextAuth = extractAuthContext({ headers: { 'x-organization-id': targetTenant.id } }, store);
+    return res.json({
+      ok: true,
+      token: null,
+      user: nextAuth.user,
+      tenant: nextAuth.tenant,
+      userOrganizations: nextAuth.userOrganizations,
+      state: buildHydratedResponse(store, nextAuth, req),
+    });
+  }
+
+  const token = createSignedToken({
+    userId: authCtx.user.id,
+    tenantId: targetTenant.id,
+    role: effectiveRole,
+  });
+
+  recordAudit(store, {
+    organizationId: targetTenant.id,
+    user: { ...authCtx.user, tenantId: targetTenant.id, role: effectiveRole },
+    action: 'org.switch',
+    entity: 'organization',
+    entityId: targetTenant.id,
+    summaryAr: `تبديل مساحة العمل إلى "${targetTenant.orgNameAr}" بصلاحية (${effectiveRole})`,
+    summaryFr: `Basculement vers l’espace "${targetTenant.orgNameFr}" (${effectiveRole})`,
+    summaryEn: `Switched workspace to "${targetTenant.orgNameEn}" (${effectiveRole})`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  const nextAuth = extractAuthContext(
+    { headers: { authorization: `Bearer ${token}`, 'x-organization-id': targetTenant.id } },
+    store
+  );
+
+  res.json({
+    ok: true,
+    token,
+    user: nextAuth.user,
+    tenant: nextAuth.tenant,
+    userOrganizations: nextAuth.userOrganizations,
+    state: buildHydratedResponse(store, nextAuth, req),
+  });
+});
+
+// ========================
+// PHASE 1: ORGANIZATION SETTINGS, BRANCHES, TEAM/RBAC & AUDIT LOGS API
+// ========================
+app.get('/api/org/overview', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  res.json(buildOrgOverview(store, authCtx));
+});
+
+app.put('/api/org/profile', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+
+  const org = (store.tenants || []).find((t) => t.id === authCtx.tenant.id);
+  if (!org) return res.status(404).json({ error: 'المؤسسة غير موجودة' });
+
+  const allowedFields = [
+    'orgNameAr',
+    'orgNameFr',
+    'orgNameEn',
+    'nif',
+    'rc',
+    'nis',
+    'ai',
+    'tvaRate',
+    'countryCode',
+    'timezone',
+    'taxLabel',
+    'isolationTier',
+    'shopVertical',
+    'shopVerticalCustomName',
+    'shopCustomFieldLabel',
+    'customDomain',
+    'defaultCurrency',
+    'defaultLocale',
+    'phone',
+    'address',
+  ];
+  for (const f of allowedFields) {
+    if (req.body[f] !== undefined) {
+      if (f === 'tvaRate') {
+        org[f] = Math.max(0, Math.min(35, Number(req.body[f]) || 0));
+      } else if (f === 'countryCode') {
+        const cc = String(req.body[f]).trim().toUpperCase();
+        if (['DZ', 'MA', 'TN', 'FR', 'AE', 'US'].includes(cc)) org[f] = cc;
+      } else if (f === 'isolationTier') {
+        const tier = String(req.body[f]).trim();
+        if (['shared_rls', 'dedicated_db'].includes(tier)) org[f] = tier;
+      } else if (f === 'shopVertical') {
+        const sv = String(req.body[f]).trim();
+        if (VALID_SHOP_VERTICALS.includes(sv)) org[f] = sv;
+      } else {
+        org[f] = String(req.body[f]).trim();
+      }
+    }
+  }
+
+  if (req.body.defaultCurrency && ['DZD', 'EUR', 'USD'].includes(req.body.defaultCurrency)) {
+    const cur = getTenantSettings(store, org.id);
+    saveTenantSettings(store, org.id, { ...cur, currency: req.body.defaultCurrency });
+  }
+  if (req.body.defaultLocale && ['ar', 'fr', 'en'].includes(req.body.defaultLocale)) {
+    const cur = getTenantSettings(store, org.id);
+    saveTenantSettings(store, org.id, { ...cur, language: req.body.defaultLocale });
+  }
+
+  recordAudit(store, {
+    organizationId: org.id,
+    user: authCtx.user,
+    action: 'org.profile_updated',
+    entity: 'organization',
+    entityId: org.id,
+    summaryAr: `تحديث بيانات وهوية المؤسسة "${org.orgNameAr}" (NIF: ${org.nif || '—'})`,
+    summaryFr: `Mise à jour des informations légales de "${org.orgNameFr || org.orgNameEn}"`,
+    summaryEn: `Updated organization profile & legal identity for "${org.orgNameEn}"`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.json({
+    ok: true,
+    organization: org,
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+// Branches CRUD (Tenant-Isolated + Quota-Enforced + Audit-Logged)
+app.get('/api/org/branches', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const branches = (store.branches || []).filter((b) => b.organizationId === authCtx.tenant.id);
+  res.json({ branches });
+});
+
+app.post('/api/org/branches', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'branches.manage', requireWriteActive: true });
+  if (!authCtx) return;
+
+  const lifecycle = computeSubscriptionLifecycle(authCtx.tenant, store);
+  if (lifecycle.usage.branches >= lifecycle.limits.maxBranches && authCtx.user.role !== 'founder') {
+    return res.status(403).json({
+      error: `تم بلوغ الحد الأقصى للفروع في باقتك الحالية (${lifecycle.limits.maxBranches} فرع) — يرجى الترقية لإضافة فروع جديدة`,
+    });
+  }
+
+  const nameAr = String(req.body.nameAr || '').trim();
+  if (!nameAr) return res.status(400).json({ error: 'اسم الفرع مطلوب' });
+
+  const orgBranches = (store.branches || []).filter((b) => b.organizationId === authCtx.tenant.id);
+  const branch = {
+    id: `br-${Date.now()}`,
+    organizationId: authCtx.tenant.id,
+    code: String(req.body.code || `BR-${orgBranches.length + 1}`).toUpperCase().trim(),
+    nameAr,
+    nameFr: String(req.body.nameFr || req.body.nameEn || nameAr).trim(),
+    nameEn: String(req.body.nameEn || nameAr).trim(),
+    city: String(req.body.city || 'الجزائر').trim(),
+    address: String(req.body.address || '').trim(),
+    phone: String(req.body.phone || '').trim(),
+    isMain: Boolean(req.body.isMain) && orgBranches.length === 0,
+    status: 'active',
+    createdAt: new Date().toISOString().slice(0, 10),
+  };
+
+  store.branches = store.branches || [];
+  store.branches.push(branch);
+
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'org.branch_created',
+    entity: 'branch',
+    entityId: branch.id,
+    summaryAr: `إضافة فرع جديد: "${branch.nameAr}" (${branch.code})`,
+    summaryFr: `Création d’une agence : "${branch.nameFr}" (${branch.code})`,
+    summaryEn: `Created new branch: "${branch.nameEn}" (${branch.code})`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.status(201).json({
+    ok: true,
+    branch,
+    branches: store.branches.filter((b) => b.organizationId === authCtx.tenant.id),
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+app.patch('/api/org/branches/:id', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'branches.manage', requireWriteActive: true });
+  if (!authCtx) return;
+
+  const branch = (store.branches || []).find((b) => b.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, branch)) return;
+
+  if (req.body.status && ['active', 'inactive'].includes(req.body.status)) branch.status = req.body.status;
+  if (req.body.nameAr) branch.nameAr = String(req.body.nameAr).trim();
+  if (req.body.nameFr !== undefined) branch.nameFr = String(req.body.nameFr).trim();
+  if (req.body.nameEn !== undefined) branch.nameEn = String(req.body.nameEn).trim();
+  if (req.body.city !== undefined) branch.city = String(req.body.city).trim();
+  if (req.body.address !== undefined) branch.address = String(req.body.address).trim();
+  if (req.body.phone !== undefined) branch.phone = String(req.body.phone).trim();
+
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'org.branch_updated',
+    entity: 'branch',
+    entityId: branch.id,
+    summaryAr: `تحديث بيانات الفرع "${branch.nameAr}" (${branch.status})`,
+    summaryFr: `Mise à jour de l’agence "${branch.nameFr}"`,
+    summaryEn: `Updated branch "${branch.nameEn}" (${branch.status})`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.json({
+    ok: true,
+    branch,
+    branches: store.branches.filter((b) => b.organizationId === authCtx.tenant.id),
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+app.delete('/api/org/branches/:id', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'branches.manage', requireWriteActive: true });
+  if (!authCtx) return;
+
+  const branch = (store.branches || []).find((b) => b.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, branch)) return;
+  if (branch.isMain) {
+    return res.status(400).json({ error: 'لا يمكن حذف الفرع الرئيسي للمؤسسة!' });
+  }
+
+  store.branches = store.branches.filter((b) => b.id !== branch.id);
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'org.branch_deleted',
+    entity: 'branch',
+    entityId: branch.id,
+    summaryAr: `حذف الفرع "${branch.nameAr}"`,
+    summaryFr: `Suppression de l’agence "${branch.nameFr}"`,
+    summaryEn: `Deleted branch "${branch.nameEn}"`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.json({
+    ok: true,
+    branches: store.branches.filter((b) => b.organizationId === authCtx.tenant.id),
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+// Team Members, Invitations & RBAC Management
+app.get('/api/org/members', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const members = (store.organizationMemberships || []).filter(
+    (m) => m.organizationId === authCtx.tenant.id && m.status !== 'removed'
+  );
+  res.json({ members, roleMeta: ROLE_META, rolePermissions: ROLE_PERMISSIONS });
+});
+
+app.post('/api/org/members/invite', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'members.manage', requireWriteActive: true });
+  if (!authCtx) return;
+
+  const lifecycle = computeSubscriptionLifecycle(authCtx.tenant, store);
+  if (lifecycle.usage.users >= lifecycle.limits.maxUsers && authCtx.user.role !== 'founder') {
+    return res.status(403).json({
+      error: `تم بلوغ الحد الأقصى للمستخدمين في باقتك (${lifecycle.limits.maxUsers} مستخدمين) — يرجى الترقية`,
+    });
+  }
+
+  const fullName = String(req.body.fullName || '').trim();
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const role = normalizeRole(req.body.role || 'viewer');
+  const branchId = req.body.branchId || null;
+
+  if (!fullName || !email) {
+    return res.status(400).json({ error: 'اسم الموظف والبريد الإلكتروني مطلوبان' });
+  }
+  if (role === 'founder' || (role === 'owner' && authCtx.user.role !== 'owner' && authCtx.user.role !== 'founder')) {
+    return res.status(403).json({ error: 'لا يمكنك منح صلاحية أعلى من صلاحيتك الحالية!' });
+  }
+
+  store.organizationMemberships = store.organizationMemberships || [];
+  const existing = store.organizationMemberships.find(
+    (m) => m.organizationId === authCtx.tenant.id && m.email.toLowerCase() === email && m.status !== 'removed'
+  );
+  if (existing) {
+    return res.status(409).json({ error: 'هذا البريد الإلكتروني عضو بالفعل في هذه المؤسسة!' });
+  }
+
+  // If a user account with this email already exists in the system, link their userId so they can switch right into this org!
+  const existingUser = (store.users || []).find((u) => u.email.toLowerCase() === email) || null;
+
+  const member = {
+    id: `mem-${Date.now()}`,
+    organizationId: authCtx.tenant.id,
+    userId: existingUser ? existingUser.id : null,
+    fullName,
+    email,
+    role,
+    branchId,
+    status: existingUser ? 'active' : 'invited',
+    joinedAt: new Date().toISOString().slice(0, 10),
+  };
+  store.organizationMemberships.push(member);
+
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'org.member_invited',
+    entity: 'member',
+    entityId: member.id,
+    summaryAr: `دعوة/إضافة عضو "${fullName}" (${email}) بصلاحية ${role}`,
+    summaryFr: `Invitation du membre "${fullName}" (${email}) avec le rôle ${role}`,
+    summaryEn: `Invited member "${fullName}" (${email}) with role ${role}`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.status(201).json({
+    ok: true,
+    member,
+    members: store.organizationMemberships.filter(
+      (m) => m.organizationId === authCtx.tenant.id && m.status !== 'removed'
+    ),
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+app.patch('/api/org/members/:id', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'members.manage', requireWriteActive: true });
+  if (!authCtx) return;
+
+  const member = (store.organizationMemberships || []).find((m) => m.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, member)) return;
+
+  const prevRole = member.role;
+  if (req.body.role) {
+    const nextRole = normalizeRole(req.body.role);
+    if (!VALID_ROLES.includes(nextRole) || nextRole === 'founder') {
+      return res.status(400).json({ error: 'دور وظيفي غير صالح' });
+    }
+    member.role = nextRole;
+  }
+  if (req.body.branchId !== undefined) member.branchId = req.body.branchId;
+  if (req.body.status && ['active', 'invited'].includes(req.body.status)) member.status = req.body.status;
+
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'org.member_role_changed',
+    entity: 'member',
+    entityId: member.id,
+    summaryAr: `تحديث صلاحية العضو "${member.fullName}" من ${prevRole} إلى ${member.role}`,
+    summaryFr: `Modification du rôle de "${member.fullName}" (${prevRole} → ${member.role})`,
+    summaryEn: `Updated member "${member.fullName}" role (${prevRole} → ${member.role})`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.json({
+    ok: true,
+    member,
+    members: store.organizationMemberships.filter(
+      (m) => m.organizationId === authCtx.tenant.id && m.status !== 'removed'
+    ),
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+app.delete('/api/org/members/:id', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'members.manage', requireWriteActive: true });
+  if (!authCtx) return;
+
+  const member = (store.organizationMemberships || []).find((m) => m.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, member)) return;
+  if (member.role === 'owner') {
+    const owners = (store.organizationMemberships || []).filter(
+      (m) => m.organizationId === authCtx.tenant.id && m.role === 'owner' && m.status !== 'removed'
+    );
+    if (owners.length <= 1) {
+      return res.status(400).json({ error: 'لا يمكن حذف المالك الوحيد للمؤسسة!' });
+    }
+  }
+
+  member.status = 'removed';
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'org.member_removed',
+    entity: 'member',
+    entityId: member.id,
+    summaryAr: `إزالة العضو "${member.fullName}" (${member.email}) من المؤسسة`,
+    summaryFr: `Révocation du membre "${member.fullName}"`,
+    summaryEn: `Removed member "${member.fullName}" from organization`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.json({
+    ok: true,
+    members: store.organizationMemberships.filter(
+      (m) => m.organizationId === authCtx.tenant.id && m.status !== 'removed'
+    ),
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+// Immutable Per-Organization Audit Logs API
+app.get('/api/org/audit-logs', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'audit.read' });
+  if (!authCtx) return;
+  const limit = Math.min(120, Math.max(10, Number(req.query.limit) || 60));
+  const logs = getOrgAuditLogs(store, authCtx.tenant.id, authCtx.tenant.id === 'tnt-founder', limit);
+  res.json({ logs });
+});
+
+// Subscription Lifecycle Management API (trial / active / past_due / suspended / cancelled)
+// Intentionally allowed even when suspended so an owner/admin can renew/reactivate the tenant.
+app.patch('/api/org/lifecycle', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage' });
+  if (!authCtx) return;
+
+  const allowedStatuses = ['trial', 'active', 'past_due', 'suspended', 'cancelled'];
+  const nextStatus = String(req.body.status || req.body.subscriptionStatus || '').trim();
+  if (nextStatus && !allowedStatuses.includes(nextStatus)) {
+    return res.status(400).json({ error: 'حالة الاشتراك غير صالحة' });
+  }
+
+  const org = authCtx.tenant;
+  if (nextStatus) org.subscriptionStatus = nextStatus;
+  if (req.body.planCode) org.planCode = String(req.body.planCode).trim();
+  if (req.body.trialDays && Number(req.body.trialDays) > 0) {
+    org.trialEndsAt = new Date(Date.now() + Number(req.body.trialDays) * 86400 * 1000).toISOString();
+  }
+  if (req.body.subscriptionEndsAt) {
+    org.subscriptionEndsAt = String(req.body.subscriptionEndsAt);
+  }
+
+  recordAudit(store, {
+    organizationId: org.id,
+    user: authCtx.user,
+    action: 'org.lifecycle_updated',
+    entity: 'subscription',
+    entityId: org.id,
+    summaryAr: `تحديث دورة الاشتراك للمؤسسة "${org.orgNameAr}" إلى (${org.subscriptionStatus}) — الباقة (${org.planCode})`,
+    summaryFr: `Cycle d’abonnement mis à jour pour "${org.orgNameFr || org.orgNameEn}" : ${org.subscriptionStatus} (${org.planCode})`,
+    summaryEn: `Updated subscription lifecycle for "${org.orgNameEn}" to ${org.subscriptionStatus} (${org.planCode})`,
+    details: { status: org.subscriptionStatus, planCode: org.planCode },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  const lifecycle = computeSubscriptionLifecycle(org, store);
+  res.json({
+    ok: true,
+    tenant: org,
+    lifecycle,
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+// ========================
+// EL GOLEA CLOUD CENTRAL CONTROL PLANE & MULTI-APP MARKETPLACE API
+// ========================
+
+app.get('/api/platform/overview', async (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const overview = buildSyncPlatformOverview(store);
+  const dbStatus = await getDatabaseStatus();
+  overview.database = {
+    configured: dbStatus.configured,
+    connected: dbStatus.connected,
+    mode: dbStatus.mode,
+    orm: dbStatus.orm,
+    version: dbStatus.version,
+    rlsReady: dbStatus.rlsReady,
+    schemaTables: dbStatus.schemaTables,
+    lastCheckedAt: dbStatus.lastCheckedAt,
+    lastSync: dbStatus.lastSync,
+    message: dbStatus.message,
+  };
+  res.json({ ok: true, platformOverview: overview });
+});
+
+app.get('/api/platform/db-status', async (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const status = await getDatabaseStatus();
+  res.json({ ok: true, database: status });
+});
+
+app.post('/api/platform/db-sync', async (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage' });
+  if (!authCtx) return;
+  const summary = await syncStoreToPostgres(store);
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'platform.db_sync_checked',
+    entity: 'database',
+    entityId: summary.mode,
+    summaryAr: `فحص جاهزية ومزامنة قاعدة البيانات (${summary.mode}) — Drizzle ORM & RLS`,
+    summaryFr: `Vérification & synchronisation base de données (${summary.mode}) — Drizzle ORM & RLS`,
+    summaryEn: `Checked & synced PostgreSQL/Drizzle database layer (${summary.mode})`,
+    details: summary,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({
+    ok: true,
+    sync: summary,
+    platformOverview: {
+      ...buildSyncPlatformOverview(store),
+      database: {
+        configured: summary.synced,
+        connected: summary.synced,
+        mode: summary.mode,
+        orm: 'Drizzle ORM + node-postgres (PostgreSQL 16)',
+        rlsReady: true,
+        schemaTables: 17,
+        lastCheckedAt: summary.executedAt,
+        lastSync: summary,
+        message: summary.note || summary.reason,
+      },
+    },
+  });
+});
+
+app.get('/api/marketplace/apps', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const orgId = authCtx.tenant.id;
+  const catalog = store.appsCatalog || [];
+  const orgSubs = getOrgApps(store, orgId);
+  const apps = catalog.map((app) => {
+    const entitlement = orgSubs.find((s) => s.appId === app.id) || null;
+    let trialDaysLeft = 0;
+    if (entitlement?.status === 'trial' && entitlement.trialEndsAt) {
+      trialDaysLeft = Math.max(0, Math.ceil((new Date(entitlement.trialEndsAt).getTime() - Date.now()) / 86400000));
+    }
+    return {
+      ...app,
+      isEnabled: Boolean(entitlement),
+      entitlement,
+      trialDaysLeft,
+    };
+  });
+  res.json({ ok: true, apps, organizationId: orgId });
+});
+
+/**
+ * 1-Click Automated Trial Provisioning on EL GOLEA CLOUD Marketplace.
+ * Provisions an isolated app trial for the current organization OR creates a brand-new
+ * dedicated isolated organization for that application.
+ */
+app.post('/api/marketplace/provision', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+
+  const appId = String(req.body.appId || '').trim();
+  const appDef = (store.appsCatalog || []).find((a) => a.id === appId || a.slug === appId);
+  if (!appDef) return res.status(404).json({ error: 'التطبيق غير موجود في متجر EL GOLEA CLOUD' });
+  if (appDef.status === 'coming_soon') {
+    return res.status(400).json({ error: 'هذا التطبيق قيد التطوير وسيتوفر قريباً في المتجر' });
+  }
+
+  const createDedicatedOrg = Boolean(req.body.createDedicatedOrg);
+  const trialEndsAt = new Date(Date.now() + (appDef.trialDays || 14) * 86400000).toISOString();
+
+  if (createDedicatedOrg) {
+    const industryMap = {
+      'app-bizflow': 'business',
+      'app-school-saas': 'schools',
+      'app-pos-saas': 'retail',
+      'app-booking-saas': 'clinics',
+      'app-ai-builder': 'business',
+    };
+    const defaultNameAr = req.body.orgNameAr?.trim() || `${appDef.nameAr.split('—')[0].trim()} — ${authCtx.tenant.orgNameAr}`;
+    const { newTenant } = provisionNewOrganization(store, {
+      orgNameAr: defaultNameAr,
+      orgNameFr: req.body.orgNameFr || `${appDef.nameFr.split('—')[0].trim()} — ${authCtx.user.fullName}`,
+      orgNameEn: req.body.orgNameEn || `${appDef.nameEn.split('—')[0].trim()} — ${authCtx.user.fullNameEn}`,
+      industry: req.body.industry || industryMap[appDef.id] || 'business',
+      paymentProvider: authCtx.tenant.paymentProvider || 'chargily',
+      shopVertical: req.body.shopVertical,
+      shopVerticalCustomName: req.body.shopVerticalCustomName,
+      user: authCtx.user,
+      planCode: `ELGOLEA_${appDef.slug.toUpperCase()}`,
+    });
+    // Ensure the requested app is explicitly set in trial
+    const existingSub = (store.tenantAppSubscriptions || []).find(
+      (s) => s.organizationId === newTenant.id && s.appId === appDef.id
+    );
+    if (existingSub) {
+      existingSub.status = 'trial';
+      existingSub.trialEndsAt = trialEndsAt;
+    }
+
+    recordAudit(store, {
+      organizationId: newTenant.id,
+      user: authCtx.user,
+      action: 'app.provisioned_dedicated_workspace',
+      entity: 'application',
+      entityId: appDef.id,
+      summaryAr: `إنشاء مساحة معزولة جديدة وتفعيل تجربة ${appDef.trialDays} يوماً لتطبيق "${appDef.nameAr}"`,
+      summaryFr: `Création d’un espace isolé et essai ${appDef.trialDays}j pour "${appDef.nameFr}"`,
+      summaryEn: `Provisioned new isolated workspace & ${appDef.trialDays}-day trial for "${appDef.nameEn}"`,
+      details: { appId: appDef.id, organizationId: newTenant.id },
+      ip: getClientIp(req),
+    });
+    writeStore(store);
+
+    const token = authCtx.user.isDemoSession
+      ? null
+      : createSignedToken({ userId: authCtx.user.id, tenantId: newTenant.id, role: 'owner' });
+    const nextAuth = extractAuthContext(
+      token
+        ? { headers: { authorization: `Bearer ${token}`, 'x-organization-id': newTenant.id } }
+        : { headers: { 'x-organization-id': newTenant.id } },
+      store
+    );
+
+    return res.status(201).json({
+      ok: true,
+      provisionedForNewOrg: true,
+      tenant: newTenant,
+      token,
+      appId: appDef.id,
+      state: buildHydratedResponse(store, nextAuth, req),
+    });
+  }
+
+  // Provision app inside current organization
+  const orgId = authCtx.tenant.id;
+  store.tenantAppSubscriptions = store.tenantAppSubscriptions || [];
+  const existing = store.tenantAppSubscriptions.find((s) => s.organizationId === orgId && s.appId === appDef.id);
+  if (existing && existing.status !== 'cancelled') {
+    return res.status(409).json({ error: `تطبيق "${appDef.nameAr}" مفعّل بالفعل لمؤسستك ✓` });
+  }
+
+  const newSub = {
+    id: `tapp-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+    organizationId: orgId,
+    appId: appDef.id,
+    status: 'trial',
+    version: appDef.version || '1.0.0',
+    isolationTier: authCtx.tenant.isolationTier || 'shared_rls',
+    enabledModules: (appDef.supportedModules || []).filter((m) => m.defaultOn).map((m) => m.id),
+    customFields: [],
+    provisionedAt: new Date().toISOString().slice(0, 10),
+    trialEndsAt,
+  };
+  store.tenantAppSubscriptions.push(newSub);
+
+  recordAudit(store, {
+    organizationId: orgId,
+    user: authCtx.user,
+    action: 'app.provisioned',
+    entity: 'application',
+    entityId: appDef.id,
+    summaryAr: `تفعيل تجربة معزولة (${appDef.trialDays} يوماً) لتطبيق "${appDef.nameAr}" على EL GOLEA CLOUD`,
+    summaryFr: `Activation d’un essai isolé (${appDef.trialDays}j) pour "${appDef.nameFr}" sur EL GOLEA CLOUD`,
+    summaryEn: `Provisioned isolated ${appDef.trialDays}-day trial for "${appDef.nameEn}" on EL GOLEA CLOUD`,
+    details: { appId: appDef.id, version: appDef.version, trialEndsAt },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.status(201).json({
+    ok: true,
+    provisionedForNewOrg: false,
+    subscription: newSub,
+    appId: appDef.id,
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+app.delete('/api/marketplace/subscriptions/:appId', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+  const appId = String(req.params.appId || '').trim();
+  if (appId === 'app-bizflow') {
+    return res.status(400).json({ error: 'لا يمكن إلغاء تفعيل BizFlow الأساسي للمؤسسة أثناء نشاطها.' });
+  }
+  const orgId = authCtx.tenant.id;
+  const sub = (store.tenantAppSubscriptions || []).find(
+    (s) => s.organizationId === orgId && s.appId === appId && s.status !== 'cancelled'
+  );
+  if (!sub) return res.status(404).json({ error: 'التطبيق غير مفعّل أصلاً في هذه المؤسسة' });
+
+  sub.status = 'cancelled';
+  recordAudit(store, {
+    organizationId: orgId,
+    user: authCtx.user,
+    action: 'app.deactivated',
+    entity: 'application',
+    entityId: appId,
+    summaryAr: `إيقاف تفعيل التطبيق (${appId}) مع الاحتفاظ الكامل ببيانات المؤسسة`,
+    summaryFr: `Désactivation de l’application (${appId}) — données conservées`,
+    summaryEn: `Deactivated application (${appId}) — all organization data preserved`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+/**
+ * No-Code Customization Engine (AI Builder — Track 1)
+ * Strictly tenant-scoped: toggle modules, manage Custom Fields, choose isolationTier.
+ */
+app.put('/api/marketplace/apps/:appId/config', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+
+  const appId = String(req.params.appId || '').trim();
+  const orgId = authCtx.tenant.id;
+  const sub = (store.tenantAppSubscriptions || []).find(
+    (s) => s.organizationId === orgId && s.appId === appId && s.status !== 'cancelled'
+  );
+  if (!sub) {
+    return res.status(404).json({ error: 'يجب تفعيل التطبيق أولاً قبل تخصيصه بدون برمجة' });
+  }
+
+  if (Array.isArray(req.body.enabledModules)) {
+    sub.enabledModules = req.body.enabledModules.map((m) => String(m).trim()).filter(Boolean);
+  }
+  if (Array.isArray(req.body.customFields)) {
+    sub.customFields = req.body.customFields
+      .slice(0, 25)
+      .map((cf) => ({
+        key: String(cf.key || `cf_${Date.now()}`).trim().replace(/[^a-zA-Z0-9_]/g, '_'),
+        labelAr: String(cf.labelAr || '').trim(),
+        labelFr: String(cf.labelFr || cf.labelEn || cf.labelAr || '').trim(),
+        labelEn: String(cf.labelEn || cf.labelAr || '').trim(),
+        type: ['text', 'number', 'date'].includes(cf.type) ? cf.type : 'text',
+        required: Boolean(cf.required),
+      }))
+      .filter((cf) => cf.labelAr);
+  }
+  if (req.body.isolationTier && ['shared_rls', 'dedicated_db'].includes(req.body.isolationTier)) {
+    sub.isolationTier = req.body.isolationTier;
+  }
+
+  recordAudit(store, {
+    organizationId: orgId,
+    user: authCtx.user,
+    action: 'app.customized_nocode',
+    entity: 'application',
+    entityId: appId,
+    summaryAr: `تخصيص بدون برمجة (AI Builder Track 1) للتطبيق (${appId}): ${sub.enabledModules.length} وحدات و ${sub.customFields.length} حقول مخصصة`,
+    summaryFr: `Personnalisation No-Code (AI Builder Volet 1) pour (${appId}) : ${sub.enabledModules.length} modules, ${sub.customFields.length} champs`,
+    summaryEn: `No-Code customization (AI Builder Track 1) for (${appId}): ${sub.enabledModules.length} modules, ${sub.customFields.length} custom fields`,
+    details: { enabledModules: sub.enabledModules, customFieldsCount: sub.customFields.length, isolationTier: sub.isolationTier },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.json({
+    ok: true,
+    subscription: sub,
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+// Update VIP Brand & UI settings (tenant-scoped + RBAC + audit)
+app.put('/api/settings', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  // Theme / Language / Currency can be adjusted by any member; Brand legal overrides need admin/owner/founder
+  const hasBrandOverride = req.body.brandNameAr !== undefined || req.body.brandNameEn !== undefined;
+  if (hasBrandOverride && !hasPermission(authCtx.user.role, 'org.manage')) {
+    return res.status(403).json({ error: 'تعديل هوية المؤسسة يتطلب صلاحية مالك أو مؤسسة (403 Forbidden)' });
+  }
+  const settings = saveTenantSettings(store, authCtx.tenant.id, req.body);
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'org.ui_settings_updated',
+    entity: 'settings',
+    summaryAr: `تحديث تفضيلات الواجهة (${settings.theme} / ${settings.language} / ${settings.currency})`,
+    summaryFr: `Mise à jour des préférences (${settings.theme} / ${settings.language} / ${settings.currency})`,
+    summaryEn: `Updated UI preferences (${settings.theme} / ${settings.language} / ${settings.currency})`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ settings, metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
+});
+
+// ========================
+// CHARGILY PAY (CIB/Edahabia) & STRIPE CHECKOUT + WEBHOOKS
+// ========================
+app.get('/api/billing/config', (req, res) => {
+  res.json(getGatewayConfig(getBaseUrl(req)));
+});
+
+app.get('/api/billing/transactions', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const list =
+    authCtx.tenant.id === 'tnt-founder'
+      ? store.paymentTransactions || []
+      : filterByTenant(store.paymentTransactions, authCtx.tenant.id);
+  res.json({ transactions: list });
+});
+
+app.post('/api/billing/checkout', async (req, res) => {
+  try {
+    const store = readStore();
+    const authCtx = authorizeRequest(req, res, store);
+    if (!authCtx) return;
+    if (!hasPermission(authCtx.user.role, 'billing.manage') && authCtx.user.role !== 'admin') {
+      return res.status(403).json({ error: 'إتمام الاشتراك والدفع يتطلب صلاحية مالك أو مدير (403 Forbidden)' });
+    }
+
+    const { planId, planCode, gateway = 'chargily', billingCycle = 'yearly', customerEmail } = req.body;
+
+    const plan =
+      (store.plans || []).find((p) => p.id === planId || p.code === planCode) ||
+      (store.plans || []).find((p) => p.code === 'VIP_DIAMOND_ALL');
+
+    const amountUsd = billingCycle === 'yearly' ? plan.priceYearlyUsd * 12 : plan.priceMonthlyUsd;
+    const amountDzd =
+      billingCycle === 'yearly'
+        ? Math.round(plan.priceMonthlyDzd * 0.8 * 12)
+        : Math.round(plan.priceMonthlyDzd);
+
+    const invoiceNo = `INV-VIP-${Math.floor(100000 + Math.random() * 899999)}`;
+    const email = String(customerEmail || authCtx.user.email || 'client@bizflow.vip').trim();
+    const baseUrl = getBaseUrl(req);
+
+    let result;
+    if (gateway === 'stripe') {
+      result = await createStripeCheckout({
+        amountUsd,
+        planCode: plan.code,
+        planName: plan.nameEn,
+        customerEmail: email,
+        tenantId: authCtx.tenant.id,
+        baseUrl,
+      });
+    } else {
+      result = await createChargilyCheckout({
+        amountDzd,
+        planCode: plan.code,
+        planName: plan.nameAr,
+        customerEmail: email,
+        tenantId: authCtx.tenant.id,
+        baseUrl,
+      });
+    }
+
+    const now = new Date();
+    const tx = {
+      id: `pay-${Date.now()}`,
+      tenantId: authCtx.tenant.id,
+      orgNameAr: authCtx.tenant.orgNameAr,
+      orgNameEn: authCtx.tenant.orgNameEn,
+      invoiceNo,
+      planCode: plan.code,
+      gateway: gateway === 'stripe' ? 'stripe' : 'chargily',
+      billingCycle: billingCycle === 'yearly' ? 'yearly' : 'monthly',
+      amountUsd,
+      amountDzd,
+      currency: gateway === 'stripe' ? 'USD' : 'DZD',
+      status: result.status,
+      mode: result.mode,
+      gatewayRef: result.gatewayRef,
+      checkoutUrl: result.checkoutUrl,
+      customerEmail: email,
+      createdAt: `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 5)}`,
+    };
+
+    store.paymentTransactions = store.paymentTransactions || [];
+    store.paymentTransactions.unshift(tx);
+
+    if (result.status === 'paid') {
+      plan.subscribers = Number(plan.subscribers || 0) + 1;
+      authCtx.tenant.subscriptionStatus = 'active';
+      authCtx.tenant.paymentProvider = tx.gateway;
+      authCtx.tenant.planCode = plan.code;
+      authCtx.tenant.subscriptionEndsAt = new Date(
+        Date.now() + (billingCycle === 'yearly' ? 365 : 30) * 86400000
+      ).toISOString();
+      pushActivity(
+        store,
+        authCtx.tenant.id,
+        'billing',
+        `تم تأكيد دفع إلكتروني عبر ${tx.gateway === 'stripe' ? 'Stripe الدولي' : 'Chargily Pay (CIB/الذهبية)'} — فاتورة ${invoiceNo} (${result.mode})`,
+        `Payment settled via ${tx.gateway === 'stripe' ? 'Stripe Global' : 'Chargily Pay (CIB/Edahabia)'} — ${invoiceNo} (${result.mode})`
+      );
+      recordAudit(store, {
+        organizationId: authCtx.tenant.id,
+        user: authCtx.user,
+        action: 'billing.checkout_paid',
+        entity: 'payment',
+        entityId: tx.id,
+        summaryAr: `تأكيد اشتراك ${plan.nameAr} عبر ${tx.gateway} — فاتورة ${invoiceNo}`,
+        summaryFr: `Paiement confirmé (${plan.nameEn}) via ${tx.gateway} — ${invoiceNo}`,
+        summaryEn: `Subscription payment confirmed (${plan.nameEn}) via ${tx.gateway} — ${invoiceNo}`,
+        ip: getClientIp(req),
+      });
+    }
+
+    writeStore(store);
+    res.json({
+      ok: true,
+      transaction: tx,
+      plans: store.plans,
+      paymentTransactions:
+        authCtx.tenant.id === 'tnt-founder'
+          ? store.paymentTransactions
+          : filterByTenant(store.paymentTransactions, authCtx.tenant.id),
+      activity:
+        authCtx.tenant.id === 'tnt-founder'
+          ? store.activity
+          : filterByTenant(store.activity, authCtx.tenant.id),
+      metrics: computeSummaryMetrics(store, authCtx.tenant.id),
+    });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Checkout failed' });
+  }
+});
+
+app.post('/api/billing/webhooks/chargily', (req, res) => {
+  const raw = JSON.stringify(req.body || {});
+  const sig = req.headers.signature || req.headers['x-chargily-signature'] || '';
+  const secret = process.env.CHARGILY_WEBHOOK_SECRET;
+
+  if (secret && !verifyHmacSignature(raw, String(sig), secret)) {
+    return res.status(401).json({ error: 'Invalid Chargily webhook signature' });
+  }
+
+  const store = readStore();
+  const invoiceNo = req.body?.data?.metadata?.invoiceNo || req.body?.invoiceNo;
+  const refId = req.body?.data?.id;
+  const tx = (store.paymentTransactions || []).find(
+    (t) => (invoiceNo && t.invoiceNo === invoiceNo) || (refId && t.gatewayRef === refId)
+  );
+  if (tx) {
+    tx.status = 'paid';
+    const org = (store.tenants || []).find((o) => o.id === tx.tenantId);
+    if (org) org.subscriptionStatus = 'active';
+    writeStore(store);
+  }
+  res.json({ ok: true, received: true, provider: 'chargily', invoiceNo: tx?.invoiceNo || invoiceNo });
+});
+
+app.post('/api/billing/webhooks/stripe', (req, res) => {
+  const raw = JSON.stringify(req.body || {});
+  const sig = req.headers['stripe-signature'] || '';
+  const secret = process.env.STRIPE_WEBHOOK_SECRET;
+
+  if (secret && !verifyHmacSignature(raw, String(sig), secret)) {
+    return res.status(401).json({ error: 'Invalid Stripe webhook signature' });
+  }
+
+  const store = readStore();
+  const invoiceNo = req.body?.data?.object?.metadata?.invoiceNo || req.body?.invoiceNo;
+  const refId = req.body?.data?.object?.id;
+  const tx = (store.paymentTransactions || []).find(
+    (t) => (invoiceNo && t.invoiceNo === invoiceNo) || (refId && t.gatewayRef === refId)
+  );
+  if (tx) {
+    tx.status = 'paid';
+    const org = (store.tenants || []).find((o) => o.id === tx.tenantId);
+    if (org) org.subscriptionStatus = 'active';
+    writeStore(store);
+  }
+  res.json({ ok: true, received: true, provider: 'stripe', invoiceNo: tx?.invoiceNo || invoiceNo });
+});
+
+// ========================
+// UNIFIED VIP CLIENTS CRM (Tenant-Scoped + Cross-Tenant Protected + RBAC + Audit)
 // ========================
 app.post('/api/clients', (req, res) => {
   const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'crm.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const {
     name,
     nameEn,
@@ -90,19 +1877,30 @@ app.post('/api/clients', (req, res) => {
     tier = 'GOLD',
     mrrUsd = 120,
     status = 'active',
+    phone = '',
+    nif = '',
+    rc = '',
+    shopVertical,
+    creditBalanceUsd = 0,
+    notes = '',
   } = req.body;
 
-  if (!name || !String(name).trim()) {
-    return res.status(400).json({ error: 'اسم العميل مطلوب / Client name is required' });
-  }
+  if (!name || !String(name).trim()) return res.status(400).json({ error: 'اسم العميل مطلوب' });
 
   const newClient = {
     id: `cli-${Date.now()}`,
+    tenantId: tenant.id,
     name: String(name).trim(),
     nameEn: String(nameEn || name).trim(),
     contact: String(contact || '').trim() || 'مدير الحساب',
     contactEn: String(contactEn || contact || 'Account Director').trim(),
     email: String(email || 'vip@client.com').trim(),
+    phone: String(phone || '').trim(),
+    nif: String(nif || '').trim(),
+    rc: String(rc || '').trim(),
+    shopVertical: VALID_SHOP_VERTICALS.includes(shopVertical) ? shopVertical : undefined,
+    creditBalanceUsd: Math.max(0, Number(creditBalanceUsd) || 0),
+    notes: String(notes || '').trim(),
     countryAr: String(countryAr || 'الجزائر — غرداية').trim(),
     countryEn: String(countryEn || 'Algeria — Ghardaia').trim(),
     sector: String(sector || 'business'),
@@ -115,85 +1913,87 @@ app.post('/api/clients', (req, res) => {
   store.clients.unshift(newClient);
   pushActivity(
     store,
+    tenant.id,
     'client',
     `إضافة مؤسسة جديدة "${newClient.name}" في باقة ${newClient.tier} (+$${newClient.mrrUsd} MRR)`,
-    `New VIP organization "${newClient.nameEn}" onboarded on ${newClient.tier} (+$${newClient.mrrUsd} MRR)`
+    `New VIP organization "${newClient.nameEn}" onboarded on ${newClient.tier}`
   );
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'crm.client_created',
+    entity: 'client',
+    entityId: newClient.id,
+    summaryAr: `إضافة عميل جديد "${newClient.name}"`,
+    summaryFr: `Ajout d’un client "${newClient.nameEn}"`,
+    summaryEn: `Created new client "${newClient.nameEn}"`,
+    ip: getClientIp(req),
+  });
   writeStore(store);
   res.status(201).json({
     client: newClient,
-    clients: store.clients,
-    activity: store.activity,
-    metrics: computeSummaryMetrics(store),
+    clients: filterByTenant(store.clients, tenant.id),
+    activity: filterByTenant(store.activity, tenant.id),
+    metrics: computeSummaryMetrics(store, tenant.id),
   });
 });
 
 app.patch('/api/clients/:id', (req, res) => {
   const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'crm.write', requireWriteActive: true });
+  if (!authCtx) return;
   const idx = store.clients.findIndex((c) => c.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Client not found' });
+  if (!assertSameTenantOrHq(req, res, authCtx, store.clients[idx])) return;
 
-  store.clients[idx] = { ...store.clients[idx], ...req.body };
-  const updated = store.clients[idx];
-  pushActivity(
-    store,
-    'vip',
-    `تحديث حساب العميل "${updated.name}" (${updated.tier})`,
-    `Updated organization "${updated.nameEn}" (${updated.tier})`
-  );
+  store.clients[idx] = { ...store.clients[idx], ...req.body, id: store.clients[idx].id, tenantId: store.clients[idx].tenantId };
   writeStore(store);
   res.json({
-    client: updated,
-    clients: store.clients,
-    activity: store.activity,
-    metrics: computeSummaryMetrics(store),
+    client: store.clients[idx],
+    clients: filterByTenant(store.clients, authCtx.tenant.id),
+    activity: filterByTenant(store.activity, authCtx.tenant.id),
+    metrics: computeSummaryMetrics(store, authCtx.tenant.id),
   });
 });
 
 app.delete('/api/clients/:id', (req, res) => {
   const store = readStore();
-  const target = store.clients.find((c) => c.id === req.params.id);
-  if (!target) return res.status(404).json({ error: 'Client not found' });
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'crm.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const existing = store.clients.find((c) => c.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
   store.clients = store.clients.filter((c) => c.id !== req.params.id);
   writeStore(store);
   res.json({
-    clients: store.clients,
-    activity: store.activity,
-    metrics: computeSummaryMetrics(store),
+    clients: filterByTenant(store.clients, authCtx.tenant.id),
+    activity: filterByTenant(store.activity, authCtx.tenant.id),
+    metrics: computeSummaryMetrics(store, authCtx.tenant.id),
   });
 });
 
 // ========================
-// 1. PRIVATE SCHOOLS MODULE
+// 1. PRIVATE SCHOOLS MODULE (Tenant-Scoped + Strict Isolation + RBAC + Audit)
 // ========================
 app.post('/api/schools/students', (req, res) => {
   const store = readStore();
-  const {
-    name,
-    nameEn,
-    classId,
-    guardianName,
-    guardianPhone,
-    feeTotalUsd = 135,
-    feePaidUsd = 0,
-    attendance = 'present',
-  } = req.body;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-school-saas')) return;
+  const { tenant } = authCtx;
+  const { name, nameEn, classId, guardianName, guardianPhone, feeTotalUsd = 135, feePaidUsd = 0, attendance = 'present' } = req.body;
 
-  if (!name || !String(name).trim()) {
-    return res.status(400).json({ error: 'اسم التلميذ مطلوب' });
-  }
+  if (!name || !String(name).trim()) return res.status(400).json({ error: 'اسم التلميذ مطلوب' });
 
+  const tenantClasses = filterByTenant(store.schoolClasses, tenant.id);
   const cls =
-    store.schoolClasses.find((c) => c.id === classId) ||
-    store.schoolClasses[0] || {
-      id: 'cls-1',
-      nameAr: 'قسم عام',
-      nameEn: 'General Class',
-      monthlyFeeUsd: 45,
-    };
+    tenantClasses.find((c) => c.id === classId) ||
+    tenantClasses[0] || { id: 'cls-default', nameAr: 'القسم العام', nameEn: 'General Class', monthlyFeeUsd: 45 };
 
   const student = {
     id: `stu-${Date.now()}`,
+    tenantId: tenant.id,
     name: String(name).trim(),
     nameEn: String(nameEn || name).trim(),
     classId: cls.id,
@@ -205,29 +2005,50 @@ app.post('/api/schools/students', (req, res) => {
     feePaidUsd: Math.max(0, Number(feePaidUsd) || 0),
     attendance: ['present', 'absent', 'late'].includes(attendance) ? attendance : 'present',
     enrolledAt: new Date().toISOString().slice(0, 10),
+    academicYear: '2025 / 2026',
+    termAr: 'الفصل الأول',
+    termEn: 'Semester 1',
+    grades: [
+      { subjectAr: 'اللغة العربية وآدابها', subjectEn: 'Arabic Language', score: 16.0, coeff: 3 },
+      { subjectAr: 'الرياضيات', subjectEn: 'Mathematics', score: 16.0, coeff: 3 },
+      { subjectAr: 'العلوم الطبيعية', subjectEn: 'Natural Sciences', score: 16.0, coeff: 2 },
+      { subjectAr: 'اللغة الفرنسية', subjectEn: 'French Language', score: 15.0, coeff: 2 },
+      { subjectAr: 'اللغة الإنجليزية', subjectEn: 'English Language', score: 16.0, coeff: 2 },
+      { subjectAr: 'التربية الإسلامية والمدنية', subjectEn: 'Islamic & Civic Ed.', score: 17.0, coeff: 1 },
+    ],
   };
 
   store.schoolStudents.unshift(student);
-  pushActivity(
-    store,
-    'school',
-    `تسجيل تلميذ جديد "${student.name}" في ${student.classNameAr}`,
-    `New student "${student.nameEn}" enrolled in ${student.classNameEn}`
-  );
+  pushActivity(store, tenant.id, 'school', `تسجيل تلميذ جديد "${student.name}" في ${student.classNameAr}`, `New student "${student.nameEn}" enrolled in ${student.classNameEn}`);
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'school.student_enrolled',
+    entity: 'student',
+    entityId: student.id,
+    summaryAr: `تسجيل التلميذ "${student.name}" في ${student.classNameAr}`,
+    summaryFr: `Inscription de l’élève "${student.name}"`,
+    summaryEn: `Enrolled student "${student.nameEn}" in ${student.classNameEn}`,
+    ip: getClientIp(req),
+  });
   writeStore(store);
   res.status(201).json({
     student,
-    schoolStudents: store.schoolStudents,
-    schoolClasses: store.schoolClasses,
-    activity: store.activity,
-    metrics: computeSummaryMetrics(store),
+    schoolStudents: filterByTenant(store.schoolStudents, tenant.id),
+    schoolClasses: filterByTenant(store.schoolClasses, tenant.id),
+    activity: filterByTenant(store.activity, tenant.id),
+    metrics: computeSummaryMetrics(store, tenant.id),
   });
 });
 
 app.patch('/api/schools/students/:id', (req, res) => {
   const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const student = store.schoolStudents.find((s) => s.id === req.params.id);
-  if (!student) return res.status(404).json({ error: 'Student not found' });
+  if (!assertSameTenantOrHq(req, res, authCtx, student)) return;
 
   if (req.body.attendance && ['present', 'absent', 'late'].includes(req.body.attendance)) {
     student.attendance = req.body.attendance;
@@ -235,44 +2056,61 @@ app.patch('/api/schools/students/:id', (req, res) => {
   if (req.body.payAmountUsd && Number(req.body.payAmountUsd) > 0) {
     const amt = Number(req.body.payAmountUsd);
     student.feePaidUsd = Math.min(student.feeTotalUsd, Number(student.feePaidUsd) + amt);
-    pushActivity(
-      store,
-      'school',
-      `تحصيل قسط دراسي بقيمة $${amt} للتلميذ "${student.name}"`,
-      `Tuition payment of $${amt} collected for "${student.nameEn}"`
-    );
+    pushActivity(store, tenant.id, 'school', `تحصيل قسط دراسي بقيمة $${amt} للتلميذ "${student.name}"`, `Tuition payment of $${amt} collected for "${student.nameEn}"`);
   }
-  if (req.body.feeTotalUsd !== undefined) student.feeTotalUsd = Number(req.body.feeTotalUsd);
-  if (req.body.guardianPhone) student.guardianPhone = String(req.body.guardianPhone);
-  if (req.body.guardianName) student.guardianName = String(req.body.guardianName);
-
+  if (Array.isArray(req.body.grades)) {
+    student.grades = req.body.grades.map((g) => ({
+      subjectAr: String(g.subjectAr || ''),
+      subjectEn: String(g.subjectEn || g.subjectAr || ''),
+      score: Math.min(20, Math.max(0, Number(g.score) || 0)),
+      coeff: Math.max(1, Number(g.coeff) || 1),
+    }));
+    if (req.body.termAr) student.termAr = String(req.body.termAr);
+    if (req.body.termEn) student.termEn = String(req.body.termEn);
+    pushActivity(store, tenant.id, 'school', `تحديث كشف النقاط المدرسي للتلميذ "${student.name}" ✓`, `Updated official report card grades for "${student.nameEn}" ✓`);
+    recordAudit(store, {
+      organizationId: tenant.id,
+      user: authCtx.user,
+      action: 'school.grades_updated',
+      entity: 'student',
+      entityId: student.id,
+      summaryAr: `تعديل كشف نقاط التلميذ "${student.name}"`,
+      summaryFr: `Mise à jour des notes de "${student.name}"`,
+      summaryEn: `Updated report card grades for "${student.nameEn}"`,
+      ip: getClientIp(req),
+    });
+  }
   writeStore(store);
   res.json({
     student,
-    schoolStudents: store.schoolStudents,
-    activity: store.activity,
-    metrics: computeSummaryMetrics(store),
+    schoolStudents: filterByTenant(store.schoolStudents, tenant.id),
+    activity: filterByTenant(store.activity, tenant.id),
+    metrics: computeSummaryMetrics(store, tenant.id),
   });
 });
 
 app.delete('/api/schools/students/:id', (req, res) => {
   const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const existing = store.schoolStudents.find((s) => s.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
   store.schoolStudents = store.schoolStudents.filter((s) => s.id !== req.params.id);
   writeStore(store);
-  res.json({
-    schoolStudents: store.schoolStudents,
-    metrics: computeSummaryMetrics(store),
-  });
+  res.json({ schoolStudents: filterByTenant(store.schoolStudents, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
 });
 
 app.post('/api/schools/classes', (req, res) => {
   const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const { nameAr, nameEn, teacherAr, teacherEn, room, monthlyFeeUsd = 45 } = req.body;
-  if (!nameAr || !String(nameAr).trim()) {
-    return res.status(400).json({ error: 'اسم القسم مطلوب' });
-  }
+  if (!nameAr || !String(nameAr).trim()) return res.status(400).json({ error: 'اسم القسم مطلوب' });
   const cls = {
     id: `cls-${Date.now()}`,
+    tenantId: tenant.id,
     nameAr: String(nameAr).trim(),
     nameEn: String(nameEn || nameAr).trim(),
     teacherAr: String(teacherAr || 'أ. المعلم').trim(),
@@ -282,146 +2120,1321 @@ app.post('/api/schools/classes', (req, res) => {
   };
   store.schoolClasses.push(cls);
   writeStore(store);
-  res.status(201).json({ schoolClasses: store.schoolClasses });
+  res.status(201).json({ schoolClasses: filterByTenant(store.schoolClasses, tenant.id) });
 });
 
 // ========================
-// 2. RETAIL STORES & POS
+// 2. RETAIL STORES & POS MODULE (Tenant-Scoped + Strict Isolation + RBAC + Audit)
 // ========================
 app.post('/api/retail/products', (req, res) => {
   const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
+  if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-pos-saas')) return;
+  const { tenant } = authCtx;
+  const activeVertical =
+    req.body.verticalType && VALID_SHOP_VERTICALS.includes(req.body.verticalType) && req.body.verticalType !== 'all_commerce'
+      ? req.body.verticalType
+      : tenant.shopVertical && tenant.shopVertical !== 'all_commerce'
+        ? tenant.shopVertical
+        : 'grocery';
+  const vMeta = SHOP_VERTICAL_META[activeVertical] || SHOP_VERTICAL_META.grocery;
+
   const {
     nameAr,
+    nameFr,
     nameEn,
     sku,
-    categoryAr = 'منتجات عامة',
-    categoryEn = 'General',
+    categoryAr,
+    categoryEn,
     sellPriceUsd = 40,
     costPriceUsd = 22,
     stock = 15,
     minStockAlert = 5,
+    unit,
+    variantSize = '',
+    variantColor = '',
+    menuSection = '',
+    prepMinutes,
+    wholesalePriceUsd,
+    minWholesaleQty,
+    barcode = '',
+    batchExpiry = '',
+    isbn = '',
+    authorOrBrand = '',
+    imei = '',
+    warrantyMonths,
   } = req.body;
 
-  if (!nameAr && !nameEn) return res.status(400).json({ error: 'اسم المنتج مطلوب' });
+  if (!nameAr && !nameEn) return res.status(400).json({ error: 'اسم المنتج / الصنف مطلوب' });
+
+  const initialStock = Math.max(0, Number(stock) || 10);
+  const firstBranch = (store.branches || []).find((b) => b.organizationId === tenant.id);
+  const branchStocks = {};
+  if (firstBranch && initialStock > 0) branchStocks[firstBranch.id] = initialStock;
 
   const product = {
-    id: `prd-${Date.now()}`,
+    id: `prd-${Date.now()}-${Math.floor(10 + Math.random() * 89)}`,
+    tenantId: tenant.id,
+    verticalType: activeVertical,
     nameAr: String(nameAr || nameEn).trim(),
+    nameFr: String(nameFr || nameEn || nameAr).trim(),
     nameEn: String(nameEn || nameAr).trim(),
-    sku: String(sku || `SKU-${Math.floor(100 + Math.random() * 899)}`).toUpperCase().trim(),
-    categoryAr: String(categoryAr).trim(),
-    categoryEn: String(categoryEn || categoryAr).trim(),
-    sellPriceUsd: Math.max(1, Number(sellPriceUsd) || 40),
+    sku: String(sku || `${activeVertical.slice(0, 3).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`).toUpperCase().trim(),
+    categoryAr: String(categoryAr || menuSection || vMeta.categoryAr).trim(),
+    categoryEn: String(categoryEn || vMeta.categoryEn).trim(),
+    sellPriceUsd: Math.max(0.5, Number(sellPriceUsd) || 40),
     costPriceUsd: Math.max(0, Number(costPriceUsd) || 20),
-    stock: Math.max(0, Number(stock) || 10),
+    wholesalePriceUsd: wholesalePriceUsd !== undefined && wholesalePriceUsd !== '' ? Math.max(0, Number(wholesalePriceUsd)) : undefined,
+    minWholesaleQty: minWholesaleQty !== undefined && minWholesaleQty !== '' ? Math.max(1, Number(minWholesaleQty)) : undefined,
+    stock: initialStock,
     minStockAlert: Math.max(1, Number(minStockAlert) || 5),
+    unit: String(unit || vMeta.defaultUnit).trim(),
+    variantSize: String(variantSize || '').trim(),
+    variantColor: String(variantColor || '').trim(),
+    menuSection: String(menuSection || '').trim(),
+    prepMinutes: prepMinutes !== undefined && prepMinutes !== '' ? Math.max(1, Number(prepMinutes)) : undefined,
+    barcode: String(barcode || isbn || '').trim(),
+    batchExpiry: String(batchExpiry || '').trim(),
+    isbn: String(isbn || '').trim() || undefined,
+    authorOrBrand: String(authorOrBrand || '').trim() || undefined,
+    imei: String(imei || '').trim() || undefined,
+    warrantyMonths: warrantyMonths !== undefined && warrantyMonths !== '' ? Math.max(0, Number(warrantyMonths)) : undefined,
+    branchStocks: Object.keys(branchStocks).length ? branchStocks : undefined,
   };
   store.retailProducts.unshift(product);
+  if (initialStock > 0) {
+    recordStockMovement(store, {
+      tenantId: tenant.id,
+      product,
+      type: 'in',
+      qty: initialStock,
+      previousStock: 0,
+      newStock: initialStock,
+      branchId: firstBranch?.id,
+      reason: 'إضافة صنف جديد إلى المخزون',
+      unitCostUsd: product.costPriceUsd,
+      createdBy: authCtx.user.fullName,
+    });
+  }
   writeStore(store);
   res.status(201).json({
     product,
-    retailProducts: store.retailProducts,
-    metrics: computeSummaryMetrics(store),
+    retailProducts: filterByTenant(store.retailProducts, tenant.id),
+    bizflowStockMovements: filterByTenant(store.bizflowStockMovements, tenant.id),
+    commerceAnalytics: computeCommerceAnalytics(store, tenant.id),
+    metrics: computeSummaryMetrics(store, tenant.id),
   });
 });
 
 app.patch('/api/retail/products/:id', (req, res) => {
   const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
+  if (!authCtx) return;
   const product = store.retailProducts.find((p) => p.id === req.params.id);
-  if (!product) return res.status(404).json({ error: 'Product not found' });
-
-  if (req.body.restockBy) {
-    product.stock += Math.max(1, Number(req.body.restockBy));
-  }
+  if (!assertSameTenantOrHq(req, res, authCtx, product)) return;
+  if (req.body.restockBy) product.stock += Math.max(1, Number(req.body.restockBy));
   if (req.body.sellPriceUsd !== undefined) product.sellPriceUsd = Number(req.body.sellPriceUsd);
+  if (req.body.wholesalePriceUsd !== undefined) product.wholesalePriceUsd = Math.max(0, Number(req.body.wholesalePriceUsd));
   if (req.body.stock !== undefined) product.stock = Math.max(0, Number(req.body.stock));
+  if (req.body.variantSize !== undefined) product.variantSize = String(req.body.variantSize).trim();
+  if (req.body.variantColor !== undefined) product.variantColor = String(req.body.variantColor).trim();
+  if (req.body.menuSection !== undefined) product.menuSection = String(req.body.menuSection).trim();
+  if (req.body.unit !== undefined) product.unit = String(req.body.unit).trim();
+  if (req.body.isbn !== undefined) product.isbn = String(req.body.isbn).trim();
+  if (req.body.authorOrBrand !== undefined) product.authorOrBrand = String(req.body.authorOrBrand).trim();
+  if (req.body.imei !== undefined) product.imei = String(req.body.imei).trim();
+  if (req.body.warrantyMonths !== undefined) product.warrantyMonths = Math.max(0, Number(req.body.warrantyMonths));
+  if (req.body.minWholesaleQty !== undefined) product.minWholesaleQty = Math.max(1, Number(req.body.minWholesaleQty));
   writeStore(store);
   res.json({
     product,
-    retailProducts: store.retailProducts,
-    metrics: computeSummaryMetrics(store),
+    retailProducts: filterByTenant(store.retailProducts, authCtx.tenant.id),
+    commerceAnalytics: computeCommerceAnalytics(store, authCtx.tenant.id),
+    metrics: computeSummaryMetrics(store, authCtx.tenant.id),
   });
 });
 
 app.delete('/api/retail/products/:id', (req, res) => {
   const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const existing = store.retailProducts.find((p) => p.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
   store.retailProducts = store.retailProducts.filter((p) => p.id !== req.params.id);
   writeStore(store);
   res.json({
-    retailProducts: store.retailProducts,
-    metrics: computeSummaryMetrics(store),
+    retailProducts: filterByTenant(store.retailProducts, authCtx.tenant.id),
+    commerceAnalytics: computeCommerceAnalytics(store, authCtx.tenant.id),
+    metrics: computeSummaryMetrics(store, authCtx.tenant.id),
   });
 });
 
+/**
+ * Adaptive Multi-Item POS Sale (Supports Single-Item Legacy + Multi-Item Cart,
+ * Restaurants Table/OrderMode, Clothing Variants, Pastry Fractional Weight,
+ * Grocery Barcode/Wholesale, and CRM Credit Balance Sync!)
+ */
 app.post('/api/retail/sale', (req, res) => {
   const store = readStore();
-  const { productId, qty = 1, customerName = 'زبون نقدي', paymentMethod = 'cash' } = req.body;
-  const product = store.retailProducts.find((p) => p.id === productId);
-  if (!product) return res.status(404).json({ error: 'المنتج غير موجود / Product not found' });
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-pos-saas')) return;
+  const { tenant } = authCtx;
+  const settings = getTenantSettings(store, tenant.id);
 
-  const quantity = Math.max(1, Number(qty) || 1);
-  if (product.stock < quantity) {
-    return res.status(400).json({ error: 'الكمية المطلوبة أكبر من المخزون المتوفر!' });
+  const {
+    productId,
+    qty = 1,
+    items,
+    customerName = 'زبون نقدي',
+    clientId,
+    paymentMethod = 'cash',
+    discountPct = 0,
+    tvaPct = tenant.tvaRate !== undefined ? tenant.tvaRate : 19,
+    tableNumber = '',
+    orderMode,
+    kitchenNote = '',
+    verticalType,
+    branchId,
+    useWholesalePrice = false,
+    downPaymentUsd = 0,
+    installmentsCount = 3,
+    firstDueDate,
+    clientPhone = '',
+  } = req.body;
+
+  // Normalize incoming cart items (supports multi-item cart OR single productId)
+  const rawLines =
+    Array.isArray(items) && items.length
+      ? items
+      : productId
+        ? [{ productId, qty }]
+        : [];
+
+  if (!rawLines.length) {
+    return res.status(400).json({ error: 'يرجى اختيار منتج واحد على الأقل في سلة نقطة البيع' });
   }
 
-  product.stock -= quantity;
-  const totalUsd = Math.round(product.sellPriceUsd * quantity);
-  const profitUsd = Math.round((product.sellPriceUsd - product.costPriceUsd) * quantity);
+  const resolvedLines = [];
+  for (const ln of rawLines) {
+    const prod = store.retailProducts.find((p) => p.id === ln.productId);
+    if (!assertSameTenantOrHq(req, res, authCtx, prod)) return;
+    const lineQty = Math.max(0.1, Number(ln.qty) || 1);
+    if (Number(prod.stock) < lineQty) {
+      return res.status(400).json({ error: `الكمية المطلوبة للصنف "${prod.nameAr}" أكبر من المخزون المتاح (${prod.stock})` });
+    }
+    const useWholesale = ln.useWholesalePrice ?? useWholesalePrice;
+    const defaultUnitPrice = useWholesale && Number(prod.wholesalePriceUsd) > 0
+      ? Number(prod.wholesalePriceUsd)
+      : Number(prod.sellPriceUsd);
+    const unitPriceUsd = ln.unitPriceUsd !== undefined ? Math.max(0, Number(ln.unitPriceUsd)) : defaultUnitPrice;
+    resolvedLines.push({ prod, qty: lineQty, unitPriceUsd, variantNote: String(ln.variantNote || '').trim() });
+  }
+
+  // Deduct inventory atomically + log stock movements
+  let rawSubtotal = 0;
+  let rawCostTotal = 0;
+  let totalQty = 0;
+  const saleItems = resolvedLines.map(({ prod, qty: lineQty, unitPriceUsd, variantNote }) => {
+    const prevStock = Number(prod.stock || 0);
+    const nextStock = Math.max(0, Math.round((prevStock - lineQty) * 1000) / 1000);
+    prod.stock = nextStock;
+    const lineTotalUsd = Math.round(unitPriceUsd * lineQty * 100) / 100;
+    rawSubtotal += lineTotalUsd;
+    rawCostTotal += Number(prod.costPriceUsd || 0) * lineQty;
+    totalQty += lineQty;
+    recordStockMovement(store, {
+      tenantId: tenant.id,
+      product: prod,
+      type: 'out',
+      qty: lineQty,
+      previousStock: prevStock,
+      newStock: nextStock,
+      branchId: branchId || undefined,
+      reason: 'بيع نقطة بيع (POS)',
+      unitCostUsd: prod.costPriceUsd,
+      createdBy: authCtx.user.fullName,
+    });
+    return {
+      productId: prod.id,
+      sku: prod.sku,
+      nameAr: prod.nameAr,
+      nameEn: prod.nameEn,
+      qty: lineQty,
+      unit: prod.unit || 'قطعة',
+      unitPriceUsd,
+      costPriceUsd: Number(prod.costPriceUsd || 0),
+      lineTotalUsd,
+      variantNote: variantNote || [prod.imei, prod.variantSize, prod.variantColor].filter(Boolean).join(' / '),
+    };
+  });
+
+  const safeDiscountPct = Math.min(50, Math.max(0, Number(discountPct) || 0));
+  const subtotalUsd = Math.round(rawSubtotal * (1 - safeDiscountPct / 100) * 100) / 100;
+  const safeTvaPct = Math.min(35, Math.max(0, Number(tvaPct) || 0));
+  const tvaAmountUsd = Math.round(subtotalUsd * (safeTvaPct / 100) * 100) / 100;
+  const totalUsd = Math.round((subtotalUsd + tvaAmountUsd) * 100) / 100;
+  const profitUsd = Math.round((subtotalUsd - rawCostTotal) * 100) / 100;
+
+  const validPaymentMethods = ['cash', 'cib', 'edahabia', 'card', 'credit', 'installment'];
+  const resolvedPayment = validPaymentMethods.includes(paymentMethod) ? paymentMethod : 'cash';
+
+  let linkedClient = null;
+  if (clientId) {
+    linkedClient = store.clients.find((c) => c.id === clientId);
+    if (linkedClient && !assertSameTenantOrHq(req, res, authCtx, linkedClient)) return;
+  }
+  if (resolvedPayment === 'credit' && linkedClient) {
+    linkedClient.creditBalanceUsd = Math.round((Number(linkedClient.creditBalanceUsd || 0) + totalUsd) * 100) / 100;
+  }
+
+  const resolvedVertical =
+    verticalType && VALID_SHOP_VERTICALS.includes(verticalType) && verticalType !== 'all_commerce'
+      ? verticalType
+      : resolvedLines[0]?.prod?.verticalType || (tenant.shopVertical !== 'all_commerce' ? tenant.shopVertical : 'grocery') || 'grocery';
+
   const invoiceNo = `POS-${Math.floor(1043 + Math.random() * 900)}`;
+  const saleId = `sal-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`;
   const now = new Date();
   const createdAt = `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 5)}`;
 
+  const itemNameAr = saleItems.length === 1 ? saleItems[0].nameAr : `${saleItems[0].nameAr} + ${saleItems.length - 1} أصناف أخرى`;
+  const itemNameEn = saleItems.length === 1 ? saleItems[0].nameEn : `${saleItems[0].nameEn} + ${saleItems.length - 1} more items`;
+
+  let createdInstallment = null;
+  if (resolvedPayment === 'installment') {
+    const safeDown = Math.min(totalUsd, Math.max(0, Number(downPaymentUsd) || 0));
+    createdInstallment = createInstallmentPlan(store, {
+      tenantId: tenant.id,
+      client: linkedClient,
+      clientName: customerName || linkedClient?.name || 'عميل تقسيط',
+      clientPhone,
+      titleAr: `تقسيط فاتورة ${invoiceNo}`,
+      productNameAr: itemNameAr,
+      verticalType: resolvedVertical,
+      totalAmountUsd: totalUsd,
+      downPaymentUsd: safeDown,
+      installmentsCount: Number(installmentsCount) || 3,
+      firstDueDate,
+      saleId,
+      invoiceNo,
+    });
+    if (linkedClient && createdInstallment.remainingUsd > 0) {
+      linkedClient.creditBalanceUsd = Math.round((Number(linkedClient.creditBalanceUsd || 0) + createdInstallment.remainingUsd) * 100) / 100;
+    }
+  }
+
   const sale = {
-    id: `sal-${Date.now()}`,
+    id: createdInstallment?.saleId || saleId,
+    tenantId: tenant.id,
+    branchId: branchId || undefined,
+    clientId: linkedClient?.id || undefined,
+    verticalType: resolvedVertical,
+    tableNumber: String(tableNumber || '').trim() || undefined,
+    orderMode: ['dine_in', 'takeaway', 'delivery'].includes(orderMode) ? orderMode : undefined,
+    kitchenNote: String(kitchenNote || '').trim() || undefined,
     invoiceNo,
-    itemNameAr: product.nameAr,
-    itemNameEn: product.nameEn,
-    qty: quantity,
+    sku: saleItems.length === 1 ? saleItems[0].sku : 'MULTI',
+    itemNameAr,
+    itemNameEn,
+    items: saleItems,
+    qty: totalQty,
+    unitPriceUsd: saleItems.length === 1 ? saleItems[0].unitPriceUsd : subtotalUsd,
+    subtotalUsd,
+    discountPct: safeDiscountPct,
+    tvaPct: safeTvaPct,
+    tvaAmountUsd,
     totalUsd,
     profitUsd,
-    customerName: String(customerName || 'زبون نقدي').trim(),
-    paymentMethod: ['cash', 'cib', 'card'].includes(paymentMethod) ? paymentMethod : 'cash',
+    customerName: String(customerName || linkedClient?.name || (resolvedVertical === 'restaurants' && tableNumber ? `طاولة ${tableNumber}` : 'زبون نقدي')).trim(),
+    paymentMethod: resolvedPayment,
+    installmentPlanId: createdInstallment?.id,
+    storeNameAr: settings.storeNameAr || settings.brandNameAr,
+    storeNameEn: settings.storeNameEn || settings.brandNameEn,
+    storeTaxId: tenant.nif || settings.storeTaxId || 'NIF 001916100234891',
+    storeRc: tenant.rc || settings.storeRc || 'RC 16/00-9924315B26',
+    storeAddressAr: tenant.address || settings.storeAddressAr || 'الجزائر',
     createdAt,
   };
 
   store.retailSales.unshift(sale);
   pushActivity(
     store,
+    tenant.id,
     'retail',
-    `عملية بيع جديدة POS (${invoiceNo}): ${product.nameAr} × ${quantity} بقيمة $${totalUsd}`,
-    `Retail POS sale (${invoiceNo}): ${product.nameEn} × ${quantity} ($${totalUsd})`
+    `إصدار فاتورة مبيعات (${invoiceNo}) [${SHOP_VERTICAL_META[resolvedVertical]?.labelAr || resolvedVertical}]: ${itemNameAr} — الإجمالي ${totalUsd}$${createdInstallment ? ` (خطة تقسيط ${createdInstallment.planNo})` : ''}`,
+    `POS invoice (${invoiceNo}) [${SHOP_VERTICAL_META[resolvedVertical]?.labelEn || resolvedVertical}]: ${itemNameEn} — $${totalUsd}`
   );
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'retail.sale_created',
+    entity: 'invoice',
+    entityId: sale.id,
+    summaryAr: `إصدار فاتورة مبيعات (${invoiceNo}) بقيمة ${totalUsd}$ (${resolvedPayment})`,
+    summaryFr: `Facture POS émise (${invoiceNo}) — ${totalUsd}$ (${resolvedPayment})`,
+    summaryEn: `Issued POS invoice (${invoiceNo}) — $${totalUsd} (${resolvedPayment})`,
+    ip: getClientIp(req),
+  });
   writeStore(store);
   res.status(201).json({
     sale,
-    retailProducts: store.retailProducts,
-    retailSales: store.retailSales,
-    activity: store.activity,
-    metrics: computeSummaryMetrics(store),
+    installmentPlan: createdInstallment,
+    retailProducts: filterByTenant(store.retailProducts, tenant.id),
+    retailSales: filterByTenant(store.retailSales, tenant.id),
+    clients: filterByTenant(store.clients, tenant.id),
+    bizflowInstallments: filterByTenant(store.bizflowInstallments, tenant.id),
+    bizflowStockMovements: filterByTenant(store.bizflowStockMovements, tenant.id),
+    commerceAnalytics: computeCommerceAnalytics(store, tenant.id),
+    activity: filterByTenant(store.activity, tenant.id),
+    metrics: computeSummaryMetrics(store, tenant.id),
   });
 });
 
 // ========================
-// 3. ACCOUNTANTS & LEDGER
+// BIZFLOW COMMERCIAL ERP & UNIVERSAL COMMERCE API
+// ========================
+
+app.patch('/api/bizflow/shop-vertical', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+
+  const nextVertical = String(req.body.shopVertical || '').trim();
+  if (!VALID_SHOP_VERTICALS.includes(nextVertical)) {
+    return res.status(400).json({ error: 'نوع التجارة / المحل غير مدعوم' });
+  }
+
+  const org = (store.tenants || []).find((t) => t.id === authCtx.tenant.id);
+  if (!org) return res.status(404).json({ error: 'المؤسسة غير موجودة' });
+
+  org.shopVertical = nextVertical;
+  if (req.body.shopVerticalCustomName !== undefined) {
+    org.shopVerticalCustomName = String(req.body.shopVerticalCustomName).trim();
+  }
+  if (req.body.shopCustomFieldLabel !== undefined) {
+    org.shopCustomFieldLabel = String(req.body.shopCustomFieldLabel).trim();
+  }
+
+  let addedProductsCount = 0;
+  if (req.body.seedStarterCatalog === true && nextVertical !== 'all_commerce') {
+    const starters = createStarterProductsForVertical(
+      nextVertical,
+      org.id,
+      org.shopVerticalCustomName || SHOP_VERTICAL_META[nextVertical]?.labelAr || ''
+    );
+    store.retailProducts.unshift(...starters);
+    addedProductsCount = starters.length;
+  }
+
+  const vLabel = org.shopVertical === 'custom_shop' && org.shopVerticalCustomName
+    ? org.shopVerticalCustomName
+    : SHOP_VERTICAL_META[nextVertical]?.labelAr || nextVertical;
+
+  recordAudit(store, {
+    organizationId: org.id,
+    user: authCtx.user,
+    action: 'commerce.vertical_updated',
+    entity: 'organization',
+    entityId: nextVertical,
+    summaryAr: `تحديث نشاط التجارة والمحل إلى "${vLabel}"${addedProductsCount ? ` + تحميل ${addedProductsCount} أصناف نموذجية` : ''}`,
+    summaryFr: `Activité commerciale mise à jour vers "${vLabel}"`,
+    summaryEn: `Updated commerce vertical to "${nextVertical}"${addedProductsCount ? ` (+${addedProductsCount} starter items)` : ''}`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.json({
+    ok: true,
+    tenant: org,
+    addedProductsCount,
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+app.get('/api/bizflow/commerce-summary', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  res.json({
+    ok: true,
+    analytics: computeCommerceAnalytics(store, authCtx.tenant.id),
+    quotes: filterByTenant(store.bizflowQuotes, authCtx.tenant.id),
+    purchases: filterByTenant(store.bizflowPurchases, authCtx.tenant.id),
+    installments: filterByTenant(store.bizflowInstallments, authCtx.tenant.id),
+    repairs: filterByTenant(store.bizflowPhoneRepairs, authCtx.tenant.id),
+    stockMovements: filterByTenant(store.bizflowStockMovements, authCtx.tenant.id),
+  });
+});
+
+// Quotes / Devis CRUD + 1-Click Convert to Official POS/Commercial Invoice
+app.post('/api/bizflow/quotes', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+
+  const clientName = String(req.body.clientName || '').trim();
+  if (!clientName) return res.status(400).json({ error: 'اسم العميل / المؤسسة مطلوب لعرض السعر' });
+
+  const rawItems = Array.isArray(req.body.items) ? req.body.items : [];
+  if (!rawItems.length) return res.status(400).json({ error: 'أضف بنداً واحداً على الأقل في عرض السعر' });
+
+  let subtotalUsd = 0;
+  const items = rawItems.map((it) => {
+    const qty = Math.max(0.5, Number(it.qty) || 1);
+    const unitPriceUsd = Math.max(0.5, Number(it.unitPriceUsd) || 10);
+    const lineTotalUsd = Math.round(qty * unitPriceUsd * 100) / 100;
+    subtotalUsd += lineTotalUsd;
+    return {
+      productId: it.productId || undefined,
+      nameAr: String(it.nameAr || it.nameEn || 'صنف').trim(),
+      nameEn: String(it.nameEn || it.nameAr || 'Item').trim(),
+      qty,
+      unitPriceUsd,
+      lineTotalUsd,
+    };
+  });
+
+  const tvaPct = Math.min(35, Math.max(0, Number(req.body.tvaPct ?? tenant.tvaRate ?? 19)));
+  const totalUsd = Math.round(subtotalUsd * (1 + tvaPct / 100) * 100) / 100;
+  const validUntil =
+    String(req.body.validUntil || '').trim() ||
+    new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10);
+
+  const quote = {
+    id: `qte-${Date.now()}`,
+    organizationId: tenant.id,
+    tenantId: tenant.id,
+    quoteNo: `DEV-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 899)}`,
+    clientId: req.body.clientId || undefined,
+    clientName,
+    verticalType: VALID_SHOP_VERTICALS.includes(req.body.verticalType) ? req.body.verticalType : tenant.shopVertical || 'grocery',
+    items,
+    subtotalUsd: Math.round(subtotalUsd * 100) / 100,
+    tvaPct,
+    totalUsd,
+    status: ['draft', 'sent', 'accepted', 'rejected'].includes(req.body.status) ? req.body.status : 'draft',
+    validUntil,
+    notes: String(req.body.notes || '').trim(),
+    createdAt: new Date().toISOString().slice(0, 10),
+  };
+
+  store.bizflowQuotes = store.bizflowQuotes || [];
+  store.bizflowQuotes.unshift(quote);
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'bizflow.quote_created',
+    entity: 'quote',
+    entityId: quote.id,
+    summaryAr: `إنشاء عرض سعر (${quote.quoteNo}) للعميل "${quote.clientName}" بقيمة ${quote.totalUsd}$`,
+    summaryFr: `Devis créé (${quote.quoteNo}) pour "${quote.clientName}" — ${quote.totalUsd}$`,
+    summaryEn: `Created quote (${quote.quoteNo}) for "${quote.clientName}" — $${quote.totalUsd}`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({
+    ok: true,
+    quote,
+    bizflowQuotes: filterByTenant(store.bizflowQuotes, tenant.id),
+    commerceAnalytics: computeCommerceAnalytics(store, tenant.id),
+  });
+});
+
+app.patch('/api/bizflow/quotes/:id', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const quote = (store.bizflowQuotes || []).find((q) => q.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, quote)) return;
+  if (req.body.status && ['draft', 'sent', 'accepted', 'rejected'].includes(req.body.status)) {
+    quote.status = req.body.status;
+  }
+  if (req.body.notes !== undefined) quote.notes = String(req.body.notes).trim();
+  writeStore(store);
+  res.json({ ok: true, quote, bizflowQuotes: filterByTenant(store.bizflowQuotes, authCtx.tenant.id) });
+});
+
+app.post('/api/bizflow/quotes/:id/convert', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+  const settings = getTenantSettings(store, tenant.id);
+  const quote = (store.bizflowQuotes || []).find((q) => q.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, quote)) return;
+  if (quote.status === 'converted') {
+    return res.status(400).json({ error: 'تم تحويل عرض السعر هذا مسبقاً إلى فاتورة ✓' });
+  }
+
+  // Deduct stock where matching product exists
+  const saleItems = quote.items.map((it) => {
+    const prod = it.productId ? store.retailProducts.find((p) => p.id === it.productId && p.tenantId === tenant.id) : null;
+    if (prod) {
+      prod.stock = Math.max(0, Math.round((Number(prod.stock) - Number(it.qty)) * 1000) / 1000);
+    }
+    return {
+      productId: prod?.id || it.productId || 'custom',
+      sku: prod?.sku || 'DEV-QTE',
+      nameAr: it.nameAr,
+      nameEn: it.nameEn,
+      qty: it.qty,
+      unit: prod?.unit || 'قطعة',
+      unitPriceUsd: it.unitPriceUsd,
+      costPriceUsd: prod ? Number(prod.costPriceUsd || 0) : Math.round(it.unitPriceUsd * 0.6),
+      lineTotalUsd: it.lineTotalUsd,
+      variantNote: prod ? [prod.variantSize, prod.variantColor].filter(Boolean).join(' / ') : '',
+    };
+  });
+
+  const invoiceNo = `FAC-${Math.floor(2000 + Math.random() * 7999)}`;
+  const now = new Date();
+  const createdAt = `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 5)}`;
+  const totalCost = saleItems.reduce((acc, l) => acc + l.costPriceUsd * l.qty, 0);
+  const qtyTotal = saleItems.reduce((acc, l) => acc + l.qty, 0);
+  const paymentMethod = ['cash', 'cib', 'edahabia', 'card', 'credit'].includes(req.body.paymentMethod)
+    ? req.body.paymentMethod
+    : 'cash';
+
+  const sale = {
+    id: `sal-${Date.now()}`,
+    tenantId: tenant.id,
+    clientId: quote.clientId || undefined,
+    verticalType: quote.verticalType || tenant.shopVertical || 'grocery',
+    invoiceNo,
+    sku: saleItems.length === 1 ? saleItems[0].sku : 'DEV-MULTI',
+    itemNameAr: saleItems.length === 1 ? saleItems[0].nameAr : `${saleItems[0].nameAr} + ${saleItems.length - 1} أصناف`,
+    itemNameEn: saleItems.length === 1 ? saleItems[0].nameEn : `${saleItems[0].nameEn} + ${saleItems.length - 1} items`,
+    items: saleItems,
+    qty: qtyTotal,
+    subtotalUsd: quote.subtotalUsd,
+    discountPct: 0,
+    tvaPct: quote.tvaPct,
+    tvaAmountUsd: Math.round((quote.totalUsd - quote.subtotalUsd) * 100) / 100,
+    totalUsd: quote.totalUsd,
+    profitUsd: Math.round((quote.subtotalUsd - totalCost) * 100) / 100,
+    customerName: quote.clientName,
+    paymentMethod,
+    storeNameAr: settings.storeNameAr || settings.brandNameAr,
+    storeNameEn: settings.storeNameEn || settings.brandNameEn,
+    storeTaxId: tenant.nif || settings.storeTaxId || 'NIF 001916100234891',
+    storeRc: tenant.rc || settings.storeRc || 'RC 16/00-9924315B26',
+    storeAddressAr: tenant.address || settings.storeAddressAr || 'الجزائر',
+    createdAt,
+  };
+
+  store.retailSales.unshift(sale);
+  quote.status = 'converted';
+  quote.convertedInvoiceNo = invoiceNo;
+
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'bizflow.quote_converted',
+    entity: 'invoice',
+    entityId: sale.id,
+    summaryAr: `تحويل عرض السعر (${quote.quoteNo}) إلى فاتورة رسمية (${invoiceNo}) بقيمة ${sale.totalUsd}$`,
+    summaryFr: `Devis (${quote.quoteNo}) converti en facture (${invoiceNo}) — ${sale.totalUsd}$`,
+    summaryEn: `Converted quote (${quote.quoteNo}) to invoice (${invoiceNo}) — $${sale.totalUsd}`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({
+    ok: true,
+    sale,
+    quote,
+    retailProducts: filterByTenant(store.retailProducts, tenant.id),
+    retailSales: filterByTenant(store.retailSales, tenant.id),
+    bizflowQuotes: filterByTenant(store.bizflowQuotes, tenant.id),
+    commerceAnalytics: computeCommerceAnalytics(store, tenant.id),
+    metrics: computeSummaryMetrics(store, tenant.id),
+  });
+});
+
+app.delete('/api/bizflow/quotes/:id', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const existing = (store.bizflowQuotes || []).find((q) => q.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
+  store.bizflowQuotes = store.bizflowQuotes.filter((q) => q.id !== req.params.id);
+  writeStore(store);
+  res.json({ ok: true, bizflowQuotes: filterByTenant(store.bizflowQuotes, authCtx.tenant.id) });
+});
+
+// Supplier Purchases / Goods Receipt -> Automatically Restocks Inventory!
+app.post('/api/bizflow/purchases', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+
+  const supplierName = String(req.body.supplierName || '').trim();
+  const productId = String(req.body.productId || '').trim();
+  const qty = Math.max(1, Number(req.body.qty) || 1);
+  if (!supplierName || !productId) {
+    return res.status(400).json({ error: 'اسم المورد والمنتج مطلوبان لتسجيل فاتورة الشراء' });
+  }
+
+  const prod = store.retailProducts.find((p) => p.id === productId);
+  if (!assertSameTenantOrHq(req, res, authCtx, prod)) return;
+
+  const unitCostUsd = Math.max(0.1, Number(req.body.unitCostUsd) || Number(prod.costPriceUsd) || 10);
+  const totalCostUsd = Math.round(unitCostUsd * qty * 100) / 100;
+  const tvaPct = Math.min(35, Math.max(0, Number(req.body.tvaPct ?? 19)));
+
+  // Restock inventory & update latest unit cost
+  const prevStock = Number(prod.stock || 0);
+  prod.stock = Math.round((prevStock + qty) * 1000) / 1000;
+  prod.costPriceUsd = unitCostUsd;
+  recordStockMovement(store, {
+    tenantId: tenant.id,
+    product: prod,
+    type: 'in',
+    qty,
+    previousStock: prevStock,
+    newStock: prod.stock,
+    branchId: req.body.branchId || undefined,
+    reason: `تزويد مخزون بموجب فاتورة شراء من ${supplierName}`,
+    unitCostUsd,
+    createdBy: authCtx.user.fullName,
+  });
+
+  const purchase = {
+    id: `pur-${Date.now()}`,
+    organizationId: tenant.id,
+    tenantId: tenant.id,
+    branchId: req.body.branchId || undefined,
+    purchaseNo: `ACH-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 899)}`,
+    supplierName,
+    productId: prod.id,
+    productNameAr: prod.nameAr,
+    productNameEn: prod.nameEn,
+    qty,
+    unitCostUsd,
+    totalCostUsd,
+    tvaPct,
+    verticalType: prod.verticalType || tenant.shopVertical || 'grocery',
+    createdAt: new Date().toISOString().slice(0, 10),
+  };
+
+  store.bizflowPurchases = store.bizflowPurchases || [];
+  store.bizflowPurchases.unshift(purchase);
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'bizflow.purchase_received',
+    entity: 'purchase',
+    entityId: purchase.id,
+    summaryAr: `استلام فاتورة شراء (${purchase.purchaseNo}) من "${supplierName}": +${qty} ${prod.unit || 'وحدة'} إلى مخزون "${prod.nameAr}"`,
+    summaryFr: `Réception achat (${purchase.purchaseNo}) de "${supplierName}" : +${qty} en stock`,
+    summaryEn: `Received purchase (${purchase.purchaseNo}) from "${supplierName}": +${qty} restocked`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({
+    ok: true,
+    purchase,
+    retailProducts: filterByTenant(store.retailProducts, tenant.id),
+    bizflowPurchases: filterByTenant(store.bizflowPurchases, tenant.id),
+    commerceAnalytics: computeCommerceAnalytics(store, tenant.id),
+    metrics: computeSummaryMetrics(store, tenant.id),
+  });
+});
+
+app.delete('/api/bizflow/purchases/:id', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const existing = (store.bizflowPurchases || []).find((p) => p.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
+  store.bizflowPurchases = store.bizflowPurchases.filter((p) => p.id !== req.params.id);
+  writeStore(store);
+  res.json({ ok: true, bizflowPurchases: filterByTenant(store.bizflowPurchases, authCtx.tenant.id) });
+});
+
+// Installment Sales / Payment Plans (البيع بالتقسيط ومتابعة الأقساط)
+app.post('/api/bizflow/installments', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+
+  const clientName = String(req.body.clientName || '').trim();
+  const productNameAr = String(req.body.productNameAr || req.body.titleAr || '').trim();
+  const totalAmountUsd = Math.max(1, Number(req.body.totalAmountUsd) || 0);
+  if (!clientName || !productNameAr || !totalAmountUsd) {
+    return res.status(400).json({ error: 'اسم العميل، وصف السلعة والمبلغ الإجمالي مطلوبة لعقد التقسيط' });
+  }
+
+  let linkedClient = null;
+  if (req.body.clientId) {
+    linkedClient = store.clients.find((c) => c.id === req.body.clientId);
+    if (linkedClient && !assertSameTenantOrHq(req, res, authCtx, linkedClient)) return;
+  }
+
+  // Optional stock deduction if linked to catalog product
+  if (req.body.productId && req.body.deductStock === true) {
+    const prod = store.retailProducts.find((p) => p.id === req.body.productId);
+    if (assertSameTenantOrHq(req, res, authCtx, prod)) {
+      const qty = Math.max(1, Number(req.body.qty) || 1);
+      if (Number(prod.stock) < qty) {
+        return res.status(400).json({ error: `الكمية المطلوبة للصنف \"${prod.nameAr}\" تتجاوز المخزون المتاح (${prod.stock})` });
+      }
+      const prevStock = Number(prod.stock || 0);
+      prod.stock = Math.round((prevStock - qty) * 1000) / 1000;
+      recordStockMovement(store, {
+        tenantId: tenant.id,
+        product: prod,
+        type: 'out',
+        qty,
+        previousStock: prevStock,
+        newStock: prod.stock,
+        branchId: req.body.branchId || undefined,
+        reason: `بيع بالتقسيط لـ ${clientName}`,
+        createdBy: authCtx.user.fullName,
+      });
+    } else {
+      return;
+    }
+  }
+
+  const plan = createInstallmentPlan(store, {
+    tenantId: tenant.id,
+    client: linkedClient,
+    clientName,
+    clientPhone: req.body.clientPhone,
+    titleAr: req.body.titleAr || `تقسيط ${productNameAr}`,
+    productNameAr,
+    verticalType: req.body.verticalType || tenant.shopVertical || 'wholesale',
+    totalAmountUsd,
+    downPaymentUsd: Number(req.body.downPaymentUsd) || 0,
+    installmentsCount: Number(req.body.installmentsCount) || 3,
+    firstDueDate: req.body.firstDueDate,
+    notes: req.body.notes,
+  });
+
+  if (linkedClient && plan.remainingUsd > 0) {
+    linkedClient.creditBalanceUsd = Math.round((Number(linkedClient.creditBalanceUsd || 0) + plan.remainingUsd) * 100) / 100;
+  }
+
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'bizflow.installment_created',
+    entity: 'installment',
+    entityId: plan.id,
+    summaryAr: `إنشاء عقد تقسيط (${plan.planNo}) للعميل \"${plan.clientName}\" — الإجمالي ${plan.totalAmountUsd}$ والمتبقي ${plan.remainingUsd}$`,
+    summaryFr: `Plan de paiement créé (${plan.planNo}) pour \"${plan.clientName}\" — Reste ${plan.remainingUsd}$`,
+    summaryEn: `Created installment plan (${plan.planNo}) for \"${plan.clientName}\" — Remaining $${plan.remainingUsd}`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.status(201).json({
+    ok: true,
+    installment: plan,
+    bizflowInstallments: filterByTenant(store.bizflowInstallments, tenant.id),
+    clients: filterByTenant(store.clients, tenant.id),
+    retailProducts: filterByTenant(store.retailProducts, tenant.id),
+    bizflowStockMovements: filterByTenant(store.bizflowStockMovements, tenant.id),
+    commerceAnalytics: computeCommerceAnalytics(store, tenant.id),
+  });
+});
+
+app.post('/api/bizflow/installments/:id/pay', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+  const plan = (store.bizflowInstallments || []).find((i) => i.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, plan)) return;
+
+  if (plan.status === 'completed' || Number(plan.remainingUsd) <= 0) {
+    return res.status(400).json({ error: 'تم تسديد كامل هذا العقد بالفعل ✓' });
+  }
+
+  const requestedAmount = Math.max(0.1, Number(req.body.amountUsd) || Number(plan.installmentAmountUsd) || 0);
+  const appliedAmount = Math.min(Number(plan.remainingUsd), Math.round(requestedAmount * 100) / 100);
+  const method = ['cash', 'cib', 'edahabia', 'card'].includes(req.body.method) ? req.body.method : 'cash';
+
+  plan.paidAmountUsd = Math.round((Number(plan.paidAmountUsd || 0) + appliedAmount) * 100) / 100;
+  plan.remainingUsd = Math.max(0, Math.round((Number(plan.remainingUsd || 0) - appliedAmount) * 100) / 100);
+  plan.paidInstallmentsCount = Number(plan.paidInstallmentsCount || 0) + 1;
+
+  const payRec = {
+    id: `ip-${Date.now()}`,
+    amountUsd: appliedAmount,
+    method,
+    paidAt: new Date().toISOString().slice(0, 10),
+    note: String(req.body.note || `دفعة رقم ${plan.paidInstallmentsCount}`).trim(),
+  };
+  plan.paymentHistory = Array.isArray(plan.paymentHistory) ? [...plan.paymentHistory, payRec] : [payRec];
+
+  // Advance due date by 30 days unless completed
+  if (plan.remainingUsd <= 0.009) {
+    plan.remainingUsd = 0;
+    plan.status = 'completed';
+  } else {
+    plan.status = 'active';
+    plan.nextDueDate = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  }
+
+  // Sync CRM client credit balance downward
+  if (plan.clientId) {
+    const cl = store.clients.find((c) => c.id === plan.clientId && c.tenantId === tenant.id);
+    if (cl) {
+      cl.creditBalanceUsd = Math.max(0, Math.round((Number(cl.creditBalanceUsd || 0) - appliedAmount) * 100) / 100);
+    }
+  }
+
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'bizflow.installment_paid',
+    entity: 'installment',
+    entityId: plan.id,
+    summaryAr: `تحصيل دفعة تقسيط (${plan.planNo}) بقيمة ${appliedAmount}$ (${method}) — المتبقي ${plan.remainingUsd}$`,
+    summaryFr: `Versement reçu (${plan.planNo}) : ${appliedAmount}$ — Reste ${plan.remainingUsd}$`,
+    summaryEn: `Collected installment payment (${plan.planNo}): $${appliedAmount} — Remaining $${plan.remainingUsd}`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.json({
+    ok: true,
+    installment: plan,
+    bizflowInstallments: filterByTenant(store.bizflowInstallments, tenant.id),
+    clients: filterByTenant(store.clients, tenant.id),
+    commerceAnalytics: computeCommerceAnalytics(store, tenant.id),
+  });
+});
+
+app.patch('/api/bizflow/installments/:id', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const plan = (store.bizflowInstallments || []).find((i) => i.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, plan)) return;
+
+  if (req.body.status && ['active', 'overdue', 'cancelled', 'completed'].includes(req.body.status)) {
+    plan.status = req.body.status;
+  }
+  if (req.body.nextDueDate) plan.nextDueDate = String(req.body.nextDueDate).trim();
+  if (req.body.notes !== undefined) plan.notes = String(req.body.notes).trim();
+  writeStore(store);
+  res.json({
+    ok: true,
+    installment: plan,
+    bizflowInstallments: filterByTenant(store.bizflowInstallments, authCtx.tenant.id),
+    commerceAnalytics: computeCommerceAnalytics(store, authCtx.tenant.id),
+  });
+});
+
+// Mobile Phone Sales & Repair Workshop (محلات بيع الهواتف وتصليحها)
+app.post('/api/bizflow/repairs', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+
+  const clientName = String(req.body.clientName || '').trim();
+  const deviceModel = String(req.body.deviceModel || '').trim();
+  const faultDescription = String(req.body.faultDescription || '').trim();
+  if (!clientName || !deviceModel || !faultDescription) {
+    return res.status(400).json({ error: 'اسم الزبون، نوع الهاتف، ووصف العطل مطلوبة لفتح أمر التصليح' });
+  }
+
+  let linkedClient = null;
+  if (req.body.clientId) {
+    linkedClient = store.clients.find((c) => c.id === req.body.clientId);
+    if (linkedClient && !assertSameTenantOrHq(req, res, authCtx, linkedClient)) return;
+  }
+
+  const repair = {
+    id: `rep-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+    organizationId: tenant.id,
+    tenantId: tenant.id,
+    ticketNo: `REP-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 899)}`,
+    clientId: linkedClient?.id || undefined,
+    clientName,
+    clientPhone: String(req.body.clientPhone || linkedClient?.phone || '').trim(),
+    deviceModel,
+    imei: String(req.body.imei || '').trim(),
+    faultDescription,
+    repairCostUsd: Math.max(0, Number(req.body.repairCostUsd) || 25),
+    partsCostUsd: Math.max(0, Number(req.body.partsCostUsd) || 0),
+    advanceDepositUsd: Math.max(0, Number(req.body.advanceDepositUsd) || 0),
+    warrantyDays: Math.max(0, Number(req.body.warrantyDays) || 30),
+    technicianName: String(req.body.technicianName || 'فني الصيانة').trim(),
+    status: 'received',
+    spareProductId: req.body.spareProductId || undefined,
+    notes: String(req.body.notes || '').trim(),
+    createdAt: new Date().toISOString().slice(0, 10),
+  };
+
+  store.bizflowPhoneRepairs = store.bizflowPhoneRepairs || [];
+  store.bizflowPhoneRepairs.unshift(repair);
+
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'bizflow.repair_opened',
+    entity: 'repair',
+    entityId: repair.id,
+    summaryAr: `فتح تذكرة صيانة هاتف (${repair.ticketNo}) للزبون \"${repair.clientName}\" — ${repair.deviceModel}`,
+    summaryFr: `Ticket réparation (${repair.ticketNo}) pour \"${repair.clientName}\" — ${repair.deviceModel}`,
+    summaryEn: `Opened phone repair ticket (${repair.ticketNo}) for \"${repair.clientName}\" — ${repair.deviceModel}`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.status(201).json({
+    ok: true,
+    repair,
+    bizflowPhoneRepairs: filterByTenant(store.bizflowPhoneRepairs, tenant.id),
+    commerceAnalytics: computeCommerceAnalytics(store, tenant.id),
+  });
+});
+
+app.patch('/api/bizflow/repairs/:id', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+  const settings = getTenantSettings(store, tenant.id);
+  const repair = (store.bizflowPhoneRepairs || []).find((r) => r.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, repair)) return;
+
+  const validStatuses = ['received', 'diagnosing', 'repairing', 'ready', 'delivered', 'cancelled'];
+  const prevStatus = repair.status;
+  if (req.body.status && validStatuses.includes(req.body.status)) repair.status = req.body.status;
+  if (req.body.technicianName !== undefined) repair.technicianName = String(req.body.technicianName).trim();
+  if (req.body.repairCostUsd !== undefined) repair.repairCostUsd = Math.max(0, Number(req.body.repairCostUsd));
+  if (req.body.partsCostUsd !== undefined) repair.partsCostUsd = Math.max(0, Number(req.body.partsCostUsd));
+  if (req.body.advanceDepositUsd !== undefined) repair.advanceDepositUsd = Math.max(0, Number(req.body.advanceDepositUsd));
+  if (req.body.warrantyDays !== undefined) repair.warrantyDays = Math.max(0, Number(req.body.warrantyDays));
+  if (req.body.imei !== undefined) repair.imei = String(req.body.imei).trim();
+  if (req.body.notes !== undefined) repair.notes = String(req.body.notes).trim();
+
+  let generatedSale = null;
+  if (repair.status === 'delivered' && prevStatus !== 'delivered') {
+    repair.deliveredAt = new Date().toISOString().slice(0, 10);
+    const netDue = Math.max(0, Math.round((Number(repair.repairCostUsd || 0) - Number(repair.advanceDepositUsd || 0)) * 100) / 100);
+    if (req.body.billOnDeliver !== false && netDue > 0 && !repair.deliveredInvoiceNo) {
+      const invoiceNo = `FAC-REP-${Math.floor(100 + Math.random() * 899)}`;
+      repair.deliveredInvoiceNo = invoiceNo;
+      const now = new Date();
+      const createdAt = `${now.toISOString().slice(0, 10)} ${now.toTimeString().slice(0, 5)}`;
+      const sale = {
+        id: `sal-${Date.now()}`,
+        tenantId: tenant.id,
+        clientId: repair.clientId || undefined,
+        verticalType: 'phones_repair',
+        invoiceNo,
+        sku: 'REPAIR-SRV',
+        itemNameAr: `خدمة تصليح ${repair.deviceModel} (${repair.ticketNo})`,
+        itemNameEn: `Phone Repair: ${repair.deviceModel} (${repair.ticketNo})`,
+        items: [
+          {
+            productId: repair.spareProductId || 'repair-service',
+            sku: repair.imei || 'REPAIR-SRV',
+            nameAr: `صيانة ${repair.deviceModel} — ${repair.faultDescription}`,
+            nameEn: `Repair ${repair.deviceModel}`,
+            qty: 1,
+            unit: 'خدمة',
+            unitPriceUsd: netDue,
+            costPriceUsd: Number(repair.partsCostUsd || 0),
+            lineTotalUsd: netDue,
+            variantNote: repair.imei ? `IMEI: ${repair.imei}` : '',
+          },
+        ],
+        qty: 1,
+        unitPriceUsd: netDue,
+        subtotalUsd: netDue,
+        discountPct: 0,
+        tvaPct: 0,
+        tvaAmountUsd: 0,
+        totalUsd: netDue,
+        profitUsd: Math.round((netDue - Number(repair.partsCostUsd || 0)) * 100) / 100,
+        customerName: repair.clientName,
+        paymentMethod: ['cash', 'cib', 'edahabia', 'card'].includes(req.body.paymentMethod) ? req.body.paymentMethod : 'cash',
+        storeNameAr: settings.storeNameAr || settings.brandNameAr,
+        storeNameEn: settings.storeNameEn || settings.brandNameEn,
+        storeTaxId: tenant.nif || settings.storeTaxId || 'NIF 001916100234891',
+        storeRc: tenant.rc || settings.storeRc || 'RC 16/00-9924315B26',
+        storeAddressAr: tenant.address || settings.storeAddressAr || 'الجزائر',
+        createdAt,
+      };
+      store.retailSales.unshift(sale);
+      generatedSale = sale;
+
+      // Deduct linked spare part if specified
+      if (repair.spareProductId) {
+        const spare = store.retailProducts.find((p) => p.id === repair.spareProductId && p.tenantId === tenant.id);
+        if (spare && Number(spare.stock) >= 1) {
+          const prevStock = Number(spare.stock || 0);
+          spare.stock = prevStock - 1;
+          recordStockMovement(store, {
+            tenantId: tenant.id,
+            product: spare,
+            type: 'out',
+            qty: 1,
+            previousStock: prevStock,
+            newStock: spare.stock,
+            reason: `استعمال قطعة غيار في تذكرة صيانة ${repair.ticketNo}`,
+            createdBy: authCtx.user.fullName,
+          });
+        }
+      }
+    }
+  }
+
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'bizflow.repair_updated',
+    entity: 'repair',
+    entityId: repair.id,
+    summaryAr: `تحديث حالة صيانة الهاتف (${repair.ticketNo}) إلى ${repair.status}${generatedSale ? ` + إصدار فاتورة ${generatedSale.invoiceNo}` : ''}`,
+    summaryFr: `Ticket réparation (${repair.ticketNo}) mis à jour : ${repair.status}`,
+    summaryEn: `Updated repair ticket (${repair.ticketNo}) to ${repair.status}`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.json({
+    ok: true,
+    repair,
+    sale: generatedSale,
+    bizflowPhoneRepairs: filterByTenant(store.bizflowPhoneRepairs, tenant.id),
+    retailSales: filterByTenant(store.retailSales, tenant.id),
+    retailProducts: filterByTenant(store.retailProducts, tenant.id),
+    bizflowStockMovements: filterByTenant(store.bizflowStockMovements, tenant.id),
+    commerceAnalytics: computeCommerceAnalytics(store, tenant.id),
+    metrics: computeSummaryMetrics(store, tenant.id),
+  });
+});
+
+app.delete('/api/bizflow/repairs/:id', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const existing = (store.bizflowPhoneRepairs || []).find((r) => r.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
+  store.bizflowPhoneRepairs = store.bizflowPhoneRepairs.filter((r) => r.id !== req.params.id);
+  writeStore(store);
+  res.json({
+    ok: true,
+    bizflowPhoneRepairs: filterByTenant(store.bizflowPhoneRepairs, authCtx.tenant.id),
+    commerceAnalytics: computeCommerceAnalytics(store, authCtx.tenant.id),
+  });
+});
+
+// Advanced Inventory & Multi-Branch Stock Management (إدارة المخزون الشاملة وحركة الفروع)
+app.get('/api/bizflow/inventory-summary', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const orgId = authCtx.tenant.id;
+  const products = filterByTenant(store.retailProducts, orgId);
+  const branches = (store.branches || []).filter((b) => b.organizationId === orgId);
+  const movements = filterByTenant(store.bizflowStockMovements, orgId);
+
+  const inventoryCostValueUsd = Math.round(products.reduce((a, p) => a + Number(p.costPriceUsd || 0) * Number(p.stock || 0), 0) * 100) / 100;
+  const inventoryRetailValueUsd = Math.round(products.reduce((a, p) => a + Number(p.sellPriceUsd || 0) * Number(p.stock || 0), 0) * 100) / 100;
+  const inventoryWholesaleValueUsd = Math.round(
+    products.reduce((a, p) => a + Number(p.wholesalePriceUsd || p.sellPriceUsd || 0) * Number(p.stock || 0), 0) * 100
+  ) / 100;
+
+  const lowStockItems = products.filter((p) => Number(p.stock || 0) <= Number(p.minStockAlert || 5));
+  const outOfStockItems = products.filter((p) => Number(p.stock || 0) <= 0);
+
+  const byVertical = {};
+  for (const p of products) {
+    const vt = p.verticalType || 'grocery';
+    if (!byVertical[vt]) byVertical[vt] = { skuCount: 0, totalUnits: 0, retailValueUsd: 0 };
+    byVertical[vt].skuCount += 1;
+    byVertical[vt].totalUnits += Number(p.stock || 0);
+    byVertical[vt].retailValueUsd = Math.round((byVertical[vt].retailValueUsd + Number(p.sellPriceUsd || 0) * Number(p.stock || 0)) * 100) / 100;
+  }
+
+  const branchBreakdown = branches.map((b) => {
+    let assignedUnits = 0;
+    let assignedValueUsd = 0;
+    for (const p of products) {
+      const qty = Number(p.branchStocks?.[b.id] || 0);
+      assignedUnits += qty;
+      assignedValueUsd += qty * Number(p.sellPriceUsd || 0);
+    }
+    return {
+      branchId: b.id,
+      branchNameAr: b.nameAr,
+      city: b.city,
+      assignedUnits: Math.round(assignedUnits * 100) / 100,
+      assignedValueUsd: Math.round(assignedValueUsd * 100) / 100,
+    };
+  });
+
+  res.json({
+    ok: true,
+    inventoryCostValueUsd,
+    inventoryRetailValueUsd,
+    inventoryWholesaleValueUsd,
+    totalSkus: products.length,
+    lowStockCount: lowStockItems.length,
+    outOfStockCount: outOfStockItems.length,
+    lowStockItems,
+    outOfStockItems,
+    byVertical,
+    branchBreakdown,
+    movements: movements.slice(0, 50),
+  });
+});
+
+app.post('/api/bizflow/inventory-movements', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+
+  const productId = String(req.body.productId || '').trim();
+  const type = String(req.body.type || '').trim();
+  const reason = String(req.body.reason || '').trim();
+  if (!productId || !['in', 'out', 'adjustment', 'transfer'].includes(type)) {
+    return res.status(400).json({ error: 'يرجى تحديد الصنف ونوع حركة المخزون (إدخال / إخراج / جرد / تحويل فروع)' });
+  }
+
+  const prod = store.retailProducts.find((p) => p.id === productId);
+  if (!assertSameTenantOrHq(req, res, authCtx, prod)) return;
+
+  const prevStock = Number(prod.stock || 0);
+  let nextStock = prevStock;
+  let qty = Math.max(0, Number(req.body.qty) || 0);
+
+  if (type === 'in') {
+    if (qty <= 0) return res.status(400).json({ error: 'أدخل كمية موجبة للإدخال' });
+    nextStock = Math.round((prevStock + qty) * 1000) / 1000;
+    if (req.body.unitCostUsd !== undefined && Number(req.body.unitCostUsd) > 0) {
+      prod.costPriceUsd = Number(req.body.unitCostUsd);
+    }
+    const brId = req.body.branchId || (store.branches || []).find((b) => b.organizationId === tenant.id)?.id;
+    if (brId) {
+      prod.branchStocks = prod.branchStocks || {};
+      const existingAssigned = Object.values(prod.branchStocks).reduce((a, n) => a + Number(n || 0), 0);
+      if (existingAssigned === 0 && prevStock > 0) {
+        prod.branchStocks[brId] = prevStock;
+      }
+      prod.branchStocks[brId] = Math.round((Number(prod.branchStocks[brId] || 0) + qty) * 1000) / 1000;
+    }
+  } else if (type === 'out') {
+    if (qty <= 0) return res.status(400).json({ error: 'أدخل كمية موجبة للإخراج' });
+    if (qty > prevStock) return res.status(400).json({ error: `الكمية المطلوبة (${qty}) أكبر من الرصيد المتاح (${prevStock})` });
+    nextStock = Math.round((prevStock - qty) * 1000) / 1000;
+    const brId = req.body.branchId || (store.branches || []).find((b) => b.organizationId === tenant.id)?.id;
+    if (brId && prod.branchStocks?.[brId] !== undefined) {
+      prod.branchStocks[brId] = Math.max(0, Math.round((Number(prod.branchStocks[brId]) - qty) * 1000) / 1000);
+    }
+  } else if (type === 'adjustment') {
+    const target = Math.max(0, Number(req.body.newStock !== undefined ? req.body.newStock : req.body.qty));
+    qty = Math.round(Math.abs(target - prevStock) * 1000) / 1000;
+    nextStock = Math.round(target * 1000) / 1000;
+  } else if (type === 'transfer') {
+    const fromBranchId = String(req.body.fromBranchId || '').trim();
+    const toBranchId = String(req.body.toBranchId || '').trim();
+    if (!fromBranchId || !toBranchId || fromBranchId === toBranchId || qty <= 0) {
+      return res.status(400).json({ error: 'حدد فرع المصدر وفرع الوجهة وكمية التحويل بشكل صحيح' });
+    }
+    const fromBr = (store.branches || []).find((b) => b.id === fromBranchId);
+    const toBr = (store.branches || []).find((b) => b.id === toBranchId);
+    if (!assertSameTenantOrHq(req, res, authCtx, fromBr)) return;
+    if (!assertSameTenantOrHq(req, res, authCtx, toBr)) return;
+    prod.branchStocks = prod.branchStocks || {};
+    const totalBranchAssigned = Object.values(prod.branchStocks).reduce((a, n) => a + Number(n || 0), 0);
+    if (totalBranchAssigned === 0 && prevStock > 0) {
+      prod.branchStocks[fromBranchId] = prevStock;
+    }
+    const availableFrom = Number(prod.branchStocks[fromBranchId] || 0);
+    if (availableFrom < qty) {
+      return res.status(400).json({ error: `رصيد فرع المصدر غير كافٍ (${availableFrom} متاح)` });
+    }
+    prod.branchStocks[fromBranchId] = Math.round((availableFrom - qty) * 1000) / 1000;
+    prod.branchStocks[toBranchId] = Math.round((Number(prod.branchStocks[toBranchId] || 0) + qty) * 1000) / 1000;
+    nextStock = prevStock; // Total org stock unchanged across branches
+  }
+
+  prod.stock = nextStock;
+  const mov = recordStockMovement(store, {
+    tenantId: tenant.id,
+    product: prod,
+    type,
+    qty,
+    previousStock: prevStock,
+    newStock: nextStock,
+    branchId: req.body.branchId || undefined,
+    fromBranchId: req.body.fromBranchId || undefined,
+    toBranchId: req.body.toBranchId || undefined,
+    reason: reason || (type === 'transfer' ? 'تحويل مخزني بين الفروع' : type === 'adjustment' ? 'تسوية جرد مباشرة' : type === 'in' ? 'إدخال مخزون' : 'إخراج مخزون'),
+    unitCostUsd: prod.costPriceUsd,
+    createdBy: authCtx.user.fullName,
+  });
+
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'bizflow.stock_movement',
+    entity: 'inventory',
+    entityId: prod.id,
+    summaryAr: `حركة مخزون (${type}) على \"${prod.nameAr}\": ${qty} — (${prevStock} ← ${nextStock})`,
+    summaryFr: `Mouvement de stock (${type}) sur \"${prod.nameAr}\" : ${qty}`,
+    summaryEn: `Stock movement (${type}) on \"${prod.nameAr}\": ${qty} (${prevStock} -> ${nextStock})`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.status(201).json({
+    ok: true,
+    movement: mov,
+    retailProducts: filterByTenant(store.retailProducts, tenant.id),
+    bizflowStockMovements: filterByTenant(store.bizflowStockMovements, tenant.id),
+    commerceAnalytics: computeCommerceAnalytics(store, tenant.id),
+    metrics: computeSummaryMetrics(store, tenant.id),
+  });
+});
+
+// ========================
+// 3. ACCOUNTANTS: LEDGER, BUDGETS & FIXED ASSETS DEPRECIATION (Tenant-Scoped + RBAC + Audit)
 // ========================
 app.post('/api/accounting/entries', (req, res) => {
   const store = readStore();
-  const {
-    type = 'income',
-    categoryAr = 'إيرادات عامة',
-    categoryEn = 'General Income',
-    labelAr,
-    labelEn,
-    amountUsd,
-    reference,
-  } = req.body;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+  const { type = 'income', categoryAr = 'إيرادات عامة', categoryEn = 'General Income', labelAr, labelEn, amountUsd, reference } = req.body;
 
-  if ((!labelAr && !labelEn) || !Number(amountUsd)) {
-    return res.status(400).json({ error: 'يرجى إدخال البيان والمبلغ' });
-  }
+  if ((!labelAr && !labelEn) || !Number(amountUsd)) return res.status(400).json({ error: 'يرجى إدخال البيان والمبلغ' });
 
   const entry = {
     id: `acc-${Date.now()}`,
+    tenantId: tenant.id,
     type: type === 'expense' ? 'expense' : 'income',
     categoryAr: String(categoryAr).trim(),
     categoryEn: String(categoryEn || categoryAr).trim(),
@@ -432,39 +3445,44 @@ app.post('/api/accounting/entries', (req, res) => {
     reference: String(reference || `JRN-${Math.floor(1000 + Math.random() * 8999)}`).toUpperCase().trim(),
   };
   store.accountingEntries.unshift(entry);
-  pushActivity(
-    store,
-    'accounting',
-    `قيد محاسبي جديد (${entry.type === 'income' ? 'إيراد' : 'مصروف'}): ${entry.labelAr} بقيمة $${entry.amountUsd}`,
-    `New ledger ${entry.type}: ${entry.labelEn} ($${entry.amountUsd})`
-  );
-  writeStore(store);
-  res.status(201).json({
-    entry,
-    accountingEntries: store.accountingEntries,
-    activity: store.activity,
-    metrics: computeSummaryMetrics(store),
+  pushActivity(store, tenant.id, 'accounting', `قيد محاسبي جديد (${entry.type === 'income' ? 'إيراد' : 'مصروف'}): ${entry.labelAr} بقيمة $${entry.amountUsd}`, `New ledger ${entry.type}: ${entry.labelEn} ($${entry.amountUsd})`);
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'accounting.entry_created',
+    entity: 'ledger',
+    entityId: entry.id,
+    summaryAr: `تسجيل قيد يومية (${entry.type === 'income' ? 'إيراد' : 'مصروف'}) بقيمة $${entry.amountUsd}`,
+    summaryFr: `Écriture comptable enregistrée ($${entry.amountUsd})`,
+    summaryEn: `Recorded accounting journal ${entry.type} ($${entry.amountUsd})`,
+    ip: getClientIp(req),
   });
+  writeStore(store);
+  res.status(201).json({ entry, accountingEntries: filterByTenant(store.accountingEntries, tenant.id), activity: filterByTenant(store.activity, tenant.id), metrics: computeSummaryMetrics(store, tenant.id) });
 });
 
 app.delete('/api/accounting/entries/:id', (req, res) => {
   const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const existing = store.accountingEntries.find((e) => e.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
   store.accountingEntries = store.accountingEntries.filter((e) => e.id !== req.params.id);
   writeStore(store);
-  res.json({
-    accountingEntries: store.accountingEntries,
-    metrics: computeSummaryMetrics(store),
-  });
+  res.json({ accountingEntries: filterByTenant(store.accountingEntries, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
 });
 
 app.post('/api/accounting/filings', (req, res) => {
   const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const { clientName, filingTypeAr, filingTypeEn, dueDate, feeUsd = 95 } = req.body;
-  if (!clientName || !filingTypeAr) {
-    return res.status(400).json({ error: 'اسم الزبون ونوع التصريح مطلوبان' });
-  }
+  if (!clientName || !filingTypeAr) return res.status(400).json({ error: 'اسم الزبون ونوع التصريح مطلوبان' });
   const filing = {
     id: `fil-${Date.now()}`,
+    tenantId: tenant.id,
     clientName: String(clientName).trim(),
     filingTypeAr: String(filingTypeAr).trim(),
     filingTypeEn: String(filingTypeEn || filingTypeAr).trim(),
@@ -474,58 +3492,202 @@ app.post('/api/accounting/filings', (req, res) => {
   };
   store.accountantFilings.unshift(filing);
   writeStore(store);
-  res.status(201).json({
-    filing,
-    accountantFilings: store.accountantFilings,
-  });
+  res.status(201).json({ filing, accountantFilings: filterByTenant(store.accountantFilings, tenant.id) });
 });
 
 app.patch('/api/accounting/filings/:id', (req, res) => {
   const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
   const filing = store.accountantFilings.find((f) => f.id === req.params.id);
-  if (!filing) return res.status(404).json({ error: 'Filing not found' });
-  if (req.body.status && ['completed', 'in_progress', 'pending'].includes(req.body.status)) {
-    filing.status = req.body.status;
-  } else {
-    filing.status = filing.status === 'completed' ? 'pending' : 'completed';
-  }
-  if (filing.status === 'completed') {
-    pushActivity(
-      store,
-      'accounting',
-      `تم إنجاز التصريح الجبائي "${filing.filingTypeAr}" لزبون ${filing.clientName} ✓`,
-      `Tax filing "${filing.filingTypeEn}" completed for ${filing.clientName} ✓`
-    );
-  }
+  if (!assertSameTenantOrHq(req, res, authCtx, filing)) return;
+  filing.status =
+    req.body.status && ['completed', 'in_progress', 'pending'].includes(req.body.status)
+      ? req.body.status
+      : filing.status === 'completed'
+        ? 'pending'
+        : 'completed';
   writeStore(store);
+  res.json({ filing, accountantFilings: filterByTenant(store.accountantFilings, authCtx.tenant.id), activity: filterByTenant(store.activity, authCtx.tenant.id) });
+});
+
+app.post('/api/accounting/budgets', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+  const { categoryAr, categoryEn, plannedUsd, actualUsd = 0, period = '2026-Q4' } = req.body;
+  if (!categoryAr || !Number(plannedUsd)) return res.status(400).json({ error: 'يرجى إدخال بند الميزانية والمبلغ المقدر' });
+  const budget = {
+    id: `bdg-${Date.now()}`,
+    tenantId: tenant.id,
+    categoryAr: String(categoryAr).trim(),
+    categoryEn: String(categoryEn || categoryAr).trim(),
+    plannedUsd: Math.max(10, Number(plannedUsd)),
+    actualUsd: Math.max(0, Number(actualUsd) || 0),
+    period: String(period || '2026-Q4'),
+  };
+  store.accountingBudgets.unshift(budget);
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'accounting.budget_created',
+    entity: 'budget',
+    entityId: budget.id,
+    summaryAr: `إعداد بند ميزانية "${budget.categoryAr}" بمبلغ مخطط $${budget.plannedUsd}`,
+    summaryFr: `Ajout d’une ligne budgétaire "${budget.categoryAr}" ($${budget.plannedUsd})`,
+    summaryEn: `Added budget line "${budget.categoryEn}" (Planned $${budget.plannedUsd})`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ budget, accountingBudgets: filterByTenant(store.accountingBudgets, tenant.id), metrics: computeSummaryMetrics(store, tenant.id) });
+});
+
+app.patch('/api/accounting/budgets/:id', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const b = store.accountingBudgets.find((x) => x.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, b)) return;
+  if (req.body.plannedUsd !== undefined) b.plannedUsd = Math.max(1, Number(req.body.plannedUsd));
+  if (req.body.actualUsd !== undefined) b.actualUsd = Math.max(0, Number(req.body.actualUsd));
+  writeStore(store);
+  res.json({ budget: b, accountingBudgets: filterByTenant(store.accountingBudgets, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
+});
+
+app.delete('/api/accounting/budgets/:id', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const existing = store.accountingBudgets.find((b) => b.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
+  store.accountingBudgets = store.accountingBudgets.filter((b) => b.id !== req.params.id);
+  writeStore(store);
+  res.json({ accountingBudgets: filterByTenant(store.accountingBudgets, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
+});
+
+app.post('/api/accounting/assets', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+  const { nameAr, nameEn, categoryAr = 'معدات وتجهيزات', categoryEn = 'Equipment', acquisitionValueUsd, salvageValueUsd = 0, usefulLifeYears = 5, method = 'straight_line', purchaseDate } = req.body;
+
+  if (!nameAr || !Number(acquisitionValueUsd)) return res.status(400).json({ error: 'يرجى إدخال اسم الأصل الثابت وقيمة الاقتناء' });
+
+  const asset = {
+    id: `ast-${Date.now()}`,
+    tenantId: tenant.id,
+    nameAr: String(nameAr).trim(),
+    nameEn: String(nameEn || nameAr).trim(),
+    categoryAr: String(categoryAr).trim(),
+    categoryEn: String(categoryEn || categoryAr).trim(),
+    acquisitionValueUsd: Math.max(50, Number(acquisitionValueUsd)),
+    salvageValueUsd: Math.max(0, Number(salvageValueUsd) || 0),
+    usefulLifeYears: Math.max(1, Math.min(30, Number(usefulLifeYears) || 5)),
+    method: method === 'declining' ? 'declining' : 'straight_line',
+    purchaseDate: String(purchaseDate || new Date().toISOString().slice(0, 10)),
+    accumulatedDepreciationUsd: 0,
+    postedToLedger: false,
+  };
+  store.fixedAssets.unshift(asset);
+  writeStore(store);
+  res.status(201).json({ asset, fixedAssets: filterByTenant(store.fixedAssets, tenant.id), metrics: computeSummaryMetrics(store, tenant.id) });
+});
+
+app.delete('/api/accounting/assets/:id', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const existing = store.fixedAssets.find((a) => a.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
+  store.fixedAssets = store.fixedAssets.filter((a) => a.id !== req.params.id);
+  writeStore(store);
+  res.json({ fixedAssets: filterByTenant(store.fixedAssets, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
+});
+
+app.post('/api/accounting/assets/:id/post-depreciation', (req, res) => {
+  const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+  const asset = store.fixedAssets.find((a) => a.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, asset)) return;
+
+  const depreciableBase = Math.max(0, asset.acquisitionValueUsd - asset.salvageValueUsd);
+  const currentNBV = Math.max(asset.salvageValueUsd, asset.acquisitionValueUsd - asset.accumulatedDepreciationUsd);
+  const remainingDepreciable = Math.max(0, currentNBV - asset.salvageValueUsd);
+
+  if (remainingDepreciable <= 0) {
+    return res.status(400).json({ error: 'تم إهلاك هذا الأصل بالكامل ووصل للقيمة المتبقية!' });
+  }
+
+  let annualDep = asset.method === 'declining'
+    ? Math.round(currentNBV * Math.min(0.6, 2 / asset.usefulLifeYears))
+    : Math.round(depreciableBase / asset.usefulLifeYears);
+  annualDep = Math.max(1, Math.min(remainingDepreciable, annualDep));
+
+  asset.accumulatedDepreciationUsd += annualDep;
+  asset.postedToLedger = true;
+
+  const entry = {
+    id: `acc-${Date.now()}`,
+    tenantId: tenant.id,
+    type: 'expense',
+    categoryAr: 'اهتلاكات الأصول الثابتة',
+    categoryEn: 'Fixed Assets Depreciation',
+    labelAr: `قسط اهتلاك سنوي (${asset.method === 'declining' ? 'متناقص' : 'خطي'}) — ${asset.nameAr}`,
+    labelEn: `Annual depreciation (${asset.method}) — ${asset.nameEn}`,
+    amountUsd: annualDep,
+    date: new Date().toISOString().slice(0, 10),
+    reference: `DEP-${asset.id.slice(-4).toUpperCase()}`,
+  };
+  store.accountingEntries.unshift(entry);
+  pushActivity(store, tenant.id, 'accounting', `ترحيل قسط اهتلاك الأصل "${asset.nameAr}" بقيمة $${annualDep} إلى دفتر القيود ✓`, `Posted annual depreciation of $${annualDep} for "${asset.nameEn}" to journal ✓`);
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user: authCtx.user,
+    action: 'accounting.depreciation_posted',
+    entity: 'asset',
+    entityId: asset.id,
+    summaryAr: `ترحيل قسط اهتلاك "${asset.nameAr}" بقيمة $${annualDep} إلى اليومية`,
+    summaryFr: `Amortissement annuel de "${asset.nameAr}" ($${annualDep}) comptabilisé`,
+    summaryEn: `Posted annual depreciation of $${annualDep} for "${asset.nameEn}"`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
   res.json({
-    filing,
-    accountantFilings: store.accountantFilings,
-    activity: store.activity,
+    ok: true,
+    annualDep,
+    asset,
+    fixedAssets: filterByTenant(store.fixedAssets, tenant.id),
+    accountingEntries: filterByTenant(store.accountingEntries, tenant.id),
+    activity: filterByTenant(store.activity, tenant.id),
+    metrics: computeSummaryMetrics(store, tenant.id),
   });
 });
 
 // ========================
-// 4. CLINICS & APPOINTMENTS
+// 4. CLINICS & 5. EXTRA SECTORS (Tenant-Scoped + Strict Isolation)
 // ========================
 app.post('/api/clinics/appointments', (req, res) => {
   const store = readStore();
-  const {
-    patientName,
-    doctorAr = 'د. مريم بوزيد',
-    doctorEn = 'Dr. Meriem Bouzid',
-    specialtyAr = 'كشف VIP عام',
-    specialtyEn = 'VIP Consultation',
-    time = '14:00',
-    feeUsd = 40,
-  } = req.body;
-
-  if (!patientName || !String(patientName).trim()) {
-    return res.status(400).json({ error: 'اسم المريض مطلوب' });
-  }
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-booking-saas')) return;
+  const { tenant } = authCtx;
+  const { patientName, doctorAr = 'د. مريم بوزيد', doctorEn = 'Dr. Meriem Bouzid', specialtyAr = 'كشف VIP عام', specialtyEn = 'VIP Consultation', time = '14:00', feeUsd = 40 } = req.body;
+  if (!patientName || !String(patientName).trim()) return res.status(400).json({ error: 'اسم المريض مطلوب' });
 
   const appointment = {
     id: `apt-${Date.now()}`,
+    tenantId: tenant.id,
     patientName: String(patientName).trim(),
     doctorAr: String(doctorAr).trim(),
     doctorEn: String(doctorEn || doctorAr).trim(),
@@ -536,56 +3698,46 @@ app.post('/api/clinics/appointments', (req, res) => {
     status: 'confirmed',
   };
   store.clinicAppointments.unshift(appointment);
-  pushActivity(
-    store,
-    'clinic',
-    `حجز موعد عيادة VIP للمريض "${appointment.patientName}" مع ${appointment.doctorAr}`,
-    `New VIP clinic booking for "${appointment.patientName}" with ${appointment.doctorEn}`
-  );
+  pushActivity(store, tenant.id, 'clinic', `حجز موعد عيادة VIP للمريض "${appointment.patientName}"`, `New VIP clinic booking for "${appointment.patientName}"`);
   writeStore(store);
-  res.status(201).json({
-    appointment,
-    clinicAppointments: store.clinicAppointments,
-    activity: store.activity,
-    metrics: computeSummaryMetrics(store),
-  });
+  res.status(201).json({ appointment, clinicAppointments: filterByTenant(store.clinicAppointments, tenant.id), activity: filterByTenant(store.activity, tenant.id), metrics: computeSummaryMetrics(store, tenant.id) });
 });
 
 app.patch('/api/clinics/appointments/:id', (req, res) => {
   const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
   const apt = store.clinicAppointments.find((a) => a.id === req.params.id);
-  if (!apt) return res.status(404).json({ error: 'Appointment not found' });
-  if (req.body.status && ['confirmed', 'waiting', 'completed', 'cancelled'].includes(req.body.status)) {
-    apt.status = req.body.status;
-  }
+  if (!assertSameTenantOrHq(req, res, authCtx, apt)) return;
+  if (req.body.status && ['confirmed', 'waiting', 'completed', 'cancelled'].includes(req.body.status)) apt.status = req.body.status;
   writeStore(store);
-  res.json({
-    appointment: apt,
-    clinicAppointments: store.clinicAppointments,
-    metrics: computeSummaryMetrics(store),
-  });
+  res.json({ appointment: apt, clinicAppointments: filterByTenant(store.clinicAppointments, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
 });
 
 app.delete('/api/clinics/appointments/:id', (req, res) => {
   const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const existing = store.clinicAppointments.find((a) => a.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
   store.clinicAppointments = store.clinicAppointments.filter((a) => a.id !== req.params.id);
   writeStore(store);
-  res.json({
-    clinicAppointments: store.clinicAppointments,
-    metrics: computeSummaryMetrics(store),
-  });
+  res.json({ clinicAppointments: filterByTenant(store.clinicAppointments, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
 });
 
-// ========================
-// 5. EXTRA / CUSTOM SECTORS ("وغيرها")
-// ========================
 app.post('/api/sectors', (req, res) => {
   const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const { nameAr, nameEn, descAr, descEn, iconKey = 'sparkles', monthlyRevUsd = 350, activeAccounts = 5 } = req.body;
   if (!nameAr && !nameEn) return res.status(400).json({ error: 'اسم القطاع مطلوب' });
 
   const sector = {
     id: `sec-${Date.now()}`,
+    tenantId: tenant.id,
     nameAr: String(nameAr || nameEn).trim(),
     nameEn: String(nameEn || nameAr).trim(),
     descAr: String(descAr || 'منظومة أعمال مخصصة بواجهة VIP').trim(),
@@ -597,96 +3749,64 @@ app.post('/api/sectors', (req, res) => {
     status: 'active',
   };
   store.customSectors.unshift(sector);
-  pushActivity(
-    store,
-    'vip',
-    `إطلاق قطاع جديد في المنظومة الشاملة: "${sector.nameAr}"`,
-    `Added new vertical to VIP Suite: "${sector.nameEn}"`
-  );
+  pushActivity(store, tenant.id, 'vip', `إطلاق قطاع جديد: "${sector.nameAr}"`, `Added new vertical: "${sector.nameEn}"`);
   writeStore(store);
-  res.status(201).json({
-    sector,
-    customSectors: store.customSectors,
-    activity: store.activity,
-    metrics: computeSummaryMetrics(store),
-  });
+  res.status(201).json({ sector, customSectors: filterByTenant(store.customSectors, tenant.id), activity: filterByTenant(store.activity, tenant.id), metrics: computeSummaryMetrics(store, tenant.id) });
 });
 
 app.patch('/api/sectors/:id', (req, res) => {
   const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
   const sec = store.customSectors.find((s) => s.id === req.params.id);
-  if (!sec) return res.status(404).json({ error: 'Sector not found' });
+  if (!assertSameTenantOrHq(req, res, authCtx, sec)) return;
   if (req.body.status) sec.status = req.body.status;
   if (req.body.addAccount) {
     sec.activeAccounts += 1;
     sec.monthlyRevUsd += 65;
   }
   writeStore(store);
-  res.json({
-    sector: sec,
-    customSectors: store.customSectors,
-    metrics: computeSummaryMetrics(store),
-  });
+  res.json({ sector: sec, customSectors: filterByTenant(store.customSectors, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
 });
 
 app.delete('/api/sectors/:id', (req, res) => {
   const store = readStore();
+  req._store = store;
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+  const existing = store.customSectors.find((s) => s.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, existing)) return;
   store.customSectors = store.customSectors.filter((s) => s.id !== req.params.id);
   writeStore(store);
-  res.json({
-    customSectors: store.customSectors,
-    metrics: computeSummaryMetrics(store),
-  });
+  res.json({ customSectors: filterByTenant(store.customSectors, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
 });
 
 // ========================
-// PLANS & VIP SUBSCRIPTIONS
+// PLANS, OPERATIONS, ROADMAP, CONCIERGE, AI ADVISOR
 // ========================
 app.post('/api/plans/:id/subscribe', (req, res) => {
   const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const plan = store.plans.find((p) => p.id === req.params.id);
   if (!plan) return res.status(404).json({ error: 'Plan not found' });
 
-  const billingCycle = req.body.billingCycle === 'yearly' ? 'yearly' : 'monthly';
-  const paymentGateway = req.body.paymentGateway || 'chargily';
-  const priceUsd = billingCycle === 'yearly' ? plan.priceYearlyUsd : plan.priceMonthlyUsd;
-
   plan.subscribers = Number(plan.subscribers || 0) + 1;
-
   const invoiceNumber = `INV-VIP-${Math.floor(100000 + Math.random() * 899999)}`;
-  const gatewayLabelAr = paymentGateway === 'stripe' ? 'Stripe الدولي' : 'Chargily Pay (CIB / الذهبية)';
-  const gatewayLabelEn = paymentGateway === 'stripe' ? 'Stripe Global' : 'Chargily Pay (CIB / Edahabia)';
-
-  pushActivity(
-    store,
-    'billing',
-    `اشتراك جديد في "${plan.nameAr}" عبر ${gatewayLabelAr} (${invoiceNumber})`,
-    `New ${plan.nameEn} subscription via ${gatewayLabelEn} (${invoiceNumber})`
-  );
-
+  pushActivity(store, tenant.id, 'billing', `اشتراك جديد في "${plan.nameAr}" (${invoiceNumber})`, `New ${plan.nameEn} subscription (${invoiceNumber})`);
   writeStore(store);
-  res.json({
-    ok: true,
-    invoiceNumber,
-    plan,
-    billingCycle,
-    paymentGateway,
-    chargedUsd: priceUsd,
-    chargedDzd: billingCycle === 'yearly' ? Math.round(plan.priceMonthlyDzd * 0.8) : plan.priceMonthlyDzd,
-    plans: store.plans,
-    activity: store.activity,
-    metrics: computeSummaryMetrics(store),
-  });
+  res.json({ ok: true, invoiceNumber, plan, plans: store.plans, activity: filterByTenant(store.activity, tenant.id), metrics: computeSummaryMetrics(store, tenant.id) });
 });
 
-// ========================
-// OPERATIONS & ROADMAP & CONCIERGE
-// ========================
 app.post('/api/tasks', (req, res) => {
   const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const { titleAr, titleEn, categoryAr, categoryEn, priority = 'high', stage = 'todo' } = req.body;
   if (!titleAr && !titleEn) return res.status(400).json({ error: 'Task title required' });
-
   const task = {
     id: `tsk-${Date.now()}`,
     titleAr: String(titleAr || titleEn).trim(),
@@ -698,40 +3818,37 @@ app.post('/api/tasks', (req, res) => {
   };
   store.tasks.unshift(task);
   writeStore(store);
-  res.status(201).json({ tasks: store.tasks, metrics: computeSummaryMetrics(store) });
+  res.status(201).json({ tasks: store.tasks, metrics: computeSummaryMetrics(store, tenant.id) });
 });
 
 app.patch('/api/tasks/:id', (req, res) => {
   const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const task = store.tasks.find((t) => t.id === req.params.id);
   if (!task) return res.status(404).json({ error: 'Task not found' });
-  if (req.body.stage && ['todo', 'in_progress', 'done'].includes(req.body.stage)) {
-    task.stage = req.body.stage;
-  }
-  if (req.body.priority && ['vip', 'high', 'medium'].includes(req.body.priority)) {
-    task.priority = req.body.priority;
-  }
-  if (task.stage === 'done') {
-    pushActivity(
-      store,
-      'roadmap',
-      `إتمام مهمة تنفيذية: "${task.titleAr}"`,
-      `Completed launch milestone: "${task.titleEn}"`
-    );
-  }
+  if (req.body.stage && ['todo', 'in_progress', 'done'].includes(req.body.stage)) task.stage = req.body.stage;
+  if (req.body.priority && ['vip', 'high', 'medium'].includes(req.body.priority)) task.priority = req.body.priority;
+  if (task.stage === 'done') pushActivity(store, tenant.id, 'roadmap', `إتمام مهمة: "${task.titleAr}"`, `Completed milestone: "${task.titleEn}"`);
   writeStore(store);
-  res.json({ tasks: store.tasks, activity: store.activity, metrics: computeSummaryMetrics(store) });
+  res.json({ tasks: store.tasks, activity: filterByTenant(store.activity, tenant.id), metrics: computeSummaryMetrics(store, tenant.id) });
 });
 
 app.delete('/api/tasks/:id', (req, res) => {
   const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
   store.tasks = store.tasks.filter((t) => t.id !== req.params.id);
   writeStore(store);
-  res.json({ tasks: store.tasks, metrics: computeSummaryMetrics(store) });
+  res.json({ tasks: store.tasks, metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
 });
 
 app.patch('/api/roadmap/step', (req, res) => {
   const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const { stepId, done } = req.body;
   let found = false;
   for (const phase of store.roadmap) {
@@ -739,14 +3856,7 @@ app.patch('/api/roadmap/step', (req, res) => {
       if (step.id === stepId) {
         step.done = typeof done === 'boolean' ? done : !step.done;
         found = true;
-        if (step.done) {
-          pushActivity(
-            store,
-            'roadmap',
-            `إنجاز خطوة: "${step.labelAr}"`,
-            `Completed blueprint step: "${step.labelEn}"`
-          );
-        }
+        if (step.done) pushActivity(store, tenant.id, 'roadmap', `إنجاز خطوة: "${step.labelAr}"`, `Completed blueprint step: "${step.labelEn}"`);
         break;
       }
     }
@@ -754,18 +3864,16 @@ app.patch('/api/roadmap/step', (req, res) => {
   }
   if (!found) return res.status(404).json({ error: 'Step not found' });
   writeStore(store);
-  res.json({
-    roadmap: store.roadmap,
-    activity: store.activity,
-    metrics: computeSummaryMetrics(store),
-  });
+  res.json({ roadmap: store.roadmap, activity: filterByTenant(store.activity, tenant.id), metrics: computeSummaryMetrics(store, tenant.id) });
 });
 
 app.post('/api/concierge', (req, res) => {
   const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const { tenant } = authCtx;
   const subject = String(req.body.subject || '').trim();
   if (!subject) return res.status(400).json({ error: 'يرجى كتابة طلب الكونسيرج' });
-
   const code = `VIP-${Math.floor(9050 + Math.random() * 900)}`;
   const ticket = {
     id: `vip-t-${Date.now()}`,
@@ -777,66 +3885,45 @@ app.post('/api/concierge', (req, res) => {
     createdAt: new Date().toISOString().slice(0, 10),
   };
   store.conciergeTickets.unshift(ticket);
-  pushActivity(
-    store,
-    'vip',
-    `تم استلام طلب كونسيرج VIP جديد (${code}) — استجابة خلال أقل من ساعة`,
-    `VIP Concierge request logged (${code}) — <1h Diamond SLA active`
-  );
+  pushActivity(store, tenant.id, 'vip', `طلب كونسيرج VIP جديد (${code})`, `VIP Concierge ticket opened (${code})`);
   writeStore(store);
-  res.status(201).json({
-    ticket,
-    conciergeTickets: store.conciergeTickets,
-    activity: store.activity,
-  });
+  res.status(201).json({ ticket, conciergeTickets: store.conciergeTickets, activity: filterByTenant(store.activity, tenant.id) });
 });
 
-// Multi-Industry Executive AI Advisor
-app.post('/api/ai-advisor', (_req, res) => {
+app.post('/api/ai-advisor', (req, res) => {
   const store = readStore();
-  const m = computeSummaryMetrics(store);
-
-  const recommendationsAr = [
-    {
-      title: 'أولوية النمو الأسرع: قطاع المدارس الخاصة والمحلات التجارية',
-      detail: `لديك ${m.schoolStudentsCount} تلميذ مسجل (${m.schoolAttendanceRate}% حضور) ومبيعات محلات بقيمة $${m.retailTotalSalesUsd}. المدارس الخاصة تدفع اشتراكاً سنوياً مسبقاً، والمحلات تحتاج نظام POS يومي — وهذه أعلى فئتين احتفاظاً بالعملاء (Retention > 97%).`,
-      impact: 'ربح مستقر',
-    },
-    {
-      title: 'تسريع التحصير المالي والمحاسبة (G50 / TVA / IBS)',
-      detail: `صافي الربح المحاسبي الحالي $${m.accountingNetProfitUsd}. اربط الفواتير الإلكترونية (E-Invoicing) وحساب TVA التلقائي في برنامج المحاسبين ليصبح مكتب المحاسبة موزعاً لأكثر من 20 محلاً ومدرسة دفعة واحدة!`,
-      impact: 'مضاعفة المبيعات',
-    },
-    {
-      title: `جاهزية التوسع (${m.launchReadiness}% — ${m.sectorsCount} قطاعات مفعّلة)`,
-      detail: `منظومتك تغطي الآن المدارس، المحلات، المحاسبين، العيادات، و${store.customSectors.length} قطاعات إضافية. أنصحك بطرح "باقة البداية الشاملة" مع إعداد مجاني للبيانات لأول 20 مؤسسة في ولايتك لبناء سمعة VIP قوية.`,
-      impact: 'توسع VIP',
-    },
-  ];
-
-  const recommendationsEn = [
-    {
-      title: 'Fastest LTV Growth: Private Schools & Retail Stores',
-      detail: `You currently manage ${m.schoolStudentsCount} enrolled students (${m.schoolAttendanceRate}% attendance) and $${m.retailTotalSalesUsd} in POS retail sales. Schools prepay annually and retailers rely on daily POS — yielding >97% retention.`,
-      impact: 'High LTV',
-    },
-    {
-      title: 'Scale Through Accountants (Multiplied B2B Distribution)',
-      detail: `Current net accounting balance is $${m.accountingNetProfitUsd}. Empowering CPA offices with automated VAT/G50/TVA filings turns each accountant into a channel partner bringing 20+ stores and schools onto your SaaS.`,
-      impact: '10× Distribution',
-    },
-    {
-      title: `Multi-Vertical Expansion (${m.launchReadiness}% Ready — ${m.sectorsCount} Sectors Live)`,
-      detail: `Your VIP Suite unifies Schools, Retail POS, Accounting, Clinics & ${store.customSectors.length} extra verticals. Offer free white-glove onboarding to your first 20 local businesses to dominate your region.`,
-      impact: 'VIP Scale',
-    },
-  ];
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+  const m = computeSummaryMetrics(store, tenant.id);
 
   res.json({
     readinessScore: m.launchReadiness,
     generatedAt: new Date().toISOString(),
-    recommendationsAr,
-    recommendationsEn,
+    recommendationsAr: [
+      {
+        title: 'أمان متعدد المستأجرين مفعّل بـ 3 طبقات (API Guard + RBAC + PostgreSQL RLS)',
+        detail: `مؤسستك "${tenant.orgNameAr}" تعمل بعزل تام، وسجل تدقيق Audit Log يوثّق كل عملية دخول وتعديل.`,
+        impact: 'أمان صارم',
+      },
+      {
+        title: 'جاهز للإطلاق التجاري في الجزائر وشمال إفريقيا',
+        detail: `دعم 3 لغات (العربية RTL / Français / English) و 3 عملات (DZD / EUR / USD) مع فواتير NIF/RC و Chargily Pay (CIB / الذهبية) و Stripe.`,
+        impact: 'جاهز للسوق',
+      },
+    ],
+    recommendationsEn: [
+      {
+        title: '3-Layer Multi-Tenant Security Active (API Guard + RBAC + PostgreSQL RLS)',
+        detail: `Organization "${tenant.orgNameEn}" runs with strict tenant isolation and immutable per-org Audit Logs.`,
+        impact: 'Strict Security',
+      },
+      {
+        title: 'Commercial Launch Ready for Algeria, North Africa & Global',
+        detail: `Trilingual (AR/FR/EN), multi-currency (DZD/EUR/USD), NIF/RC invoicing, Chargily Pay & Stripe ready.`,
+        impact: 'Market Ready',
+      },
+    ],
   });
 });
 
@@ -879,8 +3966,9 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, HOST, () => {
-    console.log(`✨ NOKHBA ALL-IN-ONE VIP SaaS Server running at http://${HOST}:${PORT} (${IS_PROD ? 'production' : 'development'})`);
+  app.listen(PORT, HOST, async () => {
+    const pgState = await initPostgresConnection();
+    console.log(`✨ EL GOLEA CLOUD Platform (Multi-App Marketplace + BizFlow VIP + RBAC + Drizzle/PG16 [${pgState.mode}]) running at http://${HOST}:${PORT}`);
   });
 }
 

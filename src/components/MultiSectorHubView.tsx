@@ -17,14 +17,16 @@ import {
   TrendingUp,
   Crown,
 } from 'lucide-react';
-import type { AppState, NavTab } from '../types';
+import type { AppState, CommerceVerticalId, NavTab } from '../types';
 import { formatMoney } from '../lib/format';
 import { t } from '../lib/i18n';
 import { api } from '../lib/api';
+import { COMMERCE_VERTICALS } from '../lib/commerceVerticals';
 
 interface HubProps {
   state: AppState;
   onNavigate: (tab: NavTab) => void;
+  onOpenShopVertical?: (verticalId: CommerceVerticalId, createDedicatedOrg?: boolean) => void;
   onStatePatch: (patch: Partial<AppState>) => void;
   onToast: (msg: string) => void;
 }
@@ -32,6 +34,7 @@ interface HubProps {
 export const MultiSectorHubView: React.FC<HubProps> = ({
   state,
   onNavigate,
+  onOpenShopVertical,
   onStatePatch,
   onToast,
 }) => {
@@ -69,40 +72,40 @@ export const MultiSectorHubView: React.FC<HubProps> = ({
       tab: 'schools',
       titleAr: 'برنامج المدارس الخاصة VIP',
       titleEn: 'Private Schools VIP Suite',
-      descAr: 'إدارة التلاميذ، الأقسام، تحصيل الرسوم والأقساط، وتسجيل الحضور اليومي',
-      descEn: 'Students, classes, tuition fee collection & daily attendance tracking',
+      descAr: 'إدارة التلاميذ، رصد النقاط حسب المعاملات، وطباعة كشوف النقاط وشهادات التفوق الرسمية A4',
+      descEn: 'Students, weighted subject grades, A4 printable Report Cards & VIP Honor Certificates',
       metricLabelAr: 'تلميذ مسجل',
       metricLabelEn: 'Enrolled Students',
       metricValue: `${metrics.schoolStudentsCount}`,
       icon: <GraduationCap className="w-6 h-6" />,
-      badgeAr: 'مدارس خاصة',
-      badgeEn: 'Schools',
+      badgeAr: 'كشوف وشهادات A4',
+      badgeEn: 'A4 Certificates',
     },
     {
       tab: 'retail',
-      titleAr: 'برنامج المحلات التجارية و POS',
-      titleEn: 'Retail Stores & POS VIP',
-      descAr: 'نقطة بيع سريعة، إدارة المخزون وتنبيهات النفاد، وفواتير وأرباح لحظية',
-      descEn: 'Fast POS checkout, smart inventory alerts, sales invoices & live profit',
-      metricLabelAr: 'مبيعات مسجلة',
-      metricLabelEn: 'POS Sales',
+      titleAr: 'التجارة والمحلات و POS الشامل (مكتبات، هواتف وتصليحها، جملة، تقسيط، مطاعم، ملابس...)',
+      titleEn: 'Universal Commerce & POS (Bookstores, Phones & Repair, Wholesale, Installments, Restaurants...)',
+      descAr: 'نقطة بيع متكيفة لكل أنواع التجارة والمحلات: مكتبات، بيع الهواتف وتصليحها بـ IMEI، بيع بالجملة والتقسيط، إدارة المخزون والفروع، عروض أسعار ومشتريات، وطباعة 80mm و A4',
+      descEn: 'Adaptive POS for bookstores, mobile phone sales & repair (IMEI), wholesale, installments, multi-branch inventory, quotes, 80mm & A4 tax invoices',
+      metricLabelAr: 'مبيعات التجارة',
+      metricLabelEn: 'Commerce Sales',
       metricValue: formatMoney(metrics.retailTotalSalesUsd, currency, lang),
       icon: <Store className="w-6 h-6" />,
-      badgeAr: 'محلات تجارية',
-      badgeEn: 'Retail POS',
+      badgeAr: '11 قطاعاً + تقسيط ومخزون',
+      badgeEn: '11 Verticals + Inventory',
     },
     {
       tab: 'accounting',
       titleAr: 'برنامج المحاسبين والمالية VIP',
       titleEn: 'Accountants & Financial VIP',
-      descAr: 'دفتر قيود يومية، قائمة دخل، حاسبة TVA، ومتابعة تصريحات G50 و IBS',
-      descEn: 'Journal ledger, live P&L, VAT/TVA calculator & client tax filing tracker',
-      metricLabelAr: 'صافي الربح',
-      metricLabelEn: 'Net Balance',
-      metricValue: formatMoney(metrics.accountingNetProfitUsd, currency, lang),
+      descAr: 'إعداد الميزانية (Budget vs Actual)، جدول اهتلاك الأصول الثابتة والترحيل لليومية، وطباعة A4',
+      descEn: 'Budget vs Actual, Fixed Assets Depreciation Schedule, auto-post to journal & A4 print',
+      metricLabelAr: 'الميزانية المخططة',
+      metricLabelEn: 'Planned Budget',
+      metricValue: formatMoney(metrics.budgetPlannedUsd, currency, lang),
       icon: <Calculator className="w-6 h-6" />,
-      badgeAr: 'محاسبين',
-      badgeEn: 'Accounting',
+      badgeAr: 'ميزانية واهتلاكات',
+      badgeEn: 'Budget & Assets',
     },
     {
       tab: 'clinics',
@@ -307,6 +310,80 @@ export const MultiSectorHubView: React.FC<HubProps> = ({
             </div>
           </div>
         ))}
+      </div>
+
+      {/* UNIVERSAL COMMERCE & SHOPS VERTICALS SHOWCASE (Phase 3 BizFlow Commercial Core) */}
+      <div className="vip-surface-gold p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="text-lg font-extrabold flex items-center gap-2">
+              <Store className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
+              <span>
+                {t(
+                  lang,
+                  'منظومة التجارة والمحلات الشاملة — اختر نشاطك وافتح نقطة البيع فوراً',
+                  'Universal Commerce & Shops Suite — Pick Your Shop & Launch POS Instantly',
+                  'Suite Universelle Commerce & Magasins — Lancez votre Caisse en 1 clic'
+                )}
+              </span>
+            </h3>
+            <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
+              {t(
+                lang,
+                'المكتبات والقرطاسية، محلات بيع الهواتف وتصليحها، محلات البيع بالجملة والتقسيط، إدارة المخزون والفروع، المطاعم والمقاهي، الملابس والأزياء، الحلويات، الخردوات والبقالة، مواد البناء، الإلكترونيات، العطور، وأي محل تجاري تريده — بكتالوج ونقطة بيع متكيفة تلقائياً.',
+                'Bookstores & stationery, mobile phone sales & repair workshops, wholesale & installment sales, multi-branch inventory management, restaurants, clothing, pastry, grocery, hardware, electronics, cosmetics & any custom shop.'
+              )}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {COMMERCE_VERTICALS.map((v) => (
+            <div
+              key={v.id}
+              className="p-4 rounded-2xl border flex flex-col justify-between gap-3 transition-all hover:scale-[1.01]"
+              style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}
+            >
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-2xl">{v.emoji}</span>
+                    <span className="font-extrabold text-sm">
+                      {lang === 'ar' ? v.labelAr : lang === 'fr' ? v.labelFr : v.labelEn}
+                    </span>
+                  </div>
+                  <span
+                    className="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0"
+                    style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }}
+                  >
+                    {lang === 'ar' ? v.badgeAr : lang === 'fr' ? v.badgeFr : v.badgeEn}
+                  </span>
+                </div>
+                <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                  {t(lang, v.descAr, v.descEn, v.descFr)}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                <button
+                  type="button"
+                  onClick={() => (onOpenShopVertical ? onOpenShopVertical(v.id, false) : onNavigate('retail'))}
+                  className="flex-1 py-1.5 px-2.5 rounded-xl text-[11px] font-extrabold vip-btn-primary flex items-center justify-center gap-1"
+                >
+                  <span>{t(lang, 'تفعيل بالمحل الحالي', 'Open in Current Shop', 'Activer ici')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => (onOpenShopVertical ? onOpenShopVertical(v.id, true) : onNavigate('retail'))}
+                  className="py-1.5 px-2.5 rounded-xl text-[11px] font-bold vip-btn-secondary flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{t(lang, 'مساحة معزولة', 'New Workspace', 'Espace Dédié')}</span>
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* Extra & Expandable Sectors ("وغيرها") + Custom Sector Builder */}
