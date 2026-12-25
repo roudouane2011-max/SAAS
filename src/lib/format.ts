@@ -6,6 +6,19 @@ const RATES: Record<Currency, number> = {
   EUR: 0.92,
 };
 
+export function formatDzd(amountDzd: number, lang: Language): string {
+  const localeTag = lang === 'ar' ? 'ar-DZ' : lang === 'fr' ? 'fr-DZ' : 'en-US';
+  const formatted = new Intl.NumberFormat(localeTag, { maximumFractionDigits: 0 }).format(Number(amountDzd || 0));
+  if (lang === 'ar') return `${formatted} دج`;
+  if (lang === 'fr') return `${formatted} DA`;
+  return `DZD ${formatted}`;
+}
+
+export function formatNumber(value: number, lang: Language = 'ar'): string {
+  const localeTag = lang === 'ar' ? 'ar-DZ' : lang === 'fr' ? 'fr-DZ' : 'en-US';
+  return new Intl.NumberFormat(localeTag, { maximumFractionDigits: 2 }).format(Number(value || 0));
+}
+
 export function convertUsd(amountUsd: number, currency: Currency): number {
   return Math.round(amountUsd * RATES[currency]);
 }

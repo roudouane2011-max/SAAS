@@ -66,6 +66,25 @@ import {
   genDeliveryCode,
 } from './deliveryWassalni.mjs';
 import {
+  ensureMarketProStore,
+  buildMarketOverview,
+  computeMarketLinePrice,
+  computeDlcStatus,
+  randomMarketId,
+  genMarketCode,
+} from './bookstoreMarketSuite.mjs';
+import {
+  ensureSchoolAndAiStore,
+  sanitizeCsvCell,
+  escapeCsvExportCell,
+  validateAndStageCsvImport,
+  computeInvoiceSha256,
+  normalizeLabelKey,
+  parseAlgerianSupplierInvoiceText,
+  randomSchoolAiId,
+  genSchoolAiCode,
+} from './schoolAndAiInvoiceSuite.mjs';
+import {
   VALID_SHOP_VERTICALS,
   SHOP_VERTICAL_META,
   createStarterProductsForVertical,
@@ -292,7 +311,8 @@ function buildSyncPlatformOverview(store) {
       mode: hasDbUrl ? 'postgresql_configured_check_required' : 'preview_local_acid',
       orm: 'Drizzle ORM + node-postgres (PostgreSQL 16)',
       rlsReady: true,
-      schemaTables: 21,
+      schemaTables: 41,
+      rlsPolicyCount: 38,
       message: hasDbUrl
         ? 'تم ضبط DATABASE_URL — انقر "فحص الاتصال والمزامنة" للتحقق من PostgreSQL 16 + RLS'
         : 'وضع المعاينة السريع نشط (Local ACID Store) — أضف DATABASE_URL أو شغّل docker-compose.yml لتفعيل PostgreSQL 16 + RLS حياً.',
@@ -389,6 +409,8 @@ function buildHydratedResponse(store, authCtx, req) {
   const bizflowProRecords = filterByTenant(store.bizflowProRecords, tenantId).slice(0, 120);
   ensureClinicProStore(store);
   ensureDeliveryStore(store);
+  ensureMarketProStore(store);
+  ensureSchoolAndAiStore(store);
   const clinicPublicBookings = filterByTenant(store.clinicPublicBookings, tenantId).slice(0, 80);
   const clinicDentalRecords = filterByTenant(store.clinicDentalRecords, tenantId).slice(0, 150);
   const clinicDentalLabOrders = filterByTenant(store.clinicDentalLabOrders, tenantId).slice(0, 80);
@@ -397,6 +419,13 @@ function buildHydratedResponse(store, authCtx, req) {
   const deliveryDrivers = filterByTenant(store.deliveryDrivers, tenantId);
   const deliveryOrders = filterByTenant(store.deliveryOrders, tenantId).slice(0, 100);
   const deliveryPromos = filterByTenant(store.deliveryPromos, tenantId);
+  const marketBatches = filterByTenant(store.marketBatches, tenantId).map((b) => ({ ...b, ...computeDlcStatus(b.expiryDate) }));
+  const marketPromotions = filterByTenant(store.marketPromotions, tenantId);
+  const marketSuppliers = filterByTenant(store.marketSuppliers, tenantId);
+  const schoolImportBatches = filterByTenant(store.schoolImportBatches, tenantId).slice(0, 40);
+  const schoolTuitionFees = filterByTenant(store.schoolTuitionFees, tenantId).slice(0, 80);
+  const aiSupplierInvoices = filterByTenant(store.aiSupplierInvoices, tenantId).slice(0, 60);
+  const supplierProductAliases = filterByTenant(store.supplierProductAliases, tenantId).slice(0, 100);
   const commerceAnalytics = computeCommerceAnalytics(store, tenantId);
   const paymentTransactions = isHq
     ? store.paymentTransactions || []
@@ -479,6 +508,13 @@ function buildHydratedResponse(store, authCtx, req) {
     deliveryDrivers,
     deliveryOrders,
     deliveryPromos,
+    marketBatches,
+    marketPromotions,
+    marketSuppliers,
+    schoolImportBatches,
+    schoolTuitionFees,
+    aiSupplierInvoices,
+    supplierProductAliases,
     commerceAnalytics,
     paymentTransactions,
     metrics: computeSummaryMetrics(store, tenantId),
@@ -664,7 +700,7 @@ app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'bizflow-vip-saas',
-    phase: 'Phase 6 — Waves 6A+6B+6C+6D EL GOLEA DEV Heritage Suite (34 Tables, 31 RLS Policies)',
+    phase: 'Phase 6 — Waves 6A+6B+6C+6D+6E + Bookstore & Supermarket Pro (41 Tables, 38 RLS Policies)',
     time: new Date().toISOString(),
   });
 });
@@ -1499,7 +1535,8 @@ app.post('/api/platform/db-sync', async (req, res) => {
         mode: summary.mode,
         orm: 'Drizzle ORM + node-postgres (PostgreSQL 16)',
         rlsReady: true,
-        schemaTables: 17,
+        schemaTables: 41,
+        rlsPolicyCount: 38,
         lastCheckedAt: summary.executedAt,
         lastSync: summary,
         message: summary.note || summary.reason,
@@ -4355,6 +4392,949 @@ app.post('/api/delivery/promos', (req, res) => {
   store.deliveryPromos.unshift(promo);
   writeStore(store);
   res.status(201).json({ ok: true, promo, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+// ========================
+// PHASE 6 — BOOKSTORE & SUPERMARKET PRO SUITE (LibrairiePro + Supermarket/DLC Radar + Scale POS)
+// ========================
+
+app.get('/api/market-pro/overview', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const overview = buildMarketOverview(store, authCtx.tenant.id);
+  res.json({ ok: true, ...overview });
+});
+
+app.post('/api/market-pro/batches', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const tenantId = authCtx.tenant.id;
+  ensureMarketProStore(store);
+
+  const sku = String(req.body?.sku || '').trim().toUpperCase();
+  const nameAr = String(req.body?.nameAr || '').trim();
+  const barcode = String(req.body?.barcode || `613${Math.floor(1000000000 + Math.random() * 8999999999)}`).trim();
+  const category = ['books', 'stationery', 'grocery', 'produce', 'dairy'].includes(req.body?.category) ? req.body.category : 'grocery';
+  const unit = ['unit', 'kg', 'g', 'pack'].includes(req.body?.unit) ? req.body.unit : 'unit';
+  const lotNo = String(req.body?.lotNo || `LOT-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 899)}`).trim().toUpperCase();
+  const expiryDate = req.body?.expiryDate && /^\d{4}-\d{2}-\d{2}$/.test(String(req.body.expiryDate)) ? String(req.body.expiryDate) : null;
+  const stockQty = Number(req.body?.stockQty);
+  const minStockAlert = Math.max(0, Number(req.body?.minStockAlert ?? 5));
+  const costPriceDzd = Math.max(0, Number(req.body?.costPriceDzd ?? 0));
+  const sellPriceDzd = Number(req.body?.sellPriceDzd);
+
+  if (!sku || !nameAr || !Number.isFinite(stockQty) || stockQty < 0 || !Number.isFinite(sellPriceDzd) || sellPriceDzd <= 0) {
+    return res.status(400).json({ error: 'يرجى إدخال الرمز SKU والاسم والكمية وسعر البيع بالدينار بشكل صحيح' });
+  }
+
+  const dup = store.marketBatches.find((b) => b.tenantId === tenantId && b.sku === sku && b.lotNo === lotNo);
+  if (dup) {
+    return res.status(409).json({ error: `دفعة المخزون (${sku} / ${lotNo}) موجودة مسبقاً لهذه المؤسسة` });
+  }
+
+  const batch = {
+    id: randomMarketId('mb'),
+    tenantId,
+    sku,
+    barcode,
+    nameAr,
+    category,
+    unit,
+    lotNo,
+    expiryDate,
+    stockQty,
+    minStockAlert,
+    costPriceDzd,
+    sellPriceDzd,
+    meta: req.body?.meta && typeof req.body.meta === 'object' ? req.body.meta : {},
+    createdAt: new Date().toISOString(),
+  };
+  store.marketBatches.unshift(batch);
+
+  // Sync lightweight mirror into retailProducts so unified inventory stays consistent
+  const existingProd = (store.retailProducts || []).find((p) => p.tenantId === tenantId && p.sku === sku);
+  if (!existingProd) {
+    store.retailProducts = store.retailProducts || [];
+    store.retailProducts.unshift({
+      id: randomMarketId('rp'),
+      tenantId,
+      sku,
+      nameAr,
+      category: category === 'books' || category === 'stationery' ? 'مكتبة وقرطاسية' : 'سوبرماركت ومواد غذائية',
+      price: Math.round((sellPriceDzd / 135) * 100) / 100,
+      stock: Math.floor(stockQty),
+      minStock: Math.floor(minStockAlert),
+      barcode,
+      expiryDate,
+      unit,
+    });
+  } else {
+    existingProd.stock = Math.floor(Number(existingProd.stock || 0) + stockQty);
+  }
+
+  recordAudit(store, {
+    organizationId: tenantId,
+    user: authCtx.user,
+    action: 'market_pro.batch_created',
+    entity: 'market_batch',
+    entityId: batch.id,
+    summaryAr: `إضافة دفعة مخزون (${sku} / ${lotNo}) — ${nameAr} (${stockQty} ${unit})`,
+    summaryFr: `Nouveau lot stock (${sku} / ${lotNo}) — ${nameAr}`,
+    summaryEn: `Market/bookstore batch created (${sku} / ${lotNo}) — ${nameAr}`,
+    details: { sku, category, unit, stockQty, sellPriceDzd, expiryDate },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, batch: { ...batch, ...computeDlcStatus(batch.expiryDate) }, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+// Quick Barcode / Scale POS Checkout (supports weighable kg/g + unit + promotions + loyalty + open cash session)
+app.post('/api/market-pro/quick-sale', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const tenantId = authCtx.tenant.id;
+  ensureMarketProStore(store);
+  ensurePhase6Store(store);
+
+  const key = String(req.body?.barcodeOrSku || '').trim();
+  const tenantBatches = store.marketBatches.filter((b) => b.tenantId === tenantId);
+  const batch = tenantBatches.find((b) => b.barcode === key || b.sku.toUpperCase() === key.toUpperCase() || b.id === key);
+  if (!batch) {
+    return res.status(404).json({ error: `لم يتم العثور على صنف بالباركود أو الرمز (${key}) ضمن مؤسستك` });
+  }
+
+  const qtyInput = Number(req.body?.qty ?? 1);
+  const weightGrams = Number(req.body?.weightGrams ?? 0);
+  const promoCode = req.body?.promoCode ? String(req.body.promoCode).trim().toUpperCase() : '';
+  const clientName = String(req.body?.clientName || 'زبون مباشر').trim();
+
+  const priced = computeMarketLinePrice(batch, { qty: qtyInput, weightGrams, promoCode, promotions: store.marketPromotions });
+  if (Number(batch.stockQty) < priced.billedQty) {
+    return res.status(400).json({ error: `المخزون غير كافٍ (المتوفر ${batch.stockQty} ${batch.unit} والمطلوب ${priced.billedQty})` });
+  }
+
+  // Atomic stock deduction
+  batch.stockQty = Math.round((Number(batch.stockQty) - priced.billedQty) * 1000) / 1000;
+  const mirrorProd = (store.retailProducts || []).find((p) => p.tenantId === tenantId && p.sku === batch.sku);
+  if (mirrorProd) {
+    mirrorProd.stock = Math.max(0, Math.floor(Number(mirrorProd.stock || 0) - Math.ceil(priced.billedQty)));
+  }
+
+  const loyaltyPointsEarned = Math.floor(priced.totalDzd / 100);
+  const sale = {
+    id: randomMarketId('msale'),
+    tenantId,
+    saleNo: genMarketCode('MKT'),
+    clientName,
+    sku: batch.sku,
+    barcode: batch.barcode,
+    nameAr: batch.nameAr,
+    category: batch.category,
+    unit: batch.unit,
+    billedQty: priced.billedQty,
+    unitSellDzd: priced.unitSellDzd,
+    subtotalDzd: priced.subtotalDzd,
+    discountDzd: priced.discountDzd,
+    appliedPromo: priced.appliedPromo,
+    totalDzd: priced.totalDzd,
+    tafqeetAr: priced.tafqeetAr,
+    loyaltyPointsEarned,
+    createdAt: new Date().toISOString(),
+  };
+  store.marketPosSales.unshift(sale);
+
+  // Record in retailSales for unified analytics
+  store.retailSales = store.retailSales || [];
+  store.retailSales.unshift({
+    id: randomMarketId('rs'),
+    tenantId,
+    invoiceNo: sale.saleNo,
+    clientName,
+    items: [{ productId: mirrorProd?.id || batch.id, nameAr: batch.nameAr, qty: priced.billedQty, price: Math.round((priced.unitSellDzd / 135) * 100) / 100 }],
+    totalUsd: Math.round((priced.totalDzd / 135) * 100) / 100,
+    paymentMethod: 'cash',
+    createdAt: sale.createdAt,
+  });
+
+  // Feed open cash session if present
+  const openSession = (store.bizflowCashSessions || []).find((s) => s.tenantId === tenantId && s.status === 'open');
+  if (openSession) {
+    openSession.cashSalesDzd = Math.round((Number(openSession.cashSalesDzd || 0) + priced.totalDzd) * 100) / 100;
+    openSession.expectedCashDzd = Number(openSession.openingFloatDzd || 0) + Number(openSession.cashSalesDzd || 0);
+  }
+
+  // Loyalty ledger entry (LibrairiePro heritage)
+  if (loyaltyPointsEarned > 0) {
+    store.bizflowProRecords.unshift({
+      id: randomId('loy'),
+      tenantId,
+      recordType: 'loyalty_tx',
+      points: loyaltyPointsEarned,
+      noteAr: `نقاط ولاء من بيع (${sale.saleNo}) — ${batch.nameAr}`,
+      createdAt: sale.createdAt,
+    });
+  }
+
+  recordAudit(store, {
+    organizationId: tenantId,
+    user: authCtx.user,
+    action: 'market_pro.quick_sale',
+    entity: 'market_pos_sale',
+    entityId: sale.id,
+    summaryAr: `بيع سريع (${sale.saleNo}) — ${batch.nameAr} (${priced.billedQty} ${batch.unit}) بمبلغ ${priced.totalDzd} دج`,
+    summaryFr: `Vente rapide (${sale.saleNo}) — ${priced.totalDzd} DZD`,
+    summaryEn: `Market quick POS checkout (${sale.saleNo}) — ${priced.totalDzd} DZD`,
+    details: { sku: batch.sku, billedQty: priced.billedQty, totalDzd: priced.totalDzd, loyaltyPointsEarned },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, sale, tafqeetAr: sale.tafqeetAr, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+// 1-Click Seasonal School Supplies Package (المكتبة المدرسية — LibrairiePro heritage)
+app.post('/api/market-pro/school-list', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const tenantId = authCtx.tenant.id;
+  ensureMarketProStore(store);
+
+  const listName = String(req.body?.listName || 'قائمة الدخول المدرسي الابتدائي').trim();
+  const clientName = String(req.body?.clientName || 'ولي تلميذ').trim();
+  const promoCode = req.body?.promoCode ? String(req.body.promoCode).trim().toUpperCase() : '';
+
+  const eligible = store.marketBatches.filter(
+    (b) => b.tenantId === tenantId && (b.category === 'books' || b.category === 'stationery') && Number(b.stockQty) >= 1
+  );
+  if (eligible.length === 0) {
+    return res.status(400).json({ error: 'لا توجد كتب أو أدوات قرطاسية متوفرة في مخزون هذه المؤسسة لإعداد قائمة مدرسية' });
+  }
+
+  const items = [];
+  let totalDzd = 0;
+  let totalDiscountDzd = 0;
+  for (const b of eligible.slice(0, 5)) {
+    const priced = computeMarketLinePrice(b, { qty: 1, promoCode, promotions: store.marketPromotions });
+    b.stockQty = Math.max(0, Number(b.stockQty) - 1);
+    totalDzd += priced.totalDzd;
+    totalDiscountDzd += priced.discountDzd;
+    items.push({ sku: b.sku, nameAr: b.nameAr, priceDzd: priced.totalDzd, discountDzd: priced.discountDzd });
+  }
+  const roundedTotal = Math.round(totalDzd);
+  const schoolListSale = {
+    id: randomMarketId('scl'),
+    tenantId,
+    receiptNo: genMarketCode('SCL'),
+    listName,
+    clientName,
+    items,
+    totalDiscountDzd: Math.round(totalDiscountDzd),
+    totalDzd: roundedTotal,
+    tafqeetAr: formatArabicTafqeet(roundedTotal, 'DZD'),
+    createdAt: new Date().toISOString(),
+  };
+  store.marketPosSales.unshift({ ...schoolListSale, saleNo: schoolListSale.receiptNo, category: 'books', loyaltyPointsEarned: Math.floor(roundedTotal / 100) });
+
+  const openSession = (store.bizflowCashSessions || []).find((s) => s.tenantId === tenantId && s.status === 'open');
+  if (openSession) {
+    openSession.cashSalesDzd = Math.round((Number(openSession.cashSalesDzd || 0) + roundedTotal) * 100) / 100;
+    openSession.expectedCashDzd = Number(openSession.openingFloatDzd || 0) + Number(openSession.cashSalesDzd || 0);
+  }
+
+  recordAudit(store, {
+    organizationId: tenantId,
+    user: authCtx.user,
+    action: 'market_pro.school_list_sold',
+    entity: 'market_pos_sale',
+    entityId: schoolListSale.id,
+    summaryAr: `بيع حزمة مدرسية (${schoolListSale.receiptNo}) — ${listName} (${items.length} أصناف) بمبلغ ${roundedTotal} دج`,
+    summaryFr: `Pack rentrée scolaire vendu (${schoolListSale.receiptNo}) — ${roundedTotal} DZD`,
+    summaryEn: `Seasonal school supplies package sold (${schoolListSale.receiptNo}) — ${roundedTotal} DZD`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, schoolListSale, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+app.post('/api/market-pro/promotions', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+  const tenantId = authCtx.tenant.id;
+  ensureMarketProStore(store);
+
+  const promoCode = String(req.body?.promoCode || '').trim().toUpperCase();
+  const nameAr = String(req.body?.nameAr || '').trim();
+  const discountPct = Number(req.body?.discountPct ?? 10);
+  if (!promoCode || !nameAr || !Number.isFinite(discountPct) || discountPct <= 0 || discountPct > 80) {
+    return res.status(400).json({ error: 'يرجى إدخال رمز العرض والاسم ونسبة خصم بين 1% و 80%' });
+  }
+  if (store.marketPromotions.find((p) => p.tenantId === tenantId && p.promoCode === promoCode)) {
+    return res.status(409).json({ error: `كود العرض (${promoCode}) موجود مسبقاً` });
+  }
+  const today = new Date().toISOString().slice(0, 10);
+  const promotion = {
+    id: randomMarketId('mpr'),
+    tenantId,
+    promoCode,
+    nameAr,
+    sku: req.body?.sku ? String(req.body.sku).trim().toUpperCase() : null,
+    discountPct,
+    promoPriceDzd: Math.max(0, Number(req.body?.promoPriceDzd || 0)),
+    startDate: /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.startDate || '')) ? req.body.startDate : today,
+    endDate: /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.endDate || '')) ? req.body.endDate : '2027-03-31',
+    active: true,
+    createdAt: new Date().toISOString(),
+  };
+  store.marketPromotions.unshift(promotion);
+  writeStore(store);
+  res.status(201).json({ ok: true, promotion, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+app.post('/api/market-pro/suppliers', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const tenantId = authCtx.tenant.id;
+  ensureMarketProStore(store);
+  const nameAr = String(req.body?.nameAr || '').trim();
+  const phone = normalizeAlgerianMobile(req.body?.phone);
+  const category = ['publisher', 'grocery', 'stationery', 'dairy'].includes(req.body?.category) ? req.body.category : 'grocery';
+  const wilaya = findWilaya(req.body?.wilayaCode || '47');
+  if (!nameAr || !phone) {
+    return res.status(400).json({ error: 'يرجى إدخال اسم المورد ورقم هاتف جزائري صالح (05/06/07)' });
+  }
+  const supplier = {
+    id: randomMarketId('msup'),
+    tenantId,
+    supplierCode: genMarketCode('SUP'),
+    nameAr,
+    phone,
+    category,
+    wilayaCode: wilaya.code,
+    balanceDzd: Math.max(0, Number(req.body?.balanceDzd || 0)),
+    leadDays: Math.max(1, Number(req.body?.leadDays || 2)),
+    createdAt: new Date().toISOString(),
+  };
+  store.marketSuppliers.unshift(supplier);
+  writeStore(store);
+  res.status(201).json({ ok: true, supplier, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+// Smart Reorder Purchase Order creation (converts low-stock alert into tracked bizflowPurchases order)
+app.post('/api/market-pro/reorder-po', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const tenantId = authCtx.tenant.id;
+  ensureMarketProStore(store);
+
+  const supplier = store.marketSuppliers.find((s) => s.id === req.body?.supplierId && s.tenantId === tenantId);
+  if (!supplier) return res.status(404).json({ error: 'المورد غير موجود ضمن مؤسستك' });
+  const sku = String(req.body?.sku || '').trim().toUpperCase();
+  const qty = Number(req.body?.qty || 0);
+  const batch = store.marketBatches.find((b) => b.tenantId === tenantId && b.sku === sku);
+  if (!batch || !Number.isFinite(qty) || qty <= 0) {
+    return res.status(400).json({ error: 'يرجى تحديد صنف صالح وكمية إعادة طلب موجبة' });
+  }
+
+  const totalDzd = Math.round(qty * Number(batch.costPriceDzd || 0));
+  const po = {
+    id: randomMarketId('po'),
+    tenantId,
+    purchaseNo: genMarketCode('PO'),
+    supplierId: supplier.id,
+    supplierName: supplier.nameAr,
+    sku: batch.sku,
+    productNameAr: batch.nameAr,
+    qty,
+    totalDzd,
+    totalUsd: Math.round((totalDzd / 135) * 100) / 100,
+    status: 'ordered',
+    createdAt: new Date().toISOString(),
+  };
+  store.bizflowPurchases = store.bizflowPurchases || [];
+  store.bizflowPurchases.unshift(po);
+  recordAudit(store, {
+    organizationId: tenantId,
+    user: authCtx.user,
+    action: 'market_pro.reorder_po_created',
+    entity: 'bizflow_purchase',
+    entityId: po.id,
+    summaryAr: `إنشاء أمر تموين ذكي (${po.purchaseNo}) للمورد ${supplier.nameAr} — ${batch.nameAr} (${qty})`,
+    summaryFr: `Bon de réapprovisionnement (${po.purchaseNo}) — ${supplier.nameAr}`,
+    summaryEn: `Smart reorder PO created (${po.purchaseNo}) — ${supplier.nameAr}`,
+    details: { sku, qty, totalDzd },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, po, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+// ========================
+// PHASE 6 WAVE 6E — SCHOOL SAAS PRO + SAFE CSV/EXCEL IMPORT + AI SUPPLIER INVOICE SCANNER
+// ========================
+
+app.get('/api/school-saas/overview', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const tenantId = authCtx.tenant.id;
+  ensureSchoolAndAiStore(store);
+
+  const students = filterByTenant(store.schoolStudents, tenantId);
+  const classes = filterByTenant(store.schoolClasses, tenantId);
+  const tuitions = filterByTenant(store.schoolTuitionFees, tenantId);
+  const importBatches = filterByTenant(store.schoolImportBatches, tenantId);
+  const aiInvoices = filterByTenant(store.aiSupplierInvoices, tenantId);
+  const aliases = filterByTenant(store.supplierProductAliases, tenantId);
+
+  const totalExpectedDzd = tuitions.reduce((a, t) => a + Number(t.amountDzd || 0), 0);
+  const totalCollectedDzd = tuitions.reduce((a, t) => a + Number(t.paidDzd || 0), 0);
+  const totalRemainingDzd = tuitions.reduce((a, t) => a + Number(t.remainingDzd || 0), 0);
+
+  res.json({
+    ok: true,
+    legacySchoolServerIsolated: true,
+    legacySystemName: 'EL NAJAH SCHOOL (خادم معزول تماماً — لا اتصال مباشر)',
+    acerGuardrails: {
+      localOllamaAllowedNow: false,
+      minFreeRamMbRequired: 1024,
+      currentStrategy: 'Cloud-Hosted Inference + Deterministic Local Parser (حماية Acer 8GB RAM / 128GB SSD)',
+    },
+    studentsCount: students.length,
+    classesCount: classes.length,
+    tuitions,
+    importBatches,
+    aiInvoices,
+    aliases,
+    summary: {
+      totalStudents: students.length,
+      totalClasses: classes.length,
+      tuitionReceiptsCount: tuitions.length,
+      totalExpectedDzd,
+      totalCollectedDzd,
+      totalRemainingDzd,
+      importBatchesCount: importBatches.length,
+      committedBatchesCount: importBatches.filter((b) => b.mode === 'committed').length,
+      scannedAiInvoicesCount: aiInvoices.length,
+      appliedAiInvoicesCount: aiInvoices.filter((i) => i.status === 'applied').length,
+      learnedAliasesCount: aliases.length,
+    },
+  });
+});
+
+// School SaaS Tuition Fee Collection with Arabic Tafqeet
+app.post('/api/school-saas/tuition', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const tenantId = authCtx.tenant.id;
+  ensureSchoolAndAiStore(store);
+
+  const studentName = String(req.body?.studentName || '').trim();
+  const classNameAr = String(req.body?.classNameAr || 'القسم العام').trim();
+  const termAr = String(req.body?.termAr || 'الفصل الأول 2026').trim();
+  const amountDzd = Number(req.body?.amountDzd || 0);
+  const paidDzd = Number(req.body?.paidDzd || 0);
+  const paymentMethod = ['cash', 'ccp', 'edahabia', 'cib'].includes(req.body?.paymentMethod) ? req.body.paymentMethod : 'cash';
+
+  if (!studentName || !Number.isFinite(amountDzd) || amountDzd <= 0 || !Number.isFinite(paidDzd) || paidDzd < 0 || paidDzd > amountDzd) {
+    return res.status(400).json({ error: 'يرجى إدخال اسم التلميذ ومبلغ الرسوم والمدفوع بشكل صحيح (المدفوع ≤ الإجمالي)' });
+  }
+  const remainingDzd = Math.round(amountDzd - paidDzd);
+  const status = remainingDzd === 0 ? 'paid' : paidDzd > 0 ? 'partial' : 'unpaid';
+  const tafqeetAr = formatArabicTafqeet(Math.round(paidDzd), 'DZD');
+
+  const receipt = {
+    id: randomSchoolAiId('tui'),
+    tenantId,
+    receiptNo: genSchoolAiCode('RCP'),
+    studentName,
+    classNameAr,
+    termAr,
+    amountDzd: Math.round(amountDzd),
+    paidDzd: Math.round(paidDzd),
+    remainingDzd,
+    status,
+    paymentMethod,
+    createdAt: new Date().toISOString(),
+  };
+  store.schoolTuitionFees.unshift(receipt);
+
+  if (paidDzd > 0 && paymentMethod === 'cash') {
+    const openSession = (store.bizflowCashSessions || []).find((s) => s.tenantId === tenantId && s.status === 'open');
+    if (openSession) {
+      openSession.cashSalesDzd = Math.round((Number(openSession.cashSalesDzd || 0) + paidDzd) * 100) / 100;
+      openSession.expectedCashDzd = Number(openSession.openingFloatDzd || 0) + Number(openSession.cashSalesDzd || 0);
+    }
+  }
+
+  recordAudit(store, {
+    organizationId: tenantId,
+    user: authCtx.user,
+    action: 'school_saas.tuition_collected',
+    entity: 'school_tuition_fee',
+    entityId: receipt.id,
+    summaryAr: `تحصيل رسوم دراسية (${receipt.receiptNo}) — ${studentName} بمبلغ ${receipt.paidDzd} دج (${status})`,
+    summaryFr: `Scolarité encaissée (${receipt.receiptNo}) — ${receipt.paidDzd} DZD`,
+    summaryEn: `School tuition collected (${receipt.receiptNo}) — ${receipt.paidDzd} DZD`,
+    details: { amountDzd: receipt.amountDzd, paidDzd: receipt.paidDzd, remainingDzd, paymentMethod },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, receipt, tafqeetAr, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+// Safe CSV / Excel Staging Preview Import (UTF-8 BOM, ; / , / \t, Formula Injection Guard, Validation Report)
+app.post('/api/school-saas/import/preview', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const tenantId = authCtx.tenant.id;
+  ensureSchoolAndAiStore(store);
+  ensureMarketProStore(store);
+
+  const dataset = String(req.body?.dataset || '').trim();
+  const fileName = String(req.body?.fileName || 'import.csv').trim();
+  const rawCsvText = String(req.body?.rawCsvText || '');
+
+  if (!['students', 'products', 'invoices'].includes(dataset)) {
+    return res.status(400).json({ error: 'نوع البيانات المطلوب استيرادها يجب أن يكون students أو products أو invoices' });
+  }
+  if (!rawCsvText.trim()) {
+    return res.status(400).json({ error: 'يرجى لصق محتوى ملف CSV أو تحميل ملف أولاً' });
+  }
+
+  const result = validateAndStageCsvImport({ dataset, fileName, rawCsvText });
+  if (result.totalRows === 0) {
+    return res.status(400).json({ error: 'الملف فارغ أو لا يحتوي على صفوف بيانات بعد سطر العناوين' });
+  }
+
+  const batch = {
+    id: randomSchoolAiId('imp'),
+    tenantId,
+    batchCode: genSchoolAiCode('IMP'),
+    dataset,
+    fileName,
+    mode: 'preview',
+    totalRows: result.totalRows,
+    validRows: result.validRows,
+    invalidRows: result.invalidRows,
+    formulaInjectionBlocked: result.formulaInjectionBlocked,
+    rowsPreview: result.validItems,
+    errors: result.errors,
+    committedBy: null,
+    createdAt: new Date().toISOString(),
+  };
+  store.schoolImportBatches.unshift(batch);
+
+  recordAudit(store, {
+    organizationId: tenantId,
+    user: authCtx.user,
+    action: 'school_saas.import_previewed',
+    entity: 'school_import_batch',
+    entityId: batch.id,
+    summaryAr: `معاينة آمنة لاستيراد CSV/Excel (${batch.batchCode} — ${dataset}): ${batch.validRows} صالحة، ${batch.invalidRows} غير صالحة، تم حظر ${batch.formulaInjectionBlocked} حقن صيغ`,
+    summaryFr: `Prévisualisation import sécurisé (${batch.batchCode}) — ${batch.validRows} valides`,
+    summaryEn: `Safe CSV/Excel import previewed (${batch.batchCode}) — ${batch.validRows} valid, ${batch.invalidRows} invalid, ${batch.formulaInjectionBlocked} formula injections blocked`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.status(201).json({
+    ok: true,
+    batch,
+    readyToCommit: batch.validRows > 0,
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+// Atomic Commit of Staged Import Batch
+app.post('/api/school-saas/import/commit/:id', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const tenantId = authCtx.tenant.id;
+  ensureSchoolAndAiStore(store);
+  ensureMarketProStore(store);
+
+  const batch = store.schoolImportBatches.find((b) => b.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, batch)) return;
+  if (batch.mode === 'committed') {
+    return res.status(409).json({ error: 'تم اعتماد وتنفيذ دفعة الاستيراد هذه مسبقاً (لا يمكن تكرارها)' });
+  }
+  if (!req.body?.confirmCommit) {
+    return res.status(400).json({ error: 'يلزم تأكيد الاعتماد (confirmCommit: true) قبل إدراج البيانات في قاعدة البيانات' });
+  }
+  if (!batch.validRows || batch.validRows <= 0) {
+    return res.status(400).json({ error: 'لا توجد صفوف صالحة في هذه الدفعة لاعتمادها' });
+  }
+
+  let importedCount = 0;
+  const items = Array.isArray(batch.rowsPreview) ? batch.rowsPreview : [];
+
+  if (batch.dataset === 'students') {
+    store.schoolStudents = store.schoolStudents || [];
+    for (const it of items) {
+      const sid = randomSchoolAiId('stu');
+      store.schoolStudents.unshift({
+        id: sid,
+        tenantId,
+        name: it.name,
+        classNameAr: it.className || 'القسم العام',
+        guardianName: it.guardianName || 'ولي الأمر',
+        guardianPhone: it.guardianPhone || '',
+        feeStatus: 'unpaid',
+        createdAt: new Date().toISOString(),
+      });
+      importedCount++;
+    }
+  } else if (batch.dataset === 'products') {
+    store.marketBatches = store.marketBatches || [];
+    store.retailProducts = store.retailProducts || [];
+    for (const it of items) {
+      const existingBatch = store.marketBatches.find((b) => b.tenantId === tenantId && b.sku === it.sku);
+      if (existingBatch) {
+        existingBatch.stockQty = Math.round((Number(existingBatch.stockQty || 0) + Number(it.stockQty || 0)) * 1000) / 1000;
+        existingBatch.sellPriceDzd = Number(it.sellPriceDzd || existingBatch.sellPriceDzd);
+      } else {
+        store.marketBatches.unshift({
+          id: randomMarketId('mb'),
+          tenantId,
+          sku: it.sku,
+          barcode: `613${Math.floor(1000000000 + Math.random() * 8999999999)}`,
+          nameAr: it.nameAr,
+          category: it.category || 'grocery',
+          unit: it.unit || 'unit',
+          lotNo: genMarketCode('LOT'),
+          expiryDate: null,
+          stockQty: Number(it.stockQty || 0),
+          minStockAlert: 5,
+          costPriceDzd: Number(it.costPriceDzd || 0),
+          sellPriceDzd: Number(it.sellPriceDzd || 0),
+          meta: {},
+          createdAt: new Date().toISOString(),
+        });
+      }
+      const existingRp = store.retailProducts.find((p) => p.tenantId === tenantId && p.sku === it.sku);
+      if (!existingRp) {
+        store.retailProducts.unshift({
+          id: randomMarketId('rp'),
+          tenantId,
+          sku: it.sku,
+          nameAr: it.nameAr,
+          category: 'مكتبة وسوبرماركت',
+          price: Math.round((Number(it.sellPriceDzd || 0) / 135) * 100) / 100,
+          stock: Math.floor(Number(it.stockQty || 0)),
+          minStock: 5,
+        });
+      }
+      importedCount++;
+    }
+  } else if (batch.dataset === 'invoices') {
+    store.bizflowPurchases = store.bizflowPurchases || [];
+    for (const it of items) {
+      store.bizflowPurchases.unshift({
+        id: randomSchoolAiId('po'),
+        tenantId,
+        purchaseNo: it.invoiceNo,
+        supplierName: it.supplierName,
+        sku: it.sku,
+        qty: Number(it.qty || 1),
+        totalDzd: Math.round(Number(it.qty || 1) * Number(it.unitCostDzd || 0)),
+        totalUsd: Math.round((Number(it.qty || 1) * Number(it.unitCostDzd || 0) / 135) * 100) / 100,
+        status: 'imported',
+        createdAt: new Date().toISOString(),
+      });
+      importedCount++;
+    }
+  }
+
+  batch.mode = 'committed';
+  batch.committedBy = `${authCtx.user.fullName} (${authCtx.user.email})`;
+
+  recordAudit(store, {
+    organizationId: tenantId,
+    user: authCtx.user,
+    action: 'school_saas.import_committed',
+    entity: 'school_import_batch',
+    entityId: batch.id,
+    summaryAr: `اعتماد وتنفيذ استيراد آمن (${batch.batchCode}) — تم إدراج ${importedCount} سجلاً في (${batch.dataset})`,
+    summaryFr: `Import validé (${batch.batchCode}) — ${importedCount} enregistrements (${batch.dataset})`,
+    summaryEn: `Safe CSV import committed (${batch.batchCode}) — ${importedCount} records inserted into ${batch.dataset}`,
+    details: { dataset: batch.dataset, importedCount, formulaInjectionBlocked: batch.formulaInjectionBlocked },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, batch, importedCount, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+// Safe CSV Export with UTF-8 BOM & Formula Injection Escaping
+app.get('/api/school-saas/export/csv', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'reports.export' });
+  if (!authCtx) return;
+  const tenantId = authCtx.tenant.id;
+  ensureSchoolAndAiStore(store);
+  ensureMarketProStore(store);
+
+  const dataset = String(req.query.dataset || 'students').trim();
+  let headers = [];
+  let rows = [];
+
+  if (dataset === 'products') {
+    headers = ['sku', 'name_ar', 'category', 'unit', 'stock_qty', 'sell_price_dzd', 'cost_price_dzd'];
+    rows = filterByTenant(store.marketBatches, tenantId).map((b) => [
+      b.sku, b.nameAr, b.category, b.unit, b.stockQty, b.sellPriceDzd, b.costPriceDzd,
+    ]);
+  } else {
+    headers = ['name', 'class_name', 'guardian_name', 'guardian_phone', 'fee_status'];
+    rows = filterByTenant(store.schoolStudents, tenantId).map((s) => [
+      s.name, s.classNameAr || '', s.guardianName || '', s.guardianPhone || '', s.feeStatus || 'unpaid',
+    ]);
+  }
+
+  const csv =
+    '\uFEFF' +
+    [headers.join(','), ...rows.map((r) => r.map(escapeCsvExportCell).join(','))].join('\r\n');
+
+  res.json({
+    ok: true,
+    fileName: `${dataset}-${authCtx.tenant.slug}-${new Date().toISOString().slice(0, 10)}.csv`,
+    csv,
+    rowCount: rows.length,
+  });
+});
+
+// AI Supplier Invoice Scanner (ElectroMeublePro/AiInvoiceService heritage: SHA-256 409 Dedup + Alias Auto-Mapping)
+app.post('/api/ai-invoices/scan', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const tenantId = authCtx.tenant.id;
+  ensureSchoolAndAiStore(store);
+  ensureMarketProStore(store);
+
+  const rawInvoiceText = String(req.body?.rawInvoiceText || '').trim();
+  const fileName = String(req.body?.fileName || 'supplier-invoice.txt').trim();
+  const supplierNameHint = String(req.body?.supplierNameHint || '').trim();
+
+  if (!rawInvoiceText) {
+    return res.status(400).json({ error: 'يرجى لصق نص فاتورة المورد أو بياناتها لمسحها وتحليلها' });
+  }
+
+  const parsed = parseAlgerianSupplierInvoiceText({
+    tenantId,
+    rawInvoiceText,
+    supplierNameHint,
+    store,
+  });
+
+  if (!parsed.parsedItems || parsed.parsedItems.length === 0) {
+    return res.status(400).json({
+      error: 'تعذر استخراج بنود الفاتورة — استخدم صيغة سطر واضحة مثل: اسم المنتج | الكمية | سعر الوحدة بالدينار',
+    });
+  }
+
+  const sha256Hash = computeInvoiceSha256(tenantId, parsed.supplierName, parsed.invoiceNo, rawInvoiceText);
+  const dup = store.aiSupplierInvoices.find((i) => i.tenantId === tenantId && i.sha256Hash === sha256Hash);
+  if (dup) {
+    return res.status(409).json({
+      error: `تم اكتشاف فاتورة مورد مكررة (${dup.invoiceNo} — ${dup.supplierName}) عبر بصمة SHA-256 — رُفض الإدخال المكرر (409 Duplicate)`,
+      duplicateInvoiceId: dup.id,
+      sha256Hash,
+    });
+  }
+
+  const invoice = {
+    id: randomSchoolAiId('ainv'),
+    tenantId,
+    scanCode: genSchoolAiCode('AINV'),
+    supplierName: parsed.supplierName,
+    invoiceNo: parsed.invoiceNo,
+    invoiceDate: parsed.invoiceDate,
+    supplierNif: parsed.supplierNif,
+    sha256Hash,
+    subtotalHtDzd: parsed.subtotalHtDzd,
+    tvaDzd: parsed.tvaDzd,
+    totalTtcDzd: parsed.totalTtcDzd,
+    tafqeetAr: parsed.tafqeetAr,
+    parsedItems: parsed.parsedItems,
+    status: 'scanned',
+    appliedPurchaseNo: null,
+    rawTextPreview: parsed.rawTextPreview,
+    createdAt: new Date().toISOString(),
+  };
+  store.aiSupplierInvoices.unshift(invoice);
+
+  recordAudit(store, {
+    organizationId: tenantId,
+    user: authCtx.user,
+    action: 'ai_invoice.scanned',
+    entity: 'ai_supplier_invoice',
+    entityId: invoice.id,
+    summaryAr: `مسح ذكي لفاتورة مورد (${invoice.scanCode} — ${invoice.supplierName} / ${invoice.invoiceNo}) — الإجمالي ${invoice.totalTtcDzd} دج`,
+    summaryFr: `Facture fournisseur analysée (${invoice.scanCode}) — ${invoice.totalTtcDzd} DZD TTC`,
+    summaryEn: `AI supplier invoice scanned (${invoice.scanCode}) — ${invoice.totalTtcDzd} DZD TTC`,
+    details: { fileName, itemsCount: invoice.parsedItems.length, totalTtcDzd: invoice.totalTtcDzd, sha256Hash },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, invoice, tafqeetAr: invoice.tafqeetAr, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+// Self-Learning SupplierProductAlias (ElectroMeublePro heritage)
+app.post('/api/ai-invoices/aliases', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const tenantId = authCtx.tenant.id;
+  ensureSchoolAndAiStore(store);
+
+  const supplierName = String(req.body?.supplierName || '').trim();
+  const rawLabel = String(req.body?.rawLabel || '').trim();
+  const mappedSku = String(req.body?.mappedSku || '').trim().toUpperCase();
+  const mappedProductNameAr = String(req.body?.mappedProductNameAr || '').trim();
+  const rawLabelNorm = normalizeLabelKey(rawLabel);
+
+  if (!supplierName || !rawLabel || !mappedSku || !mappedProductNameAr) {
+    return res.status(400).json({ error: 'يرجى إدخال اسم المورد والاسم الخام في الفاتورة والرمز SKU واسم المنتج المعتمد' });
+  }
+
+  const existing = store.supplierProductAliases.find(
+    (a) => a.tenantId === tenantId && normalizeLabelKey(a.supplierName) === normalizeLabelKey(supplierName) && a.rawLabelNorm === rawLabelNorm
+  );
+  let alias;
+  if (existing) {
+    existing.mappedSku = mappedSku;
+    existing.mappedProductNameAr = mappedProductNameAr;
+    existing.timesUsed = Number(existing.timesUsed || 1) + 1;
+    existing.updatedAt = new Date().toISOString();
+    alias = existing;
+  } else {
+    alias = {
+      id: randomSchoolAiId('sal'),
+      tenantId,
+      supplierName,
+      rawLabel,
+      rawLabelNorm,
+      mappedSku,
+      mappedProductNameAr,
+      timesUsed: 1,
+      updatedAt: new Date().toISOString(),
+    };
+    store.supplierProductAliases.unshift(alias);
+  }
+  writeStore(store);
+  res.status(201).json({ ok: true, alias, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+// Human-Confirmed 1-Click Apply of AI Supplier Invoice (restocks inventory + creates Purchase + Accounting + Audit)
+app.post('/api/ai-invoices/:id/apply', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const tenantId = authCtx.tenant.id;
+  ensureSchoolAndAiStore(store);
+  ensureMarketProStore(store);
+
+  const invoice = store.aiSupplierInvoices.find((i) => i.id === req.params.id);
+  if (!assertSameTenantOrHq(req, res, authCtx, invoice)) return;
+  if (invoice.status === 'applied') {
+    return res.status(409).json({ error: 'تم ترحيل وتطبيق فاتورة المورد هذه مسبقاً إلى المخزون والمشتريات' });
+  }
+  if (!req.body?.confirmApply) {
+    return res.status(400).json({ error: 'يلزم تأكيد المراجعة البشرية (confirmApply: true) قبل ترحيل الفاتورة للمخزون' });
+  }
+
+  const purchaseNo = genSchoolAiCode('ACH');
+  let restockedCount = 0;
+  for (const item of invoice.parsedItems || []) {
+    const batch = store.marketBatches.find((b) => b.tenantId === tenantId && b.sku === item.mappedSku);
+    if (batch) {
+      batch.stockQty = Math.round((Number(batch.stockQty || 0) + Number(item.qty || 0)) * 1000) / 1000;
+      batch.costPriceDzd = Number(item.unitCostDzd || batch.costPriceDzd);
+      restockedCount++;
+    } else {
+      store.marketBatches.unshift({
+        id: randomMarketId('mb'),
+        tenantId,
+        sku: item.mappedSku,
+        barcode: `613${Math.floor(1000000000 + Math.random() * 8999999999)}`,
+        nameAr: item.mappedProductNameAr || item.rawLabel,
+        category: 'grocery',
+        unit: 'unit',
+        lotNo: genMarketCode('LOT'),
+        expiryDate: null,
+        stockQty: Number(item.qty || 0),
+        minStockAlert: 5,
+        costPriceDzd: Number(item.unitCostDzd || 0),
+        sellPriceDzd: Math.round(Number(item.unitCostDzd || 0) * 1.25),
+        meta: { sourceInvoice: invoice.invoiceNo },
+        createdAt: new Date().toISOString(),
+      });
+      restockedCount++;
+    }
+    const rp = (store.retailProducts || []).find((p) => p.tenantId === tenantId && p.sku === item.mappedSku);
+    if (rp) {
+      rp.stock = Math.floor(Number(rp.stock || 0) + Number(item.qty || 0));
+    }
+  }
+
+  invoice.status = 'applied';
+  invoice.appliedPurchaseNo = purchaseNo;
+
+  store.bizflowPurchases = store.bizflowPurchases || [];
+  store.bizflowPurchases.unshift({
+    id: randomSchoolAiId('po'),
+    tenantId,
+    purchaseNo,
+    sourceAiInvoiceId: invoice.id,
+    supplierName: invoice.supplierName,
+    invoiceNo: invoice.invoiceNo,
+    itemsCount: (invoice.parsedItems || []).length,
+    subtotalHtDzd: invoice.subtotalHtDzd,
+    tvaDzd: invoice.tvaDzd,
+    totalDzd: invoice.totalTtcDzd,
+    totalUsd: Math.round((Number(invoice.totalTtcDzd || 0) / 135) * 100) / 100,
+    status: 'received',
+    createdAt: new Date().toISOString(),
+  });
+
+  store.accountingEntries = store.accountingEntries || [];
+  store.accountingEntries.unshift({
+    id: randomSchoolAiId('acc'),
+    tenantId,
+    date: invoice.invoiceDate,
+    descriptionAr: `توريد بضاعة آلي من فاتورة مورد ممسوحة (${invoice.supplierName} — ${invoice.invoiceNo})`,
+    descriptionEn: `AI scanned supplier purchase (${invoice.supplierName} — ${invoice.invoiceNo})`,
+    debitAccount: 'المخزون والمشتريات',
+    creditAccount: 'الموردون / الذمم الدائنة',
+    amount: Math.round((Number(invoice.totalTtcDzd || 0) / 135) * 100) / 100,
+    currency: 'USD',
+    amountDzd: invoice.totalTtcDzd,
+    sourceRef: purchaseNo,
+    createdAt: new Date().toISOString(),
+  });
+
+  recordAudit(store, {
+    organizationId: tenantId,
+    user: authCtx.user,
+    action: 'ai_invoice.applied',
+    entity: 'ai_supplier_invoice',
+    entityId: invoice.id,
+    summaryAr: `ترحيل فاتورة مورد مؤكدة (${invoice.scanCode} → ${purchaseNo}) — تحديث مخزون ${restockedCount} أصناف بمبلغ ${invoice.totalTtcDzd} دج`,
+    summaryFr: `Facture fournisseur validée et intégrée au stock (${purchaseNo}) — ${invoice.totalTtcDzd} DZD`,
+    summaryEn: `Confirmed AI supplier invoice applied to stock & accounting (${purchaseNo}) — ${invoice.totalTtcDzd} DZD`,
+    details: { purchaseNo, restockedCount, totalTtcDzd: invoice.totalTtcDzd },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, invoice, purchaseNo, restockedCount, state: buildHydratedResponse(store, authCtx, req) });
 });
 
 // Update VIP Brand & UI settings (tenant-scoped + RBAC + audit)

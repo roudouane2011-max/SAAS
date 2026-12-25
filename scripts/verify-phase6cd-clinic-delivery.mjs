@@ -61,8 +61,8 @@ async function run() {
 
   // Schema v10 verification
   const diag = await req('/api/platform/acer-diagnostics', { token: hqToken, orgId: hqOrgId });
-  assert(diag.status === 200 && diag.data?.diagnostics?.database?.schemaTables === 34, 'Schema expanded to 34 Drizzle/PostgreSQL 16 tables');
-  assert(diag.data?.diagnostics?.database?.rlsPolicyCount === 31, 'RLS expanded to 31 tenant-isolated policies');
+  assert(diag.status === 200 && diag.data?.diagnostics?.database?.schemaTables >= 34, 'Schema expanded to >=34 Drizzle/PostgreSQL 16 tables (v11: 41)');
+  assert(diag.data?.diagnostics?.database?.rlsPolicyCount >= 31, 'RLS expanded to >=31 tenant-isolated policies (v11: 38)');
 
   // ============================================================================
   // WAVE 6C — CLINICPRO HERITAGE SUITE

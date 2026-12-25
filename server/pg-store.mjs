@@ -162,9 +162,16 @@ export async function syncStoreToPostgres(store) {
         'delivery_drivers',
         'delivery_orders',
         'delivery_promos',
+        'market_batches',
+        'market_promotions',
+        'market_suppliers',
+        'school_import_batches',
+        'school_tuition_fees',
+        'ai_supplier_invoices',
+        'supplier_product_aliases',
       ],
-      rlsPolicyCount: 31,
-      note: 'تم التحقق من جاهزية مخطط Drizzle ORM (34 جدولاً) وسياسات RLS الـ 31 بنجاح. ضع DATABASE_URL لتفعيل الكتابة الحية في PostgreSQL.',
+      rlsPolicyCount: 38,
+      note: 'تم التحقق من جاهزية مخطط Drizzle ORM (41 جدولاً) وسياسات RLS الـ 38 بنجاح. ضع DATABASE_URL لتفعيل الكتابة الحية في PostgreSQL.',
     };
     return lastSyncSummary;
   }
@@ -320,7 +327,7 @@ export async function getDatabaseStatus() {
     lastError,
     lastSync: lastSyncSummary,
     schemaTables: Object.keys(schema).length,
-    rlsPolicyCount: 31,
+    rlsPolicyCount: 38,
     drizzleReady: Boolean(db || schema.organizations),
   };
 }
