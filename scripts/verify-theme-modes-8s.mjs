@@ -121,7 +121,7 @@ assert(app.includes("setAttribute('data-mode', themeMode)"), 'App applies data-m
 assert(app.includes("localStorage.getItem('elgolea-theme-mode')"), 'Mode persisted in localStorage (read)');
 assert(app.includes("localStorage.setItem('elgolea-theme-mode', themeMode)"), 'Mode persisted in localStorage (write)');
 assert(app.includes("prefers-color-scheme: light"), 'Falls back to OS preference on first visit');
-assert(app.includes('themeMode={themeMode}') && app.includes('onThemeModeChange={setThemeMode}'), 'App passes mode + setter to Header');
+assert(app.includes('themeMode={themeMode}') && app.includes('onThemeModeChange={handleThemeModeChange}'), 'App passes mode + handler to Header');
 assert(read('src/types.ts').includes("export type ThemeMode = 'light' | 'dark';"), 'ThemeMode type exported');
 
 console.log('\n7. Pre-paint script (no flash of wrong mode)');
@@ -141,6 +141,16 @@ assert(!joined.includes('bg-white/5'), 'No bg-white/5 subtle surfaces remain');
 assert(!joined.includes('bg-white/10'), 'No bg-white/10 subtle surfaces remain');
 assert(read('src/components/SchoolSaaSProView.tsx').includes('bg-slate-900'), 'Code terminal block pinned dark (bg-slate-900)');
 assert(!read('src/components/SchoolSaaSProView.tsx').includes('bg-black/30 text-emerald-300'), 'Old translucent code block styling removed');
+
+console.log('\n9. 8S.1 Hardening — synchronous flip + generic fallback + no-store serving');
+assert(app.includes('const handleThemeModeChange = useCallback((mode: ThemeMode) => {'), 'App defines synchronous theme-mode handler');
+assert(app.includes("document.documentElement.setAttribute('data-mode', mode);"), 'Click flips data-mode synchronously (before paint/effect)');
+assert(css.includes('--bg-canvas: #f8f7f4;'), 'Generic [data-mode=light] fallback palette present (unknown themes still respond)');
+const generic = blockVars("[data-mode='light']");
+assert(generic && generic['text-primary'] && generic['success'] && generic['border-subtle'], 'Generic light fallback defines core variables');
+const serverSrc = read('server/index.mjs');
+assert((serverSrc.match(/'no-store'/g) || []).length >= 3, 'Server sends Cache-Control: no-store for shell/modules (dev + prod)');
+assert(serverSrc.includes("req.path.startsWith('/src/')"), 'No-store middleware scoped to /src/ modules');
 
 console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===\n`);
 process.exit(failed ? 1 : 0);

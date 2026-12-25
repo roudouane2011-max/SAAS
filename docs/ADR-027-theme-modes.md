@@ -23,3 +23,16 @@ Add an **orthogonal mode axis** `[data-mode='light'|'dark']` on `<html>`, indepe
 ## Verification
 
 `scripts/verify-theme-modes-8s.mjs` **78/78**: all 4 combined blocks define all 22 variables; WCAG contrast computed from the real CSS (text ≥7:1, secondary/muted/accent-bright ≥4.5:1, accent-primary ≥3:1 on surface/canvas); light canvases verified bright-luminance (ivory-dark verified charcoal); pastel + badge overrides present; membership-card re-pin present; Header toggle (Sun/Moon, Arabic labels, aria-pressed, flip logic); App wiring (data-mode, persistence read/write, OS fallback); index.html pre-paint script ordering; zero `bg-white/5|10` leftovers in `src/`.
+
+## Addendum 8S.1 — "Button exists but does nothing" (diagnosis + hardening)
+
+**Symptom:** after 8S shipped, the owner reported the toggle rendered but clicking it had no visible effect.
+
+**Diagnosis (real headless-Chromium runtime test against the preview server):** fresh profile → `data-mode` flips light↔dark, body background flips `#faf7ef↔#06070c`, choice persists — the feature itself was correct at origin (JS logic, CSS blocks, headers all verified fresh). The failure was last-mile: the owner's long-open tab/preview proxy held a **stale module graph** from before the 8S deploy (dev-mode serving has no HMR client by design, so only a full reload refreshes modules, and cached shell/modules can survive it).
+
+**Hardening shipped in 8S.1:**
+1. **No-store serving** — `Cache-Control: no-store` on the app shell and all `/src/` modules (dev branch via writeHead-forcing middleware, since Vite overwrites the header; prod branch via static `setHeaders` + SPA fallback). Stale graphs can no longer be served by browsers or proxies.
+2. **Synchronous flip** — `handleThemeModeChange` in `App.tsx` sets `data-mode` immediately on click (the effect remains for persistence), removing any effect-timing doubt.
+3. **Generic light fallback** — a `[data-mode='light']` neutral palette (before the ivory block, overridden by the per-theme combined blocks) guarantees any future/unknown accent value still responds visibly to day mode.
+
+**Verification:** `verify-theme-modes-8s` extended to **84/84**; headless-Chromium click test re-run green after the fix (flip + background change + persistence); full regression **1097/1097 across 30 suites**.

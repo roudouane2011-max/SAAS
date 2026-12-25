@@ -8991,11 +8991,30 @@ async function startServer() {
       }
       next();
     });
+    // Phase 8S.1 — never cache the app shell or source modules: a stale
+    // module graph makes UI controls (e.g. the day/night toggle) appear dead.
+    app.use((req, res, next) => {
+      if (req.method === 'GET' && (req.path === '/' || req.path === '/index.html' || req.path.startsWith('/src/') || req.path.startsWith('/@fs/'))) {
+        // Vite overwrites Cache-Control when it sends the file — re-force
+        // no-store at writeHead time so downstream caches can never serve
+        // a stale module graph.
+        const origWriteHead = res.writeHead.bind(res);
+        res.writeHead = (...args) => { res.setHeader('Cache-Control', 'no-store'); return origWriteHead(...args); };
+        res.on('finish', () => { res.writeHead = origWriteHead; });
+        res.setHeader('Cache-Control', 'no-store');
+      }
+      next();
+    });
     app.use(vite.middlewares);
   } else {
     const distDir = path.join(ROOT_DIR, 'dist');
-    app.use(express.static(distDir));
+    app.use(express.static(distDir, {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('index.html')) res.setHeader('Cache-Control', 'no-store');
+      },
+    }));
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

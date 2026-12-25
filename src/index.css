@@ -81,6 +81,25 @@
   --card-shadow: 0 20px 50px -20px rgba(0, 0, 0, 0.76), 0 0 0 1px rgba(96, 165, 250, 0.14);
 }
 
+/* Generic light fallback (8S.1): any accent theme without a dedicated
+   [data-theme][data-mode] block still responds visibly to day mode.
+   Placed before the ivory block so ivory x light keeps its own palette;
+   per-theme combined blocks (0,2,0) at the end override this generic one. */
+[data-mode='light'] {
+  --bg-canvas: #f8f7f4;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #fdfcf9;
+  --bg-sidebar: #f3f1ea;
+  --text-primary: #17171c;
+  --text-secondary: #4c4f5e;
+  --text-muted: #6f7280;
+  --border-subtle: rgba(23, 23, 28, 0.09);
+  --success: #047857;
+  --warning: #b45309;
+  --danger: #e11d48;
+  color-scheme: light;
+}
+
 [data-theme='ivory'] {
   --bg-canvas: #f6f3ec;
   --bg-surface: #ffffff;

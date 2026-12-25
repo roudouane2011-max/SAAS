@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Crown, CheckCircle2, AlertCircle } from 'lucide-react';
 import type { AppState, CommerceVerticalId, NavTab, SaasSettings, ThemeMode } from './types';
 import { api, setAuthCredentials } from './lib/api';
@@ -57,6 +57,13 @@ export default function App() {
     document.documentElement.setAttribute('data-mode', themeMode);
     try { localStorage.setItem('elgolea-theme-mode', themeMode); } catch { /* storage unavailable */ }
   }, [themeMode]);
+
+  // Flip the attribute synchronously on click (instant response); the
+  // effect above then persists the choice. 8S.1 hardening.
+  const handleThemeModeChange = useCallback((mode: ThemeMode) => {
+    document.documentElement.setAttribute('data-mode', mode);
+    setThemeMode(mode);
+  }, []);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [openAddClientOnMount, setOpenAddClientOnMount] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -327,7 +334,7 @@ export default function App() {
           onOpenMemberModal={() => setMemberModalOpen(true)}
           onOpenAuthModal={() => setAuthModalOpen(true)}
           themeMode={themeMode}
-          onThemeModeChange={setThemeMode}
+          onThemeModeChange={handleThemeModeChange}
         />
 
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6">
