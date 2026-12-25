@@ -3611,4 +3611,5 @@ export const INITIAL_SEED = {
   supportTickets: [],
   aiAgents: [],
   aiFindings: [],
+  aiProviderConfig: null,
 };

@@ -1757,6 +1757,17 @@ export interface AiFinding {
   updatedAt?: string;
 }
 
+export interface AiProviderPublicConfig {
+  configured: boolean;
+  provider: string;
+  endpoint: string;
+  model: string;
+  apiKeyMasked: string | null;
+  hasKey: boolean;
+  source: string;
+  updatedAt: string | null;
+}
+
 export interface LaunchPreflightResult {
   preflightId: string;
   generatedAt: string;

@@ -24,7 +24,7 @@ import {
   RefreshCw as RefreshCwIcon,
   Eye,
 } from 'lucide-react';
-import type { AppState, Language, LaunchCenterResult, LaunchPilotRecord, LaunchPreflightResult, PilotOpsResult, NotificationChannelsStatus, NotificationOutboxRecord, NotificationTemplateInfo, SyncStatusInfo, SupportTicket, SupportTicketStatus, AiAgent, AiFinding, AiFindingStatus } from '../types';
+import type { AppState, Language, LaunchCenterResult, LaunchPilotRecord, LaunchPreflightResult, PilotOpsResult, NotificationChannelsStatus, NotificationOutboxRecord, NotificationTemplateInfo, SyncStatusInfo, SupportTicket, SupportTicketStatus, AiAgent, AiFinding, AiFindingStatus, AiProviderPublicConfig } from '../types';
 import { t } from '../lib/i18n';
 import { api } from '../lib/api';
 import { pendingOfflineOperations, flushOfflineQueue } from '../lib/offlineQueue';
@@ -88,6 +88,9 @@ export const LaunchCenterView: React.FC<Props> = ({ state, onFullState, onToast 
   const [supportFilter, setSupportFilter] = useState<'all' | SupportTicketStatus>('all');
   const [aiAgents, setAiAgents] = useState<AiAgent[]>([]);
   const [aiFindings, setAiFindings] = useState<AiFinding[]>([]);
+  const [aiProviderCfg, setAiProviderCfg] = useState<AiProviderPublicConfig | null>(null);
+  const [aiProviderDraft, setAiProviderDraft] = useState({ provider: 'none', endpoint: '', model: '', apiKey: '' });
+  const [aiProviderTestMsg, setAiProviderTestMsg] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [isHq, setIsHq] = useState(false);
 
@@ -130,6 +133,9 @@ export const LaunchCenterView: React.FC<Props> = ({ state, onFullState, onToast 
       setAiAgents(aiRes.agents);
       const findingsRes = await api.getAiFindings();
       setAiFindings(findingsRes.findings);
+      const cfgRes = await api.getAiProviderConfig();
+      setAiProviderCfg(cfgRes.config);
+      setAiProviderDraft((d) => ({ ...d, provider: cfgRes.config.provider, endpoint: cfgRes.config.endpoint, model: cfgRes.config.model }));
     } catch {
       setAiAgents([]);
       setAiFindings([]);
@@ -235,6 +241,37 @@ export const LaunchCenterView: React.FC<Props> = ({ state, onFullState, onToast 
       const ticketsRes = await api.getSupportTickets();
       setSupportTickets(ticketsRes.tickets);
     }, t(lang, 'فُتحت تذكرة دعم من نتيجة الوكيل', 'Support ticket opened from agent finding', 'Ticket créé depuis la découverte agent'));
+
+  const handleSaveAiProvider = () =>
+    runAction(async () => {
+      const r = await api.updateAiProviderConfig({
+        provider: aiProviderDraft.provider,
+        endpoint: aiProviderDraft.endpoint,
+        model: aiProviderDraft.model,
+        apiKey: aiProviderDraft.apiKey || undefined,
+      });
+      setAiProviderCfg(r.config);
+      setAiProviderDraft((d) => ({ ...d, apiKey: '' }));
+      setAiProviderTestMsg(null);
+    }, t(lang, 'حُفظ مزود الذكاء السحابي', 'Cloud AI provider saved', 'Fournisseur IA enregistré'));
+
+  const handleTestAiProvider = () =>
+    runAction(async () => {
+      const candidate =
+        aiProviderDraft.provider === 'none'
+          ? undefined
+          : { provider: aiProviderDraft.provider, endpoint: aiProviderDraft.endpoint, model: aiProviderDraft.model, apiKey: aiProviderDraft.apiKey || undefined };
+      const r = await api.testAiProviderConfig(candidate);
+      setAiProviderTestMsg(r.ok ? `OK ✓ ${r.latencyMs}ms — ${r.sample || ''}` : `✗ ${r.error || 'error'}`);
+    }, t(lang, 'اكتمل اختبار اتصال المزود', 'Provider connection test done', 'Test de connexion terminé'));
+
+  const handleClearAiProvider = () =>
+    runAction(async () => {
+      const r = await api.clearAiProviderConfig();
+      setAiProviderCfg(r.config);
+      setAiProviderDraft({ provider: 'none', endpoint: '', model: '', apiKey: '' });
+      setAiProviderTestMsg(null);
+    }, t(lang, 'مُسح المزود — قاعدة المعرفة فقط الآن', 'Provider cleared — knowledge base only now', 'Fournisseur effacé — base de connaissances seule'));
 
   const handleInstallPwa = async () => {
     if (!installPrompt) return;
@@ -1060,6 +1097,106 @@ export const LaunchCenterView: React.FC<Props> = ({ state, onFullState, onToast 
           </p>
         ) : (
           <>
+            {/* Phase 8I — Cloud AI provider configuration */}
+            <div className="rounded-2xl border p-3.5 mb-4 space-y-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-black text-[13px]" style={{ color: 'var(--text-primary)' }}>
+                  {t(lang, 'مزود الذكاء السحابي (API)', 'Cloud AI Provider (API)', 'Fournisseur IA Cloud (API)')}
+                </span>
+                {aiProviderCfg?.configured ? (
+                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full border bg-emerald-500/15 text-emerald-300 border-emerald-400/30" dir="ltr">
+                    {aiProviderCfg.source} · {aiProviderCfg.provider} · {aiProviderCfg.apiKeyMasked}
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full border bg-slate-500/15 text-slate-300 border-slate-400/30">
+                    {t(lang, 'قاعدة المعرفة فقط', 'Knowledge base only', 'Base de connaissances seule')}
+                  </span>
+                )}
+              </div>
+              <div className="grid sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-bold mb-1">{t(lang, 'المزود', 'Provider', 'Fournisseur')}</label>
+                  <select
+                    value={aiProviderDraft.provider}
+                    onChange={(e) => {
+                      const pv = e.target.value;
+                      const defs: Record<string, string> = {
+                        'openai-compatible': 'https://api.openai.com/v1',
+                        anthropic: 'https://api.anthropic.com',
+                        google: 'https://generativelanguage.googleapis.com',
+                      };
+                      setAiProviderDraft((d) => ({ ...d, provider: pv, endpoint: pv === 'none' ? '' : defs[pv] || d.endpoint }));
+                    }}
+                    className="vip-input w-full px-3 py-2 text-[12px] font-bold"
+                  >
+                    <option value="none">{t(lang, 'بدون مزود (قاعدة معرفة فقط)', 'None (knowledge base only)', 'Aucun (base de connaissances)')}</option>
+                    <option value="openai-compatible">OpenAI-compatible (OpenAI / Groq / OpenRouter / Ollama)</option>
+                    <option value="anthropic">Anthropic (Claude)</option>
+                    <option value="google">Google (Gemini)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold mb-1">{t(lang, 'النموذج', 'Model', 'Modèle')}</label>
+                  <input
+                    value={aiProviderDraft.model}
+                    onChange={(e) => setAiProviderDraft({ ...aiProviderDraft, model: e.target.value })}
+                    className="vip-input w-full px-3 py-2 text-[12px] font-mono"
+                    dir="ltr"
+                    placeholder="gpt-4o-mini | claude-3-5-haiku-latest | gemini-2.0-flash"
+                    list="ai-model-suggestions"
+                  />
+                  <datalist id="ai-model-suggestions">
+                    <option value="gpt-4o-mini" />
+                    <option value="gpt-4o" />
+                    <option value="claude-3-5-haiku-latest" />
+                    <option value="gemini-2.0-flash" />
+                    <option value="llama3.1" />
+                  </datalist>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold mb-1">{t(lang, 'نقطة النهاية (Endpoint)', 'Endpoint', 'Point de terminaison')}</label>
+                  <input
+                    value={aiProviderDraft.endpoint}
+                    onChange={(e) => setAiProviderDraft({ ...aiProviderDraft, endpoint: e.target.value })}
+                    className="vip-input w-full px-3 py-2 text-[12px] font-mono"
+                    dir="ltr"
+                    placeholder="https://api.openai.com/v1"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold mb-1">{t(lang, 'مفتاح API (يُحفظ على الخادم فقط — لا يظهر أبداً)', 'API Key (server-side only — never shown)', 'Clé API (serveur uniquement — jamais affichée)')}</label>
+                  <input
+                    type="password"
+                    value={aiProviderDraft.apiKey}
+                    onChange={(e) => setAiProviderDraft({ ...aiProviderDraft, apiKey: e.target.value })}
+                    className="vip-input w-full px-3 py-2 text-[12px] font-mono"
+                    dir="ltr"
+                    placeholder={aiProviderCfg?.apiKeyMasked ? `••••${aiProviderCfg.apiKeyMasked.slice(-4)} — ${t(lang, 'اتركه فارغاً للإبقاء على الحالي', 'leave empty to keep current', 'vide = inchangée')}` : 'sk-…'}
+                    autoComplete="off"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={handleSaveAiProvider} disabled={busy} className="vip-btn-primary px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-60">
+                  {t(lang, 'حفظ المزود', 'Save Provider', 'Enregistrer')}
+                </button>
+                <button type="button" onClick={handleTestAiProvider} disabled={busy} className="vip-btn-secondary px-3.5 py-2 rounded-xl text-xs font-bold disabled:opacity-60">
+                  {t(lang, 'اختبار الاتصال', 'Test Connection', 'Tester la connexion')}
+                </button>
+                <button type="button" onClick={handleClearAiProvider} disabled={busy} className="px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-500/15 text-rose-300 border border-rose-400/30 disabled:opacity-60">
+                  {t(lang, 'مسح المزود', 'Clear Provider', 'Effacer')}
+                </button>
+                {aiProviderTestMsg && (
+                  <span className="font-mono text-[11px]" dir="ltr" style={{ color: aiProviderTestMsg.startsWith('OK') ? '#6ee7b7' : '#fda4af' }}>
+                    {aiProviderTestMsg}
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                {t(lang, 'يُستخدم في إجابات مساعد الدعم (8G) واقتراحات فرز الوكلاء (8H). الأولوية: إعداد الواجهة هذا، ثم متغيرات البيئة AI_SUPPORT_*، ثم قاعدة المعرفة.', 'Powers Support AI answers (8G) and agent triage suggestions (8H). Precedence: this UI config > AI_SUPPORT_* env vars > knowledge base.', 'Alimente l\'assistant support (8G) et les suggestions des agents (8H). Priorité : cette config > variables d\'environnement > base de connaissances.')}
+              </p>
+            </div>
+
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5 mb-4">
               {aiAgents.map((a) => (
                 <div key={a.id} className="rounded-2xl border p-3.5 space-y-1.5" style={{ borderColor: 'var(--border-subtle)' }}>

@@ -1,5 +1,7 @@
+import { callAiProvider, getEffectiveProviderConfig } from './aiProvider.mjs';
+
 /**
- * EL GOLEA CLOUD — Phase 8G: Support AI + Human Ticket Escalation
+ * EL GOLEA CLOUD — Phase 8G/8I: Support AI + Human Ticket Escalation
  * --------------------------------------------------------------------------
  * A customer stuck in the app asks "اسأل AI" (floating widget). Answers are
  * grounded in a curated trilingual knowledge base of THIS platform's features;
@@ -170,54 +172,36 @@ export function searchKnowledgeBase(message, lang = 'ar') {
 }
 
 export function resolveAiProvider() {
-  const endpoint = String(process.env.AI_SUPPORT_ENDPOINT || '').trim();
-  const apiKey = String(process.env.AI_SUPPORT_API_KEY || '').trim();
-  return endpoint ? { endpoint, apiKey } : null;
+  return getEffectiveProviderConfig(null);
 }
 
 /**
  * Answers a support question.
- * Provider first (when configured) with KB context; KB fallback; honest
- * escalation suggestion when nothing matches. Never fabricates a source.
+ * Cloud AI provider first (Phase 8I: UI config > env) with KB context attached;
+ * KB fallback on any provider failure; honest escalation when nothing matches.
+ * `providerConfig` may be injected by the route (store-aware resolution).
  */
-export async function answerSupportQuestion({ message, lang = 'ar', context = {}, fetchImpl = fetch } = {}) {
+export async function answerSupportQuestion({ message, lang = 'ar', context = {}, providerConfig, fetchImpl } = {}) {
   const kb = searchKnowledgeBase(message, lang);
-  const provider = resolveAiProvider();
+  const effective = providerConfig !== undefined ? providerConfig : getEffectiveProviderConfig(null);
 
-  if (provider) {
-    try {
-      const controller = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined;
-      const res = await fetchImpl(provider.endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}),
-        },
-        body: JSON.stringify({
-          message: String(message || ''),
-          lang,
-          context,
-          knowledgeBase: kb ? { topic: kb.key, answer: kb.answer } : null,
-        }),
-        signal: controller,
-      });
-      if (res && res.ok) {
-        const data = await res.json();
-        const answer = String(data?.answer || '').trim();
-        if (answer) {
-          return {
-            answer,
-            source: 'ai_provider',
-            mode: 'ai_provider',
-            confidence: 0.9,
-            topic: kb?.key || null,
-            suggestEscalation: false,
-          };
-        }
-      }
-    } catch {
-      // Provider unreachable/misconfigured — fall through to the knowledge base.
+  if (effective && effective.apiKey) {
+    const called = await callAiProvider(
+      effective,
+      { message: String(message || ''), lang, context, knowledgeBase: kb },
+      fetchImpl ? { fetchImpl } : {}
+    );
+    if (called.ok) {
+      return {
+        answer: called.answer,
+        source: 'ai_provider',
+        mode: 'ai_provider',
+        confidence: 0.9,
+        topic: kb?.key || null,
+        suggestEscalation: false,
+      };
     }
+    // Provider failed — fall through to the knowledge base (never dead-end).
   }
 
   if (kb) {
@@ -235,7 +219,7 @@ export async function answerSupportQuestion({ message, lang = 'ar', context = {}
   return {
     answer: FALLBACK[loc],
     source: 'none',
-    mode: provider ? 'ai_provider' : 'knowledge_base',
+    mode: effective ? 'ai_provider' : 'knowledge_base',
     confidence: 0,
     topic: null,
     suggestEscalation: true,

@@ -52,6 +52,7 @@ import type {
   AiAgent,
   AiFinding,
   AiFindingStatus,
+  AiProviderPublicConfig,
   WorkflowActionType,
   WorkflowExecutionRecord,
   WorkflowTriggerEvent,
@@ -1402,4 +1403,24 @@ export const api = {
 
   updateAiFinding: (id: string, status: AiFindingStatus) =>
     reqJson<{ ok: boolean; finding: AiFinding }>(`/api/ai-company/findings/${id}`, { status }, 'PATCH'),
+
+  // Phase 8I: cloud AI provider configuration (HQ; key is write-only).
+  getAiProviderConfig: () =>
+    fetch('/api/ai-provider/config', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; config: AiProviderPublicConfig }>(r)
+    ),
+
+  updateAiProviderConfig: (payload: { provider: string; endpoint?: string; model?: string; apiKey?: string; clearKey?: boolean }) =>
+    reqJson<{ ok: boolean; config: AiProviderPublicConfig }>('/api/ai-provider/config', payload, 'PUT'),
+
+  clearAiProviderConfig: () =>
+    fetch('/api/ai-provider/config', { method: 'DELETE', headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; config: AiProviderPublicConfig }>(r)
+    ),
+
+  testAiProviderConfig: (candidate?: { provider: string; endpoint?: string; model?: string; apiKey?: string }) =>
+    reqJson<{ ok: boolean; latencyMs?: number; sample?: string; error?: string }>(
+      '/api/ai-provider/test',
+      candidate ? { candidate } : {}
+    ),
 };
