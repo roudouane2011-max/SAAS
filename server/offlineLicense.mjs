@@ -42,7 +42,7 @@ function sign(payloadB64, secret) {
 }
 
 export function issueOfflineLicense(
-  { tenantId, userEmail, role = '', subscriptionStatus = 'active' },
+  { tenantId, userEmail, role = '', subscriptionStatus = 'active', programId = null, licenseId = null, deviceFingerprint = null },
   { now = Date.now(), graceDays = OFFLINE_GRACE_DAYS, secret = resolveLicenseSecret() } = {}
 ) {
   const payload = {
@@ -51,6 +51,10 @@ export function issueOfflineLicense(
     userEmail,
     role,
     subscriptionStatus,
+    // Wave 9D: program-device activation context (additive — absent on 8D tokens)
+    ...(programId ? { programId } : {}),
+    ...(licenseId ? { licenseId } : {}),
+    ...(deviceFingerprint ? { deviceFingerprint } : {}),
     graceDays,
     issuedAt: new Date(now).toISOString(),
     expiresAt: new Date(now + graceDays * 86400000).toISOString(),

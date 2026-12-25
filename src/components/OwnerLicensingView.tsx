@@ -63,7 +63,7 @@ export function OwnerLicensingView({ state, onToast, onRequireAuth }: Props) {
   const [denied, setDenied] = useState(false);
   const [filter, setFilter] = useState<'all' | 'trial' | 'active' | 'expired'>('all');
   const [search, setSearch] = useState('');
-  const [drafts, setDrafts] = useState<Record<string, { price?: string; version?: string }>>({});
+  const [drafts, setDrafts] = useState<Record<string, { price?: string; version?: string; sha?: string; url?: string; sizeMb?: string }>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
   const [issueFor, setIssueFor] = useState<OwnerLicenseRow | null>(null);
   const [issueMonths, setIssueMonths] = useState(12);
@@ -106,7 +106,7 @@ export function OwnerLicensingView({ state, onToast, onRequireAuth }: Props) {
 
   async function saveProgram(p: StoreProgram) {
     const draft = drafts[p.id] || {};
-    const patch: { priceDzd?: number; version?: string } = {};
+    const patch: { priceDzd?: number; version?: string; installerSha256?: string; installerUrl?: string; installerSizeMb?: string } = {};
     if (draft.price !== undefined && draft.price !== '') {
       const n = Number(draft.price);
       if (!Number.isFinite(n) || n <= 0) {
@@ -116,6 +116,9 @@ export function OwnerLicensingView({ state, onToast, onRequireAuth }: Props) {
       patch.priceDzd = n;
     }
     if (draft.version !== undefined && draft.version.trim() !== '') patch.version = draft.version.trim();
+    if (draft.sha !== undefined) patch.installerSha256 = draft.sha.trim();
+    if (draft.url !== undefined) patch.installerUrl = draft.url.trim();
+    if (draft.sizeMb !== undefined && draft.sizeMb.trim() !== '') patch.installerSizeMb = draft.sizeMb.trim();
     if (Object.keys(patch).length === 0) return;
     setSavingId(p.id);
     try {
@@ -313,6 +316,44 @@ export function OwnerLicensingView({ state, onToast, onRequireAuth }: Props) {
                         className="vip-input w-20 rounded-lg px-2 py-1.5 text-sm"
                       />
                     </label>
+                    <label className="flex items-center gap-1.5 text-xs">
+                      {t(lang as never, 'رابط المثبّت (https)', 'Installer URL (https)', 'URL installateur (https)')}
+                      <input
+                        type="text"
+                        dir="ltr"
+                        placeholder="https://…"
+                        defaultValue={p.installerUrl || ''}
+                        onChange={(e) => setDrafts((d) => ({ ...d, [p.id]: { ...d[p.id], url: e.target.value } }))}
+                        className="vip-input w-52 rounded-lg px-2 py-1.5 text-sm"
+                      />
+                    </label>
+                    <label className="flex items-center gap-1.5 text-xs">
+                      {t(lang as never, 'بصمة SHA-256', 'SHA-256 fingerprint', 'Empreinte SHA-256')}
+                      <input
+                        type="text"
+                        dir="ltr"
+                        placeholder="64 hex…"
+                        defaultValue={p.installerSha256 || ''}
+                        onChange={(e) => setDrafts((d) => ({ ...d, [p.id]: { ...d[p.id], sha: e.target.value } }))}
+                        className="vip-input w-52 rounded-lg px-2 py-1.5 text-sm font-mono"
+                      />
+                    </label>
+                    <label className="flex items-center gap-1.5 text-xs">
+                      {t(lang as never, 'الحجم (MB)', 'Size (MB)', 'Taille (Mo)')}
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.1"
+                        defaultValue={p.installerSizeMb ?? ''}
+                        onChange={(e) => setDrafts((d) => ({ ...d, [p.id]: { ...d[p.id], sizeMb: e.target.value } }))}
+                        className="vip-input w-20 rounded-lg px-2 py-1.5 text-sm"
+                      />
+                    </label>
+                    {p.installerUrl && p.installerSha256 ? (
+                      <span className="glass-chip px-2 py-0.5 rounded-full text-[11px] font-bold text-emerald-300">
+                        {t(lang as never, 'مثبّت منشور', 'Installer published', 'Installateur publié')}
+                      </span>
+                    ) : null}
                     <button
                       type="button"
                       disabled={savingId === p.id}

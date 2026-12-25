@@ -214,6 +214,8 @@ import {
   updateStoreProgram,
   issueManualLicense,
   summarizeOwnerLicensing,
+  activateProgramLicense,
+  installerManifestFor,
   LICENSE_TRANSFER_LIMIT,
   StorefrontError,
   STORE_CATEGORIES,
@@ -3377,6 +3379,17 @@ app.get('/api/storefront/programs/:id', (req, res) => {
   res.json({ ok: true, program });
 });
 
+app.get('/api/storefront/programs/:id/installer', (req, res) => {
+  const store = readStore();
+  if (ensureStorefrontStore(store)) writeStore(store);
+  try {
+    res.json({ ok: true, manifest: installerManifestFor(store, req.params.id) });
+  } catch (err) {
+    if (err instanceof StorefrontError && err.code === 'program_not_found') return res.status(404).json({ error: 'البرنامج غير موجود (404)' });
+    throw err;
+  }
+});
+
 app.post('/api/storefront/programs/:id/trial', (req, res) => {
   const store = readStore();
   const authCtx = authorizeRequest(req, res, store);
@@ -3456,6 +3469,64 @@ function handleStorefrontDeviceAction(req, res, mode) {
 app.post('/api/storefront/licenses/:id/device', (req, res) => handleStorefrontDeviceAction(req, res, 'link'));
 app.post('/api/storefront/licenses/:id/transfer', (req, res) => handleStorefrontDeviceAction(req, res, 'transfer'));
 
+// Wave 9D — desktop activation: binds the tenant's program license to a
+// device fingerprint (SHA-256 hex sent by the client) and mints the 8D
+// offline token (7-day grace) enriched with program/license/fingerprint.
+// Same-device refresh never counts a transfer; a new device draws from the
+// 9B LICENSE_TRANSFER_LIMIT budget. Audited as storefront.license_activated.
+app.post('/api/storefront/licenses/activate', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'تفعيل سطح المكتب يتطلب تسجيل الدخول (401)' });
+  const programId = String(req.body?.programId || '');
+  if (!programId) return res.status(400).json({ error: 'programId مطلوب (400)' });
+  let result;
+  try {
+    result = activateProgramLicense(store, {
+      programId,
+      tenantId: authCtx.tenant.id,
+      userEmail: authCtx.user?.email || '',
+      role: authCtx.user?.role || '',
+      deviceFingerprint: req.body?.deviceFingerprint,
+      deviceLabel: req.body?.deviceLabel || null,
+    });
+  } catch (err) {
+    if (err instanceof StorefrontError && err.code === 'invalid_fingerprint') return res.status(400).json({ error: 'بصمة الجهاز غير صالحة (400)' });
+    if (err instanceof StorefrontError && err.code === 'program_not_found') return res.status(404).json({ error: 'البرنامج غير موجود (404)' });
+    if (err instanceof StorefrontError && err.code === 'license_not_found') return res.status(404).json({ error: 'لا يوجد ترخيص لهذا البرنامج في حسابك (404)' });
+    if (err instanceof StorefrontError && err.code === 'license_expired') return res.status(409).json({ error: 'انتهى ترخيص هذا البرنامج (409)', license: err.license || null });
+    if (err instanceof StorefrontError && err.code === 'transfer_limit_reached') return res.status(409).json({ error: 'بلغت حد نقل الترخيص (409)', license: err.license, transferLimit: LICENSE_TRANSFER_LIMIT });
+    throw err;
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'storefront.license_activated',
+    entity: 'program_license',
+    entityId: result.license.id,
+    summaryAr: `تفعيل سطح مكتب (${result.mode}): ترخيص ${result.license.programId} على جهاز «${result.license.deviceLabel || 'بدون اسم'}» — سماح دون اتصال حتى ${result.expiresAt.slice(0, 10)}`,
+    summaryFr: `Activation desktop (${result.mode}) : licence ${result.license.programId} sur « ${result.license.deviceLabel || 'sans nom'} » — grâce hors ligne jusqu’au ${result.expiresAt.slice(0, 10)}`,
+    summaryEn: `Desktop activation (${result.mode}): ${result.license.programId} license on "${result.license.deviceLabel || 'unnamed'}" — offline grace until ${result.expiresAt.slice(0, 10)}`,
+    details: { programId: result.license.programId, licenseId: result.license.id, mode: result.mode, effectiveStatus: result.effectiveStatus, graceDays: result.graceDays, expiresAt: result.expiresAt, activationCount: result.license.activationCount },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({
+    ok: true,
+    activation: {
+      token: result.token,
+      mode: result.mode,
+      effectiveStatus: result.effectiveStatus,
+      issuedAt: result.issuedAt,
+      expiresAt: result.expiresAt,
+      graceDays: result.graceDays,
+      license: result.license,
+      transferLimit: LICENSE_TRANSFER_LIMIT,
+    },
+  });
+});
+
 // Wave 9C — owner licensing console (HQ-only, same guard family as AI
 // Company): KPIs/drill-downs over programLicenses + paid DZD transactions,
 // program price/version editing (reflected on the public storefront), and
@@ -3474,10 +3545,16 @@ app.patch('/api/storefront/owner/programs/:id', (req, res) => {
   const { store, authCtx } = ctx;
   let program;
   try {
-    program = updateStoreProgram(store, req.params.id, { priceDzd: req.body?.priceDzd, version: req.body?.version });
+    program = updateStoreProgram(store, req.params.id, {
+      priceDzd: req.body?.priceDzd,
+      version: req.body?.version,
+      installerSha256: req.body?.installerSha256,
+      installerUrl: req.body?.installerUrl,
+      installerSizeMb: req.body?.installerSizeMb,
+    });
   } catch (err) {
     if (err instanceof StorefrontError && err.code === 'program_not_found') return res.status(404).json({ error: 'البرنامج غير موجود (404)' });
-    if (err instanceof StorefrontError && (err.code === 'invalid_price' || err.code === 'invalid_version')) return res.status(400).json({ error: 'قيمة غير صالحة (400)' });
+    if (err instanceof StorefrontError && (err.code === 'invalid_price' || err.code === 'invalid_version' || err.code === 'invalid_sha256' || err.code === 'invalid_installer_url' || err.code === 'invalid_installer_size')) return res.status(400).json({ error: 'قيمة غير صالحة (400)' });
     throw err;
   }
   recordAudit(store, {

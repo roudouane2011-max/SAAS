@@ -18,6 +18,8 @@
  * source, endsAt).
  */
 
+import { issueOfflineLicense, OFFLINE_GRACE_DAYS } from './offlineLicense.mjs';
+
 export const TRIAL_DAYS = 14;
 /* Wave 9B: device transfers per license are capped to protect the license
    (the approved model: "عدد مرات النقل مضبوط لحماية الترخيص"). */
@@ -149,6 +151,9 @@ export function startProgramTrial(store, { programId, tenantId, userEmail = '' }
     deviceBoundAt: null,
     transferCount: 0,
     lastTransferredAt: null,
+    deviceFingerprint: null,
+    lastActivatedAt: null,
+    activationCount: 0,
     createdAt: new Date(now).toISOString(),
   };
   store.programLicenses.unshift(license);
@@ -180,6 +185,10 @@ export function listTenantLicenses(store, tenantId) {
     .filter((l) => l.tenantId === tenantId)
     .map((l) => ({
       ...l,
+      deviceFingerprint: undefined,
+      deviceFingerprintHint: fingerprintHint(l.deviceFingerprint),
+      lastActivatedAt: l.lastActivatedAt || null,
+      activationCount: Number(l.activationCount || 0),
       transferCount: Number(l.transferCount || 0),
       program: byId.get(l.programId) ? { ...byId.get(l.programId) } : null,
       effectiveStatus: effectiveLicenseStatus(l, now),
@@ -241,6 +250,41 @@ export function updateStoreProgram(store, programId, patch = {}) {
     if (!version || version.length > 30) throw new StorefrontError('invalid_version', 'version must be a short non-empty string');
     program.version = version;
   }
+  if (patch.installerSha256 !== undefined) {
+    const v = String(patch.installerSha256).trim().toLowerCase();
+    if (v === '') {
+      program.installerSha256 = null;
+      program.installerPublishedAt = null;
+    } else if (!/^[a-f0-9]{64}$/.test(v)) {
+      throw new StorefrontError('invalid_sha256', 'Installer SHA-256 must be 64 hex characters');
+    } else {
+      program.installerSha256 = v;
+    }
+  }
+  if (patch.installerUrl !== undefined) {
+    const v = String(patch.installerUrl).trim();
+    if (v === '') {
+      program.installerUrl = null;
+      program.installerPublishedAt = null;
+    } else {
+      let parsed = null;
+      try { parsed = new URL(v); } catch { parsed = null; }
+      if (!parsed || parsed.protocol !== 'https:') throw new StorefrontError('invalid_installer_url', 'Installer URL must be a valid https URL');
+      program.installerUrl = v;
+    }
+  }
+  if (patch.installerSizeMb !== undefined) {
+    if (patch.installerSizeMb === '' || patch.installerSizeMb === null) {
+      program.installerSizeMb = null;
+    } else {
+      const n = Number(patch.installerSizeMb);
+      if (!Number.isFinite(n) || n <= 0) throw new StorefrontError('invalid_installer_size', 'Installer size must be a positive number (MB)');
+      program.installerSizeMb = Math.round(n * 10) / 10;
+    }
+  }
+  if (program.installerSha256 && program.installerUrl && !program.installerPublishedAt) {
+    program.installerPublishedAt = new Date().toISOString();
+  }
   program.updatedAt = new Date().toISOString();
   return program;
 }
@@ -292,6 +336,9 @@ export function issueManualLicense(store, { programId, tenantId, userEmail = '',
     deviceBoundAt: deviceLabel ? new Date(now).toISOString() : null,
     transferCount: 0,
     lastTransferredAt: null,
+    deviceFingerprint: null,
+    lastActivatedAt: null,
+    activationCount: 0,
     createdAt: new Date(now).toISOString(),
   };
   store.programLicenses.unshift(license);
@@ -330,6 +377,9 @@ export function summarizeOwnerLicensing(store) {
     endsAt: l.endsAt,
     deviceLabel: l.deviceLabel || null,
     transferCount: Number(l.transferCount || 0),
+    deviceFingerprintHint: fingerprintHint(l.deviceFingerprint),
+    lastActivatedAt: l.lastActivatedAt || null,
+    activationCount: Number(l.activationCount || 0),
     source: l.source,
   }));
   rows.sort((a, b) => Date.parse(b.startedAt || 0) - Date.parse(a.startedAt || 0));
@@ -375,5 +425,125 @@ export function summarizeOwnerLicensing(store) {
     customers: rows,
     recentPayments,
     programs: listStorefrontPrograms(store),
+  };
+}
+
+/* ------------- Wave 9D — desktop activation + installer manifest ------------- */
+
+/** Devices send only a SHA-256 hex fingerprint of local machine material. */
+export function normalizeDeviceFingerprint(fp) {
+  const v = String(fp || '').trim().toLowerCase();
+  if (!/^[a-f0-9]{32,128}$/.test(v)) {
+    throw new StorefrontError('invalid_fingerprint', 'deviceFingerprint must be 32–128 hex characters (SHA-256)');
+  }
+  return v;
+}
+
+/** Short display form — the full fingerprint never leaves the device+server pair. */
+export function fingerprintHint(fp) {
+  const v = String(fp || '');
+  return v.length >= 12 ? `${v.slice(0, 8)}…${v.slice(-4)}` : null;
+}
+
+/**
+ * Desktop activation: binds the tenant's program license to a device
+ * fingerprint and mints an 8D offline license token (7-day grace) enriched
+ * with programId/licenseId/deviceFingerprint. Re-activation from the same
+ * device refreshes without counting a transfer; a different device counts
+ * against the same LICENSE_TRANSFER_LIMIT=3 budget as 9B manual transfers.
+ * Live trial licenses activate as trials (subscriptionStatus carries the
+ * effective status into the token); expired-by-clock licenses refuse.
+ */
+export function activateProgramLicense(store, { programId, tenantId, userEmail = '', role = '', deviceFingerprint, deviceLabel = null } = {}) {
+  ensureStorefrontStore(store);
+  const program = store.storePrograms.find((p) => p.id === programId && p.status !== 'archived');
+  if (!program) throw new StorefrontError('program_not_found', `Unknown program: ${programId}`);
+  const fingerprint = normalizeDeviceFingerprint(deviceFingerprint);
+  const now = Date.now();
+  const mine = store.programLicenses.filter((l) => l.programId === programId && l.tenantId === tenantId);
+  const liveActive = mine.find((l) => l.status === 'active' && Date.parse(l.endsAt) > now);
+  const trial = mine.find((l) => l.status === 'trial');
+  const license = liveActive || trial || mine[0] || null;
+  if (!license) throw new StorefrontError('license_not_found', `No license for ${programId} in tenant ${tenantId}`);
+  const eff = effectiveLicenseStatus(license, now);
+  if (eff === 'expired') {
+    const err = new StorefrontError('license_expired', `License for ${programId} expired at ${license.endsAt}`);
+    err.license = license;
+    throw err;
+  }
+
+  const cleanLabel = deviceLabel ? String(deviceLabel).trim().slice(0, 80) : '';
+  const bound = license.deviceFingerprint || null;
+  let mode;
+  if (!bound) {
+    license.deviceFingerprint = fingerprint;
+    if (cleanLabel) license.deviceLabel = cleanLabel;
+    if (!license.deviceBoundAt) license.deviceBoundAt = new Date(now).toISOString();
+    mode = 'bound';
+  } else if (bound === fingerprint) {
+    mode = 'refreshed';
+  } else {
+    const used = Number(license.transferCount || 0);
+    if (used >= LICENSE_TRANSFER_LIMIT) {
+      const err = new StorefrontError('transfer_limit_reached', `Transfer limit reached for ${programId}`);
+      err.license = license;
+      err.transferLimit = LICENSE_TRANSFER_LIMIT;
+      throw err;
+    }
+    license.transferCount = used + 1;
+    license.lastTransferredAt = new Date(now).toISOString();
+    license.deviceFingerprint = fingerprint;
+    if (cleanLabel) license.deviceLabel = cleanLabel;
+    mode = 'transferred';
+  }
+
+  license.lastActivatedAt = new Date(now).toISOString();
+  license.activationCount = Number(license.activationCount || 0) + 1;
+
+  const issued = issueOfflineLicense(
+    {
+      tenantId,
+      userEmail,
+      role,
+      subscriptionStatus: eff,
+      programId,
+      licenseId: license.id,
+      deviceFingerprint: fingerprint,
+    },
+    { now }
+  );
+  return {
+    license,
+    mode,
+    token: issued.token,
+    issuedAt: issued.issuedAt,
+    expiresAt: issued.expiresAt,
+    graceDays: issued.graceDays ?? OFFLINE_GRACE_DAYS,
+    effectiveStatus: eff,
+  };
+}
+
+/**
+ * Installer integrity manifest (9D, fingerprint-first per owner decision):
+ * the owner publishes an https URL + SHA-256 of the desktop installer via
+ * the 9C editor; the customer account shows the checksum to verify the
+ * download. Commercial code signing remains a later ops step — the UI
+ * never claims "signed" while only the fingerprint is published.
+ */
+export function installerManifestFor(store, programId) {
+  ensureStorefrontStore(store);
+  const program = store.storePrograms.find((p) => p.id === programId && p.status !== 'archived');
+  if (!program) throw new StorefrontError('program_not_found', `Unknown program: ${programId}`);
+  const available = Boolean(program.installerSha256 && program.installerUrl);
+  return {
+    programId: program.id,
+    name: program.name,
+    version: program.version || null,
+    available,
+    sha256: program.installerSha256 || null,
+    url: program.installerUrl || null,
+    sizeMb: program.installerSizeMb || null,
+    publishedAt: program.installerPublishedAt || null,
+    integrity: 'sha256',
   };
 }

@@ -57,6 +57,8 @@ import type {
   ProgramLicense,
   MyProgramLicense,
   OwnerLicensingOverview,
+  DesktopActivation,
+  InstallerManifest,
   AiProviderPublicConfig, NotifyProviderPublicConfig, DevCenterOverview, DevAuditPage, PortalSubscription, AutoPartsOverview, AutoPart, AutoVehicle, AutoPartSale,
   PricingCatalog,
   PricingQuote,
@@ -1442,7 +1444,13 @@ export const api = {
     fetch('/api/storefront/owner/overview', { headers: buildHeaders() }).then((r) =>
       handleJson<{ ok: boolean; overview: OwnerLicensingOverview }>(r)
     ),
-  updateOwnerProgram: (id: string, patch: { priceDzd?: number; version?: string }) =>
+  activateProgramLicense: (payload: { programId: string; deviceFingerprint: string; deviceLabel?: string }) =>
+    reqJson<{ ok: boolean; activation: DesktopActivation }>('/api/storefront/licenses/activate', payload, 'POST'),
+  getInstallerManifest: (programId: string) =>
+    fetch(`/api/storefront/programs/${programId}/installer`).then((r) =>
+      handleJson<{ ok: boolean; manifest: InstallerManifest }>(r)
+    ),
+  updateOwnerProgram: (id: string, patch: { priceDzd?: number; version?: string; installerSha256?: string; installerUrl?: string; installerSizeMb?: number | string }) =>
     reqJson<{ ok: boolean; program: StoreProgram }>(`/api/storefront/owner/programs/${id}`, patch, 'PATCH'),
   issueOwnerLicense: (payload: { programId: string; tenantId: string; months?: number; deviceLabel?: string }) =>
     reqJson<{ ok: boolean; license: ProgramLicense; mode: string }>('/api/storefront/owner/licenses/issue', payload, 'POST'),
