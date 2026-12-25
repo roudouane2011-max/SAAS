@@ -1,24 +1,24 @@
 -- ============================================================================
--- BIZFLOW VIP — MULTI-TENANT POSTGRESQL 16 / SUPABASE SCHEMA (WITH STRICT RLS)
--- Phase 1 (SaaS Foundation) + Blueprint Tables for Phases 2–6
--- Every organization-scoped table enforces organization_id + Row Level Security!
--- Run directly in Supabase SQL Editor or psql.
+-- EL GOLEA CLOUD — MULTI-APPLICATION SAAS PLATFORM POSTGRESQL 16 SCHEMA (WITH RLS)
+-- Central Control Plane + Independent Applications (BizFlow · School · POS · Booking)
+-- Compatible with PostgreSQL 16 (Docker / Acer Server / VPS) & Supabase.
+-- Supports both UUIDs and prefixed IDs (e.g. 'tnt-...') via TEXT identifiers + RLS.
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
--- Helper function to read active tenant from PostgreSQL session variable (SET LOCAL app.current_org_id = '...')
-CREATE OR REPLACE FUNCTION current_org_id() RETURNS uuid AS $$
-  SELECT NULLIF(current_setting('app.current_org_id', true), '')::uuid;
+-- Helper function to read active tenant from PostgreSQL session variable
+-- Executes safely inside transactions via: SET LOCAL app.current_org_id = '...';
+CREATE OR REPLACE FUNCTION current_org_id() RETURNS text AS $$
+  SELECT NULLIF(current_setting('app.current_org_id', true), '');
 $$ LANGUAGE sql STABLE;
 
 -- ============================================================================
--- 1. SAAS FOUNDATION: USERS, ORGANIZATIONS, BRANCHES, MEMBERSHIPS, AUDIT
+-- 1. CENTRAL CONTROL PLANE: IDENTITY, ORGANIZATIONS, BRANCHES, MEMBERS, AUDIT
 -- ============================================================================
 
 CREATE TABLE IF NOT EXISTS users (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
   email TEXT UNIQUE NOT NULL,
   password_hash TEXT NOT NULL,
   full_name TEXT NOT NULL,
@@ -30,12 +30,17 @@ CREATE TABLE IF NOT EXISTS users (
 );
 
 CREATE TABLE IF NOT EXISTS organizations (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
   slug TEXT UNIQUE NOT NULL,
   legal_name_ar TEXT NOT NULL,
   legal_name_fr TEXT,
   legal_name_en TEXT,
   industry TEXT NOT NULL DEFAULT 'business',
+  country_code TEXT NOT NULL DEFAULT 'DZ',
+  timezone TEXT NOT NULL DEFAULT 'Africa/Algiers',
+  tax_label TEXT NOT NULL DEFAULT 'TVA',
+  isolation_tier TEXT NOT NULL DEFAULT 'shared_rls' CHECK (isolation_tier IN ('shared_rls', 'dedicated_db')),
+  dedicated_db_dsn TEXT,
   nif TEXT,
   rc TEXT,
   nis TEXT,
@@ -45,17 +50,19 @@ CREATE TABLE IF NOT EXISTS organizations (
   default_locale TEXT NOT NULL DEFAULT 'ar' CHECK (default_locale IN ('ar', 'fr', 'en')),
   phone TEXT,
   address TEXT,
-  plan_code TEXT NOT NULL DEFAULT 'BUSINESS',
+  custom_domain TEXT,
+  plan_code TEXT NOT NULL DEFAULT 'BIZFLOW_PRO',
   subscription_status TEXT NOT NULL DEFAULT 'trial' CHECK (subscription_status IN ('trial', 'active', 'past_due', 'suspended', 'cancelled')),
   trial_ends_at TIMESTAMPTZ DEFAULT (NOW() + INTERVAL '14 days'),
   subscription_ends_at TIMESTAMPTZ,
   payment_provider TEXT NOT NULL DEFAULT 'chargily' CHECK (payment_provider IN ('chargily', 'stripe', 'manual')),
+  legacy_school_isolated BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS branches (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   code TEXT NOT NULL,
   name_ar TEXT NOT NULL,
   name_fr TEXT,
@@ -71,13 +78,13 @@ CREATE TABLE IF NOT EXISTS branches (
 CREATE INDEX IF NOT EXISTS idx_branches_org ON branches(organization_id);
 
 CREATE TABLE IF NOT EXISTS organization_members (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-  user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
   full_name TEXT NOT NULL,
   email TEXT NOT NULL,
-  role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'accountant', 'sales', 'stock_mgr', 'viewer')),
-  branch_id UUID REFERENCES branches(id) ON DELETE SET NULL,
+  role TEXT NOT NULL CHECK (role IN ('founder', 'owner', 'admin', 'accountant', 'sales', 'stock_mgr', 'viewer')),
+  branch_id TEXT REFERENCES branches(id) ON DELETE SET NULL,
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'invited', 'removed')),
   joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (organization_id, email)
@@ -85,10 +92,53 @@ CREATE TABLE IF NOT EXISTS organization_members (
 CREATE INDEX IF NOT EXISTS idx_org_members_org ON organization_members(organization_id);
 CREATE INDEX IF NOT EXISTS idx_org_members_user ON organization_members(user_id);
 
+-- ============================================================================
+-- 2. EL GOLEA CLOUD MARKETPLACE: APPS CATALOG & PER-ORG APP ENTITLEMENTS
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS apps_catalog (
+  id TEXT PRIMARY KEY,
+  slug TEXT UNIQUE NOT NULL,
+  name_ar TEXT NOT NULL,
+  name_fr TEXT NOT NULL,
+  name_en TEXT NOT NULL,
+  tagline_ar TEXT NOT NULL,
+  tagline_fr TEXT NOT NULL,
+  tagline_en TEXT NOT NULL,
+  description_ar TEXT NOT NULL,
+  description_fr TEXT NOT NULL,
+  description_en TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN ('business', 'education', 'retail', 'healthcare', 'ai_platform')),
+  version TEXT NOT NULL DEFAULT '1.0.0',
+  status TEXT NOT NULL DEFAULT 'available' CHECK (status IN ('available', 'beta', 'coming_soon')),
+  is_flagship BOOLEAN NOT NULL DEFAULT FALSE,
+  monthly_price_usd NUMERIC(10,2) NOT NULL DEFAULT 29.00,
+  yearly_price_usd NUMERIC(10,2) NOT NULL DEFAULT 290.00,
+  trial_days INTEGER NOT NULL DEFAULT 14,
+  supported_modules JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS tenant_app_subscriptions (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  app_id TEXT NOT NULL REFERENCES apps_catalog(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'trial' CHECK (status IN ('trial', 'active', 'suspended', 'cancelled')),
+  version TEXT NOT NULL DEFAULT '1.0.0',
+  isolation_tier TEXT NOT NULL DEFAULT 'shared_rls' CHECK (isolation_tier IN ('shared_rls', 'dedicated_db')),
+  enabled_modules JSONB NOT NULL DEFAULT '[]'::jsonb,
+  custom_fields JSONB NOT NULL DEFAULT '[]'::jsonb,
+  provisioned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  trial_ends_at TIMESTAMPTZ,
+  expires_at TIMESTAMPTZ,
+  UNIQUE (organization_id, app_id)
+);
+CREATE INDEX IF NOT EXISTS idx_tenant_apps_org ON tenant_app_subscriptions(organization_id);
+
 CREATE TABLE IF NOT EXISTS audit_logs (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-  user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
   user_name TEXT NOT NULL,
   user_role TEXT NOT NULL,
   action TEXT NOT NULL,
@@ -105,8 +155,9 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 CREATE INDEX IF NOT EXISTS idx_audit_org_time ON audit_logs(organization_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS payment_transactions (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  app_id TEXT REFERENCES apps_catalog(id) ON DELETE SET NULL,
   invoice_no TEXT UNIQUE NOT NULL,
   plan_code TEXT NOT NULL,
   gateway TEXT NOT NULL CHECK (gateway IN ('chargily', 'stripe', 'manual')),
@@ -121,25 +172,26 @@ CREATE TABLE IF NOT EXISTS payment_transactions (
 CREATE INDEX IF NOT EXISTS idx_payments_org ON payment_transactions(organization_id);
 
 -- ============================================================================
--- 2. BUSINESS CORE BLUEPRINT TABLES (Phases 2–4 — ALL SCOPED BY organization_id)
+-- 3. BUSINESS CORE TABLES (BizFlow Commercial ERP + Verticals — RLS SCOPED)
 -- ============================================================================
 
 CREATE TABLE IF NOT EXISTS crm_contacts (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   company TEXT,
   phone TEXT,
   email TEXT,
   nif TEXT,
   notes TEXT,
+  custom_values JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_crm_contacts_org ON crm_contacts(organization_id);
 
 CREATE TABLE IF NOT EXISTS catalog_items (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   sku TEXT NOT NULL,
   item_type TEXT NOT NULL CHECK (item_type IN ('product', 'service')),
   name_ar TEXT NOT NULL,
@@ -156,10 +208,10 @@ CREATE TABLE IF NOT EXISTS catalog_items (
 CREATE INDEX IF NOT EXISTS idx_catalog_org ON catalog_items(organization_id);
 
 CREATE TABLE IF NOT EXISTS sales_documents (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-  branch_id UUID REFERENCES branches(id) ON DELETE SET NULL,
-  contact_id UUID REFERENCES crm_contacts(id) ON DELETE SET NULL,
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  branch_id TEXT REFERENCES branches(id) ON DELETE SET NULL,
+  contact_id TEXT REFERENCES crm_contacts(id) ON DELETE SET NULL,
   doc_type TEXT NOT NULL CHECK (doc_type IN ('quote', 'order', 'invoice', 'receipt')),
   doc_number TEXT NOT NULL,
   currency TEXT NOT NULL DEFAULT 'DZD' CHECK (currency IN ('DZD', 'EUR', 'USD')),
@@ -172,16 +224,16 @@ CREATE TABLE IF NOT EXISTS sales_documents (
   amount_paid NUMERIC(14,2) NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'draft',
   metadata JSONB DEFAULT '{}'::jsonb,
-  created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (organization_id, doc_type, doc_number)
 );
 CREATE INDEX IF NOT EXISTS idx_sales_docs_org ON sales_documents(organization_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS finance_transactions (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-  branch_id UUID REFERENCES branches(id) ON DELETE SET NULL,
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  branch_id TEXT REFERENCES branches(id) ON DELETE SET NULL,
   direction TEXT NOT NULL CHECK (direction IN ('income', 'expense')),
   account_type TEXT NOT NULL DEFAULT 'cash' CHECK (account_type IN ('cash', 'bank', 'ccp')),
   category TEXT NOT NULL,
@@ -190,17 +242,18 @@ CREATE TABLE IF NOT EXISTS finance_transactions (
   currency TEXT NOT NULL DEFAULT 'DZD',
   reference TEXT,
   txn_date DATE NOT NULL DEFAULT CURRENT_DATE,
-  created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_finance_org ON finance_transactions(organization_id, txn_date DESC);
 
 -- ============================================================================
--- 3. ROW LEVEL SECURITY (RLS) — STRICT TENANT ISOLATION AT DATABASE LEVEL
+-- 4. ROW LEVEL SECURITY (RLS) — STRICT TENANT ISOLATION AT DATABASE ENGINE LEVEL
 -- ============================================================================
 
 ALTER TABLE branches ENABLE ROW LEVEL SECURITY;
 ALTER TABLE organization_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tenant_app_subscriptions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE payment_transactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE crm_contacts ENABLE ROW LEVEL SECURITY;
@@ -208,34 +261,47 @@ ALTER TABLE catalog_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sales_documents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE finance_transactions ENABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS tenant_isolation_branches ON branches;
 CREATE POLICY tenant_isolation_branches ON branches
   USING (organization_id = current_org_id())
   WITH CHECK (organization_id = current_org_id());
 
+DROP POLICY IF EXISTS tenant_isolation_members ON organization_members;
 CREATE POLICY tenant_isolation_members ON organization_members
   USING (organization_id = current_org_id())
   WITH CHECK (organization_id = current_org_id());
 
+DROP POLICY IF EXISTS tenant_isolation_tenant_apps ON tenant_app_subscriptions;
+CREATE POLICY tenant_isolation_tenant_apps ON tenant_app_subscriptions
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_audit ON audit_logs;
 CREATE POLICY tenant_isolation_audit ON audit_logs
   USING (organization_id = current_org_id())
   WITH CHECK (organization_id = current_org_id());
 
+DROP POLICY IF EXISTS tenant_isolation_payments ON payment_transactions;
 CREATE POLICY tenant_isolation_payments ON payment_transactions
   USING (organization_id = current_org_id())
   WITH CHECK (organization_id = current_org_id());
 
+DROP POLICY IF EXISTS tenant_isolation_crm ON crm_contacts;
 CREATE POLICY tenant_isolation_crm ON crm_contacts
   USING (organization_id = current_org_id())
   WITH CHECK (organization_id = current_org_id());
 
+DROP POLICY IF EXISTS tenant_isolation_catalog ON catalog_items;
 CREATE POLICY tenant_isolation_catalog ON catalog_items
   USING (organization_id = current_org_id())
   WITH CHECK (organization_id = current_org_id());
 
+DROP POLICY IF EXISTS tenant_isolation_sales ON sales_documents;
 CREATE POLICY tenant_isolation_sales ON sales_documents
   USING (organization_id = current_org_id())
   WITH CHECK (organization_id = current_org_id());
 
+DROP POLICY IF EXISTS tenant_isolation_finance ON finance_transactions;
 CREATE POLICY tenant_isolation_finance ON finance_transactions
   USING (organization_id = current_org_id())
   WITH CHECK (organization_id = current_org_id());

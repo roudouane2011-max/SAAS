@@ -1,45 +1,40 @@
-# BizFlow VIP — منصة إدارة الأعمال متعددة الشركات (Multi-Tenant Business Management Platform)
+# EL GOLEA CLOUD — Multi-Application SaaS Platform (BizFlow VIP)
 
-منظومة SaaS متكاملة متعددة الشركات والقطاعات بهوية **VIP فاخرة** تجمع بين جميع قطاعات الأعمال (المدارس الخاصة، المحلات التجارية و POS، المحاسبة والضرائب، العيادات، والشركات) ونواة **BizFlow SaaS Foundation (Phase 1)**، بدعم **3 لغات** (`العربية RTL` / `Français LTR` / `English LTR`) و **3 عملات** (`DZD` / `EUR` / `USD`)، ومبنية بتقنيات **React + TypeScript + Tailwind CSS + Node.js / Express + PostgreSQL 16 RLS + JWT + Chargily Pay (CIB / الذهبية) & Stripe**.
+منصة SaaS متعددة التطبيقات والمستأجرين بهوية **VIP فاخرة** مطابقة لوثيقة **EL GOLEA CLOUD — Project Charter V1.0**، تجمع بين **البوابة المركزية ومتجر البرامج (Marketplace)** و **BizFlow** كأول منتج تجاري قابل للبيع + **School SaaS** (مع إبقاء خادم `EL NAJAH SCHOOL` الحالي مستقلاً تماماً) + **POS SaaS** + **Booking SaaS** + **AI Builder (No-Code)**، بدعم **3 لغات** (`العربية RTL` / `Français LTR` / `English LTR`) و **3 عملات** (`DZD` / `EUR` / `USD`) — **الجزائر أولاً، جاهزية عالمية**.
 
-## ✨ المزايا المنجزة — Phase 1: BizFlow SaaS Foundation
+## ✨ المزايا المنجزة والمختبرة
 
-1. **عزل صارم متعدد المستأجرين (`Strict Multi-Tenant Isolation — 403 Forbidden`)**:
-   - كل طلب API يتحقق من رمز `Bearer JWT` وترويسة `X-Organization-Id` على الخادم؛ أي محاولة لانتحال معرّف مؤسسة أخرى أو تعديل سجل يخص مؤسسة أخرى تُرفض فوراً برمز `403 Forbidden`.
-   - مخطط PostgreSQL 16 كامل مع سياسات `Row Level Security (RLS)` في `database/schema.sql` وقرار معماري موثّق في `docs/ADR-001-architecture-and-multitenancy.md`.
-2. **تعدد الشركات للمستخدم الواحد + إنشاء شركات جديدة (`Multi-Org Membership`)**:
-   - حساب استشاري متعدد العضويات: `consultant@bizflow.dz` (`vip2026`) يملك صلاحية `accountant` في *مكتب الميزان للمحاسبة* وصلاحية `viewer` في *مجموعة الأصيل للمحلات* للتبديل الفوري بين الشركات مع تفعيل صلاحيات كل شركة.
-   - إنشاء مؤسسة جديدة معزولة عبر `POST /api/organizations/create` أو `POST /api/auth/register`.
-3. **نظام صلاحيات دقيق `RBAC` (7 أدوار × 13 صلاحية)**:
-   - أدوار: `founder`, `owner`, `admin`, `accountant`, `sales`, `stock_mgr`, `viewer` مع مصفوفة صلاحيات واضحة وإدارة الفريق والدعوات (`GET/POST/PATCH/DELETE /api/org/members`).
-4. **إدارة الفروع وسجل التدقيق غير القابل للتلاعب (`Branches & Audit Log`)**:
-   - إدارة غير محدودة للفروع والوكالات (`GET/POST/PATCH/DELETE /api/org/branches`) لكل مؤسسة.
-   - سجل تدقيق تلقائي لكل عمليات التعديل والدخول والدعوات (`GET /api/org/audit-logs`) معزول تماماً حسب `organization_id`.
-5. **الملف القانوني الجزائري ومراقب الاشتراك (`Legal IDs NIF/RC/NIS/AI & Subscription Lifecycle`)**:
-   - حفظ وتعديل `NIF`, `RC`, `NIS`, `AI`, `TVA Rate` لكل مؤسسة مع حدود الباقة (`maxBranches`, `maxUsers`) وحالات الاشتراك (`trial`, `active`, `grace`, `expired`, `suspended` — الوضع المقروء فقط `402` عند التعليق).
-6. **البرامج التخصصية VIP المحفوظة بالكامل**:
-   - **المدارس الخاصة VIP**: كشوف النقاط الرسمية A4 وشهادات التفوق A4.
-   - **المحلات التجارية و POS VIP**: فواتير حرارية 80mm وفواتير ضريبية رسمية A4.
-   - **المحاسبين VIP**: الميزانية التقديرية (`Budget vs Actual`) وجدول اهتلاك الأصول الثابتة (`Linéaire / Dégressif`) مع الترحيل لدفتر اليومية.
-   - **العيادات والكونسيرج VIP** و **القطاعات الإضافية ("وغيرها")**.
-   - **الدفع السحابي**: Chargily Pay v2 (CIB / الذهبية) و Stripe Checkout مع Webhooks موقّعة بـ HMAC-SHA256.
+### 1. النواة المركزية EL GOLEA CLOUD (`Central Control Plane` + Phase 1 Foundation)
+- **عزل صارم متعدد المستأجرين (`403 Forbidden`)** على الخادم في كل مسار وتعديل `:id` وتبديل الشركات.
+- **تعدد الشركات للمستخدم الواحد** (`consultant@bizflow.dz`) + إنشاء شركات ومساحات معزولة جديدة.
+- **RBAC دقيق (7 أدوار × 13 صلاحية)** + **فروع متعددة** + **سجل تدقيق غير قابل للتلاعب** + **دورة حياة الاشتراك (`trial / active / suspended 402 Read-Only`)**.
+- **جاهزية عالمية**: معرّفات قانونية جزائرية (`NIF / RC / NIS / AI / TVA`) + إعدادات مرنة لأي دولة (`DZ / MA / TN / FR / AE / US`) والمنطقة الزمنية واسم الضريبة.
+
+### 2. متجر البرامج وتفعيل التجربة التلقائي (`App Marketplace & Automated Provisioning`)
+- كتالوج تطبيقات: **BizFlow** (المنتج التجاري الأول)، **School SaaS**، **POS SaaS**، **Booking SaaS**، و **AI Builder (No-Code)**.
+- **تفعيل فوري بضغطة زر (`POST /api/marketplace/provision`)** لتجربة معزولة 14 يوماً داخل المؤسسة أو إنشاء مساحة معزولة مخصصة للتطبيق.
+- **فرض تراخيص التطبيقات على الخادم (`assertAppProvisioned` -> `403`)** عند تعطيل تطبيق غير مفعّل.
+- **محرك التخصيص بدون كود (`AI Builder — Track 1 No-Code`)**: تشغيل/إيقاف الوحدات وإضافة حقول مخصصة (`Custom Fields`) لكل تطبيق ومؤسسة مع حوكمة Sandbox صارمة للمسار 2.
+
+### 3. طبقة البيانات: PostgreSQL 16 + Drizzle ORM + RLS وتجهيز خادم Acer
+- مخطط PostgreSQL 16 كامل (`database/schema.sql` — 12 جدولاً و 9 سياسات `Row Level Security`) متطابق 1-to-1 مع **Drizzle ORM** (`server/schema.pg.mjs` + `server/pg-store.mjs`).
+- حزمة تشغيلية جاهزة لخادم Acer (`8GB RAM / 128GB SSD`): `Dockerfile` خفيف (~95MB)، `docker-compose.yml` بحدود ذاكرة آمنة، `Caddyfile` (`*.elgoleacloud.dz` + Tailscale)، `scripts/backup-offsite.sh`، و `scripts/acer-health-monitor.sh` (مع تعطيل Ollama المحلي افتراضياً لحماية 8GB RAM).
 
 ## 👥 حسابات الاختبار التجريبية (كلمة المرور للجميع: `vip2026`)
 
 | البريد الإلكتروني | المؤسسة / الدور | الميزة التجريبية |
 |---|---|---|
 | `consultant@bizflow.dz` | الميزان (`accountant`) + الأصيل (`viewer`) | تجربة تعدد الشركات و RBAC متباين بين شركتين |
-| `founder@nokhba.vip` | BizFlow HQ (`founder`) | إشراف عام وإنشاء مؤسسات |
-| `school@nokhba.vip` | مدرسة النور الخاصة (`owner`) | المدارس وكشوف النقاط A4 |
-| `retail@nokhba.vip` | مجموعة الأصيل التجارية (`owner`) | نقاط البيع POS وفواتير 80mm/A4 |
-| `cpa@nokhba.vip` | مكتب الميزان للمحاسبة (`owner`) | المحاسبة والميزانية والاهتلاكات |
-| `clinic@nokhba.vip` | عيادة الشفاء (`owner` — `trial` 14 يوم) | العيادات وتجربة دورة الاشتراك |
+| `founder@nokhba.vip` | EL GOLEA CLOUD HQ (`founder`) | لوحة الإدارة المركزية والمنصة |
+| `school@nokhba.vip` | مدرسة النور الخاصة (`owner`) | School SaaS وكشوف النقاط A4 |
+| `retail@nokhba.vip` | مجموعة الأصيل التجارية (`owner`) | POS SaaS وفواتير 80mm/A4 |
+| `cpa@nokhba.vip` | مكتب الميزان للمحاسبة (`owner`) | BizFlow المحاسبة والميزانية والاهتلاكات |
+| `clinic@nokhba.vip` | عيادة الشفاء (`owner` — `trial` 14 يوم) | Booking SaaS ودورة الاشتراك |
 
-## 🚀 التشغيل المحلي والإنتاج
+## 🚀 التشغيل والاختبار الوظيفي
 
 ```bash
 npm install
-npm run dev
+npm run dev                # تشغيل المنصة على http://0.0.0.0:3000
+node scripts/verify-phase1.mjs   # تشغيل حزمة الاختبارات الوظيفية الشاملة
 ```
-
-تعمل المنصة على `http://0.0.0.0:3000`. للتشغيل الإنتاجي الكامل مع PostgreSQL 16 و Caddy، راجع `docker-compose.yml` و `.env.example`.

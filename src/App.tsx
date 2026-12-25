@@ -6,6 +6,7 @@ import { t, getDir } from './lib/i18n';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { ExecutiveDashboard } from './components/ExecutiveDashboard';
+import { MarketplacePortalView } from './components/MarketplacePortalView';
 import { OrganizationAdminView } from './components/OrganizationAdminView';
 import { MultiSectorHubView } from './components/MultiSectorHubView';
 import { SchoolsSuiteView } from './components/SchoolsSuiteView';
@@ -129,7 +130,7 @@ export default function App() {
           <Crown className="w-8 h-8" />
         </div>
         <div className="text-lg font-extrabold tracking-wide">
-          جاري تشغيل BizFlow VIP — منصة SaaS متعددة الشركات (Phase 1)...
+          جاري تشغيل EL GOLEA CLOUD — منصة SaaS متعددة التطبيقات (BizFlow VIP)...
         </div>
       </div>
     );
@@ -203,6 +204,15 @@ export default function App() {
                 state={state}
                 onNavigate={setActiveTab}
                 onOpenConcierge={handleQuickConcierge}
+              />
+            )}
+
+            {activeTab === 'marketplace' && (
+              <MarketplacePortalView
+                state={state}
+                onFullState={handleFullState}
+                onNavigate={setActiveTab}
+                onToast={showToast}
               />
             )}
 

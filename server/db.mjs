@@ -31,6 +31,8 @@ function migrateAndHydrate(raw) {
     'organizationMemberships',
     'branches',
     'auditLogs',
+    'appsCatalog',
+    'tenantAppSubscriptions',
     'clients',
     'plans',
     'tasks',
@@ -67,6 +69,10 @@ function migrateAndHydrate(raw) {
         ...seedT,
         ...existing,
         orgNameFr: existing.orgNameFr || seedT.orgNameFr,
+        countryCode: existing.countryCode || seedT.countryCode || 'DZ',
+        timezone: existing.timezone || seedT.timezone || 'Africa/Algiers',
+        taxLabel: existing.taxLabel || seedT.taxLabel || 'TVA',
+        isolationTier: existing.isolationTier || seedT.isolationTier || 'shared_rls',
         nif: existing.nif || seedT.nif,
         rc: existing.rc || seedT.rc,
         nis: existing.nis || seedT.nis,
@@ -77,7 +83,46 @@ function migrateAndHydrate(raw) {
       });
     }
   }
-  merged.tenants = merged.tenants.map((t) => tenantById.get(t.id) || t);
+  merged.tenants = merged.tenants.map((t) => ({
+    countryCode: 'DZ',
+    timezone: 'Africa/Algiers',
+    taxLabel: 'TVA',
+    isolationTier: 'shared_rls',
+    ...(tenantById.get(t.id) || t),
+  }));
+
+  // Additive merge of EL GOLEA CLOUD appsCatalog (v3 -> v4)
+  const appIds = new Set((merged.appsCatalog || []).map((a) => a.id));
+  for (const sa of seed.appsCatalog || []) {
+    if (!appIds.has(sa.id)) merged.appsCatalog.push(sa);
+  }
+
+  // Additive merge of tenantAppSubscriptions + ensure every existing tenant has BizFlow provisioned
+  const tappKeys = new Set((merged.tenantAppSubscriptions || []).map((x) => `${x.organizationId}:${x.appId}`));
+  for (const st of seed.tenantAppSubscriptions || []) {
+    const k = `${st.organizationId}:${st.appId}`;
+    if (!tappKeys.has(k)) {
+      merged.tenantAppSubscriptions.push(st);
+      tappKeys.add(k);
+    }
+  }
+  for (const t of merged.tenants || []) {
+    const hasAnyApp = (merged.tenantAppSubscriptions || []).some((x) => x.organizationId === t.id);
+    if (!hasAnyApp) {
+      merged.tenantAppSubscriptions.push({
+        id: `tapp-${t.id}-bizflow`,
+        organizationId: t.id,
+        appId: 'app-bizflow',
+        status: t.subscriptionStatus === 'trial' ? 'trial' : 'active',
+        version: '1.0.0',
+        isolationTier: t.isolationTier || 'shared_rls',
+        enabledModules: ['crm', 'accounting', 'budgets', 'depreciation', 'branches_rbac'],
+        customFields: [],
+        provisionedAt: new Date().toISOString().slice(0, 10),
+        trialEndsAt: t.trialEndsAt,
+      });
+    }
+  }
 
   // Ensure multi-org consultant demo user exists additively
   const userEmails = new Set((merged.users || []).map((u) => String(u.email || '').toLowerCase()));

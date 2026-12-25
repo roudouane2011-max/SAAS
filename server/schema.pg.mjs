@@ -1,0 +1,296 @@
+/**
+ * EL GOLEA CLOUD — Drizzle ORM PostgreSQL 16 Schema Definition
+ * Matches database/schema.sql 1-to-1. Supports strict multi-tenant RLS,
+ * Multi-App Marketplace entitlements, and Algeria-First / Global-Ready settings.
+ */
+import {
+  pgTable,
+  text,
+  boolean,
+  integer,
+  numeric,
+  timestamp,
+  date,
+  jsonb,
+  index,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core';
+
+export const users = pgTable('users', {
+  id: text('id').primaryKey(),
+  email: text('email').notNull().unique(),
+  passwordHash: text('password_hash').notNull(),
+  fullName: text('full_name').notNull(),
+  fullNameFr: text('full_name_fr'),
+  fullNameEn: text('full_name_en'),
+  locale: text('locale').notNull().default('ar'),
+  isSuperAdmin: boolean('is_super_admin').notNull().default(false),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const organizations = pgTable('organizations', {
+  id: text('id').primaryKey(),
+  slug: text('slug').notNull().unique(),
+  legalNameAr: text('legal_name_ar').notNull(),
+  legalNameFr: text('legal_name_fr'),
+  legalNameEn: text('legal_name_en'),
+  industry: text('industry').notNull().default('business'),
+  countryCode: text('country_code').notNull().default('DZ'),
+  timezone: text('timezone').notNull().default('Africa/Algiers'),
+  taxLabel: text('tax_label').notNull().default('TVA'),
+  isolationTier: text('isolation_tier').notNull().default('shared_rls'),
+  dedicatedDbDsn: text('dedicated_db_dsn'),
+  nif: text('nif'),
+  rc: text('rc'),
+  nis: text('nis'),
+  ai: text('ai'),
+  tvaRate: numeric('tva_rate', { precision: 5, scale: 2 }).notNull().default('19.00'),
+  defaultCurrency: text('default_currency').notNull().default('DZD'),
+  defaultLocale: text('default_locale').notNull().default('ar'),
+  phone: text('phone'),
+  address: text('address'),
+  customDomain: text('custom_domain'),
+  planCode: text('plan_code').notNull().default('BIZFLOW_PRO'),
+  subscriptionStatus: text('subscription_status').notNull().default('trial'),
+  trialEndsAt: timestamp('trial_ends_at', { withTimezone: true }),
+  subscriptionEndsAt: timestamp('subscription_ends_at', { withTimezone: true }),
+  paymentProvider: text('payment_provider').notNull().default('chargily'),
+  legacySchoolIsolated: boolean('legacy_school_isolated').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const branches = pgTable(
+  'branches',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    code: text('code').notNull(),
+    nameAr: text('name_ar').notNull(),
+    nameFr: text('name_fr'),
+    nameEn: text('name_en'),
+    city: text('city'),
+    address: text('address'),
+    phone: text('phone'),
+    isMain: boolean('is_main').notNull().default(false),
+    status: text('status').notNull().default('active'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_branches_org').on(t.organizationId),
+    uniqueIndex('uq_branches_org_code').on(t.organizationId, t.code),
+  ]
+);
+
+export const organizationMembers = pgTable(
+  'organization_members',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    fullName: text('full_name').notNull(),
+    email: text('email').notNull(),
+    role: text('role').notNull(),
+    branchId: text('branch_id').references(() => branches.id, { onDelete: 'set null' }),
+    status: text('status').notNull().default('active'),
+    joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_org_members_org').on(t.organizationId),
+    index('idx_org_members_user').on(t.userId),
+    uniqueIndex('uq_org_members_org_email').on(t.organizationId, t.email),
+  ]
+);
+
+export const appsCatalog = pgTable('apps_catalog', {
+  id: text('id').primaryKey(),
+  slug: text('slug').notNull().unique(),
+  nameAr: text('name_ar').notNull(),
+  nameFr: text('name_fr').notNull(),
+  nameEn: text('name_en').notNull(),
+  taglineAr: text('tagline_ar').notNull(),
+  taglineFr: text('tagline_fr').notNull(),
+  taglineEn: text('tagline_en').notNull(),
+  descriptionAr: text('description_ar').notNull(),
+  descriptionFr: text('description_fr').notNull(),
+  descriptionEn: text('description_en').notNull(),
+  category: text('category').notNull(),
+  version: text('version').notNull().default('1.0.0'),
+  status: text('status').notNull().default('available'),
+  isFlagship: boolean('is_flagship').notNull().default(false),
+  monthlyPriceUsd: numeric('monthly_price_usd', { precision: 10, scale: 2 }).notNull().default('29.00'),
+  yearlyPriceUsd: numeric('yearly_price_usd', { precision: 10, scale: 2 }).notNull().default('290.00'),
+  trialDays: integer('trial_days').notNull().default(14),
+  supportedModules: jsonb('supported_modules').notNull().default([]),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const tenantAppSubscriptions = pgTable(
+  'tenant_app_subscriptions',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    appId: text('app_id')
+      .notNull()
+      .references(() => appsCatalog.id, { onDelete: 'cascade' }),
+    status: text('status').notNull().default('trial'),
+    version: text('version').notNull().default('1.0.0'),
+    isolationTier: text('isolation_tier').notNull().default('shared_rls'),
+    enabledModules: jsonb('enabled_modules').notNull().default([]),
+    customFields: jsonb('custom_fields').notNull().default([]),
+    provisionedAt: timestamp('provisioned_at', { withTimezone: true }).notNull().defaultNow(),
+    trialEndsAt: timestamp('trial_ends_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('idx_tenant_apps_org').on(t.organizationId),
+    uniqueIndex('uq_tenant_apps_org_app').on(t.organizationId, t.appId),
+  ]
+);
+
+export const auditLogs = pgTable(
+  'audit_logs',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    userName: text('user_name').notNull(),
+    userRole: text('user_role').notNull(),
+    action: text('action').notNull(),
+    entity: text('entity').notNull(),
+    entityId: text('entity_id'),
+    summaryAr: text('summary_ar').notNull(),
+    summaryFr: text('summary_fr'),
+    summaryEn: text('summary_en'),
+    details: jsonb('details'),
+    ipAddress: text('ip_address'),
+    status: text('status').notNull().default('success'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('idx_audit_org_time').on(t.organizationId, t.createdAt)]
+);
+
+export const paymentTransactions = pgTable(
+  'payment_transactions',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    appId: text('app_id').references(() => appsCatalog.id, { onDelete: 'set null' }),
+    invoiceNo: text('invoice_no').notNull().unique(),
+    planCode: text('plan_code').notNull(),
+    gateway: text('gateway').notNull(),
+    billingCycle: text('billing_cycle').notNull(),
+    amountUsd: numeric('amount_usd', { precision: 12, scale: 2 }).notNull(),
+    amountDzd: numeric('amount_dzd', { precision: 14, scale: 2 }).notNull(),
+    currency: text('currency').notNull(),
+    status: text('status').notNull(),
+    gatewayRef: text('gateway_ref'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('idx_payments_org').on(t.organizationId)]
+);
+
+export const crmContacts = pgTable(
+  'crm_contacts',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    company: text('company'),
+    phone: text('phone'),
+    email: text('email'),
+    nif: text('nif'),
+    notes: text('notes'),
+    customValues: jsonb('custom_values').notNull().default({}),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('idx_crm_contacts_org').on(t.organizationId)]
+);
+
+export const catalogItems = pgTable(
+  'catalog_items',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    sku: text('sku').notNull(),
+    itemType: text('item_type').notNull(),
+    nameAr: text('name_ar').notNull(),
+    nameFr: text('name_fr'),
+    nameEn: text('name_en'),
+    buyPrice: numeric('buy_price', { precision: 14, scale: 2 }).notNull().default('0'),
+    sellPrice: numeric('sell_price', { precision: 14, scale: 2 }).notNull().default('0'),
+    tvaRate: numeric('tva_rate', { precision: 5, scale: 2 }).notNull().default('19.00'),
+    stock: numeric('stock', { precision: 12, scale: 3 }).notNull().default('0'),
+    minStockAlert: numeric('min_stock_alert', { precision: 12, scale: 3 }).notNull().default('5'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_catalog_org').on(t.organizationId),
+    uniqueIndex('uq_catalog_org_sku').on(t.organizationId, t.sku),
+  ]
+);
+
+export const salesDocuments = pgTable(
+  'sales_documents',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    branchId: text('branch_id').references(() => branches.id, { onDelete: 'set null' }),
+    contactId: text('contact_id').references(() => crmContacts.id, { onDelete: 'set null' }),
+    docType: text('doc_type').notNull(),
+    docNumber: text('doc_number').notNull(),
+    currency: text('currency').notNull().default('DZD'),
+    issueDate: date('issue_date').notNull(),
+    dueDate: date('due_date'),
+    subtotal: numeric('subtotal', { precision: 14, scale: 2 }).notNull().default('0'),
+    discountTotal: numeric('discount_total', { precision: 14, scale: 2 }).notNull().default('0'),
+    tvaTotal: numeric('tva_total', { precision: 14, scale: 2 }).notNull().default('0'),
+    grandTotal: numeric('grand_total', { precision: 14, scale: 2 }).notNull().default('0'),
+    amountPaid: numeric('amount_paid', { precision: 14, scale: 2 }).notNull().default('0'),
+    status: text('status').notNull().default('draft'),
+    metadata: jsonb('metadata').notNull().default({}),
+    createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_sales_docs_org').on(t.organizationId, t.createdAt),
+    uniqueIndex('uq_sales_docs_org_type_no').on(t.organizationId, t.docType, t.docNumber),
+  ]
+);
+
+export const financeTransactions = pgTable(
+  'finance_transactions',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    branchId: text('branch_id').references(() => branches.id, { onDelete: 'set null' }),
+    direction: text('direction').notNull(),
+    accountType: text('account_type').notNull().default('cash'),
+    category: text('category').notNull(),
+    label: text('label').notNull(),
+    amount: numeric('amount', { precision: 14, scale: 2 }).notNull(),
+    currency: text('currency').notNull().default('DZD'),
+    reference: text('reference'),
+    txnDate: date('txn_date').notNull(),
+    createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('idx_finance_org').on(t.organizationId, t.txnDate)]
+);

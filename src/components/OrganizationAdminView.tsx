@@ -16,7 +16,7 @@ import {
   RefreshCw,
   UserPlus,
 } from 'lucide-react';
-import type { AppState, Language, OrgRole } from '../types';
+import type { AppState, IsolationTier, Language, OrgRole } from '../types';
 import { t, getLocalizedOrgName } from '../lib/i18n';
 import { api } from '../lib/api';
 
@@ -43,11 +43,15 @@ export const OrganizationAdminView: React.FC<OrgAdminProps> = ({ state, onFullSt
   const [subTab, setSubTab] = useState<'profile' | 'branches' | 'team' | 'audit'>('profile');
   const [auditSearch, setAuditSearch] = useState('');
 
-  // Org profile form
+  // Org profile form (Algeria First, Global Ready)
   const [profileForm, setProfileForm] = useState({
     orgNameAr: org.orgNameAr || '',
     orgNameFr: org.orgNameFr || '',
     orgNameEn: org.orgNameEn || '',
+    countryCode: org.countryCode || 'DZ',
+    timezone: org.timezone || 'Africa/Algiers',
+    taxLabel: org.taxLabel || 'TVA',
+    isolationTier: org.isolationTier || 'shared_rls',
     nif: org.nif || '',
     rc: org.rc || '',
     nis: org.nis || '',
@@ -408,6 +412,72 @@ export const OrganizationAdminView: React.FC<OrgAdminProps> = ({ state, onFullSt
                 className="vip-input w-full px-3 py-2 text-sm disabled:opacity-65"
                 dir="ltr"
               />
+            </div>
+          </div>
+
+          {/* Global-Ready Country, Timezone, Tax Label & Isolation Tier */}
+          <div className="p-4 rounded-2xl border space-y-3" style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--border-subtle)' }}>
+            <div className="text-xs font-extrabold" style={{ color: 'var(--accent-bright)' }}>
+              🌍 {t(lang, 'التهيئة الإقليمية والعالمية (الجزائر أولاً، جاهز للعالم) وطبقة العزل', 'Regional & Global Readiness (Algeria First, Global Ready) & Isolation Tier', 'Paramètres Pays, Fiscalité & Niveau d’Isolation')}
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold mb-1">{t(lang, 'الدولة', 'Country', 'Pays')}</label>
+                <select
+                  disabled={!canManageOrg}
+                  value={profileForm.countryCode}
+                  onChange={(e) => setProfileForm({ ...profileForm, countryCode: e.target.value as 'DZ' | 'MA' | 'TN' | 'FR' | 'AE' | 'US' })}
+                  className="vip-input w-full px-2.5 py-2 text-xs disabled:opacity-65"
+                >
+                  <option value="DZ">🇩🇿 الجزائر (DZ)</option>
+                  <option value="MA">🇲🇦 المغرب (MA)</option>
+                  <option value="TN">🇹🇳 تونس (TN)</option>
+                  <option value="FR">🇫🇷 فرنسا (FR)</option>
+                  <option value="AE">🇦🇪 الإمارات (AE)</option>
+                  <option value="US">🇺🇸 دولي (US)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold mb-1">{t(lang, 'المنطقة الزمنية', 'Timezone', 'Fuseau Horaire')}</label>
+                <select
+                  disabled={!canManageOrg}
+                  value={profileForm.timezone}
+                  onChange={(e) => setProfileForm({ ...profileForm, timezone: e.target.value })}
+                  className="vip-input w-full px-2.5 py-2 text-xs font-mono disabled:opacity-65"
+                  dir="ltr"
+                >
+                  <option value="Africa/Algiers">Africa/Algiers (UTC+1)</option>
+                  <option value="Africa/Casablanca">Africa/Casablanca (UTC+1)</option>
+                  <option value="Africa/Tunis">Africa/Tunis (UTC+1)</option>
+                  <option value="Europe/Paris">Europe/Paris (CET)</option>
+                  <option value="Asia/Dubai">Asia/Dubai (GST)</option>
+                  <option value="UTC">UTC</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold mb-1">{t(lang, 'تسمية الضريبة', 'Tax Label', 'Libellé Taxe')}</label>
+                <input
+                  disabled={!canManageOrg}
+                  value={profileForm.taxLabel}
+                  onChange={(e) => setProfileForm({ ...profileForm, taxLabel: e.target.value })}
+                  placeholder="TVA / VAT"
+                  className="vip-input w-full px-2.5 py-2 text-xs font-mono disabled:opacity-65"
+                  dir="ltr"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold mb-1">{t(lang, 'عزل البيانات', 'Isolation Tier', 'Niveau Isolation')}</label>
+                <select
+                  disabled={!canManageOrg}
+                  value={profileForm.isolationTier}
+                  onChange={(e) => setProfileForm({ ...profileForm, isolationTier: e.target.value as IsolationTier })}
+                  className="vip-input w-full px-2.5 py-2 text-xs font-mono disabled:opacity-65"
+                  dir="ltr"
+                >
+                  <option value="shared_rls">Shared RLS (PostgreSQL)</option>
+                  <option value="dedicated_db">Dedicated DB (Enterprise)</option>
+                </select>
+              </div>
             </div>
           </div>
 

@@ -27,7 +27,8 @@ interface HeaderProps {
 }
 
 const TAB_TITLES: Record<NavTab, { ar: string; fr: string; en: string }> = {
-  dashboard: { ar: 'لوحة القيادة الشاملة — BizFlow VIP', fr: 'Tableau de Bord Exécutif — BizFlow VIP', en: 'Executive All-in-One — BizFlow VIP' },
+  dashboard: { ar: 'لوحة القيادة الشاملة — EL GOLEA CLOUD', fr: 'Tableau de Bord Exécutif — EL GOLEA CLOUD', en: 'Executive All-in-One — EL GOLEA CLOUD' },
+  marketplace: { ar: 'متجر برامج EL GOLEA CLOUD، التخصيص بدون كود و PostgreSQL RLS', fr: 'Marketplace EL GOLEA CLOUD, No-Code & PostgreSQL RLS', en: 'EL GOLEA CLOUD Marketplace, No-Code & PostgreSQL RLS' },
   organization: { ar: 'إدارة المؤسسة، الفروع، RBAC وسجل التدقيق', fr: 'Organisation, Agences, RBAC & Audit', en: 'Organization, Branches, RBAC & Audit Log' },
   hub: { ar: 'مركز القطاعات والمنظومات (وغيرها)', fr: 'Centre Multi-Secteurs & Modules', en: 'Multi-Industry Suites Hub' },
   schools: { ar: 'المدارس الخاصة وكشوف النقاط A4', fr: 'Écoles Privées & Bulletins Scolaires A4', en: 'Private Schools & A4 Report Cards' },
@@ -68,6 +69,7 @@ export const Header: React.FC<HeaderProps> = ({
   ];
 
   const quickSectors: { id: NavTab; labelAr: string; labelFr: string; labelEn: string; icon: React.ReactNode }[] = [
+    { id: 'marketplace', labelAr: 'متجر البرامج', labelFr: 'Marketplace', labelEn: 'Marketplace', icon: <Store className="w-3.5 h-3.5" /> },
     { id: 'organization', labelAr: 'المؤسسة RBAC', labelFr: 'Org & RBAC', labelEn: 'Org/RBAC', icon: <Building2 className="w-3.5 h-3.5" /> },
     { id: 'schools', labelAr: 'مدارس', labelFr: 'Écoles', labelEn: 'Schools', icon: <GraduationCap className="w-3.5 h-3.5" /> },
     { id: 'retail', labelAr: 'محلات POS', labelFr: 'POS', labelEn: 'Retail', icon: <Store className="w-3.5 h-3.5" /> },

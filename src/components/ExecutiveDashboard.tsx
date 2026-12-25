@@ -207,9 +207,9 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
               <span>
                 {t(
                   lang,
-                  'BizFlow VIP — منصة إدارة الأعمال متعددة الشركات (Phase 1: عزل المستأجرين • RBAC • فروع • سجل تدقيق)',
-                  'BizFlow VIP — Multi-Tenant Business Management (Phase 1: Tenant Isolation • RBAC • Branches • Audit)',
-                  'BizFlow VIP — Gestion Multi-Entreprises (Phase 1 : Isolation • RBAC • Agences • Audit)'
+                  'EL GOLEA CLOUD — منصة SaaS متعددة التطبيقات (BizFlow • School • POS • Booking • Marketplace • PG16 RLS)',
+                  'EL GOLEA CLOUD — Multi-App SaaS Platform (BizFlow • School • POS • Booking • Marketplace • PG16 RLS)',
+                  'EL GOLEA CLOUD — Plateforme SaaS Multi-Applications (BizFlow • School • POS • Booking • PG16 RLS)'
                 )}
               </span>
             </div>
@@ -329,11 +329,18 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
 
         <div className="flex items-center gap-2 flex-wrap">
           <button
-            onClick={() => onNavigate('organization')}
+            onClick={() => onNavigate('marketplace')}
             className="px-3.5 py-2 rounded-xl text-xs font-bold vip-btn-primary flex items-center gap-1.5"
           >
+            <Store className="w-3.5 h-3.5" />
+            <span>{t(lang, 'متجر EL GOLEA CLOUD والتخصيص', 'EL GOLEA Marketplace & AI', 'Marketplace & IA EL GOLEA')}</span>
+          </button>
+          <button
+            onClick={() => onNavigate('organization')}
+            className="px-3.5 py-2 rounded-xl text-xs font-bold vip-btn-secondary flex items-center gap-1.5"
+          >
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>{t(lang, 'إدارة المؤسسة و RBAC والتدقيق', 'Manage Org, RBAC & Audit', 'Gérer Org, RBAC & Audit')}</span>
+            <span>{t(lang, 'المؤسسة و RBAC والتدقيق', 'Org, RBAC & Audit', 'Org, RBAC & Audit')}</span>
           </button>
           <button
             onClick={() => onNavigate('cloud')}

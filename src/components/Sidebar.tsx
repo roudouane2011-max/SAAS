@@ -1,10 +1,10 @@
 import React from 'react';
 import {
   LayoutDashboard,
+  Store,
   Building2,
   Grid2x2,
   GraduationCap,
-  Store,
   Calculator,
   Stethoscope,
   Users,
@@ -71,6 +71,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           labelFr: 'Tableau de Bord Exécutif',
           labelEn: 'Executive Command',
           icon: <LayoutDashboard className="w-[17px] h-[17px]" />,
+        },
+        {
+          id: 'marketplace',
+          labelAr: 'متجر EL GOLEA CLOUD',
+          labelFr: 'Marketplace EL GOLEA',
+          labelEn: 'EL GOLEA Marketplace',
+          icon: <Store className="w-[17px] h-[17px]" />,
+          badge: `${state.tenantApps?.length || 1}`,
         },
         {
           id: 'organization',
@@ -211,7 +219,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }}
               >
                 <Crown className="w-3 h-3" />
-                BIZFLOW VIP • SaaS
+                EL GOLEA CLOUD • VIP
               </span>
             </div>
           </div>

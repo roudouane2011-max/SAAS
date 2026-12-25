@@ -1,4 +1,17 @@
-import type { AiAdvisorResponse, AppState, AuditLogEntry, Branch, OrgMember, SaasSettings, SubscriptionLifecycle, Tenant } from '../types';
+import type {
+  AiAdvisorResponse,
+  AppState,
+  AuditLogEntry,
+  Branch,
+  MarketplaceAppItem,
+  NoCodeCustomField,
+  OrgMember,
+  PlatformOverview,
+  SaasSettings,
+  SubscriptionLifecycle,
+  Tenant,
+  TenantAppSubscription,
+} from '../types';
 
 let authToken: string | null = localStorage.getItem('bizflow_vip_token') || localStorage.getItem('nokhba_vip_token');
 let activeTenantId: string | null = localStorage.getItem('bizflow_vip_tenant') || localStorage.getItem('nokhba_vip_tenant');
@@ -416,4 +429,58 @@ export const api = {
       lifecycle: SubscriptionLifecycle;
       state: AppState;
     }>('/api/org/lifecycle', payload, 'PATCH'),
+
+  // EL GOLEA CLOUD Central Control Plane & App Marketplace
+  getPlatformOverview: () =>
+    fetch('/api/platform/overview', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; platformOverview: PlatformOverview }>(r)
+    ),
+
+  getDatabaseStatus: () =>
+    fetch('/api/platform/db-status', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; database: PlatformOverview['database'] }>(r)
+    ),
+
+  syncDatabase: () =>
+    reqJson<{
+      ok: boolean;
+      sync: PlatformOverview['database']['lastSync'];
+      platformOverview: PlatformOverview;
+    }>('/api/platform/db-sync', {}),
+
+  getMarketplaceApps: () =>
+    fetch('/api/marketplace/apps', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; apps: MarketplaceAppItem[]; organizationId: string }>(r)
+    ),
+
+  provisionAppTrial: (payload: { appId: string; createDedicatedOrg?: boolean; orgNameAr?: string }) =>
+    reqJson<{
+      ok: boolean;
+      provisionedForNewOrg: boolean;
+      appId: string;
+      token?: string | null;
+      tenant?: Tenant;
+      subscription?: TenantAppSubscription;
+      state: AppState;
+    }>('/api/marketplace/provision', payload),
+
+  deactivateApp: (appId: string) =>
+    fetch(`/api/marketplace/subscriptions/${encodeURIComponent(appId)}`, {
+      method: 'DELETE',
+      headers: buildHeaders(),
+    }).then((r) => handleJson<{ ok: boolean; state: AppState }>(r)),
+
+  updateAppConfig: (
+    appId: string,
+    payload: {
+      enabledModules?: string[];
+      customFields?: NoCodeCustomField[];
+      isolationTier?: 'shared_rls' | 'dedicated_db';
+    }
+  ) =>
+    reqJson<{
+      ok: boolean;
+      subscription: TenantAppSubscription;
+      state: AppState;
+    }>(`/api/marketplace/apps/${encodeURIComponent(appId)}/config`, payload, 'PUT'),
 };

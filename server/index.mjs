@@ -30,6 +30,7 @@ import {
   computeSubscriptionLifecycle,
 } from './rbac.mjs';
 import { recordAudit, getOrgAuditLogs } from './audit.mjs';
+import { getDatabaseStatus, initPostgresConnection, syncStoreToPostgres } from './pg-store.mjs';
 import {
   getGatewayConfig,
   verifyHmacSignature,
@@ -175,6 +176,84 @@ function assertSameTenantOrHq(req, res, authCtx, record) {
   return true;
 }
 
+function getOrgApps(store, orgId) {
+  return (store.tenantAppSubscriptions || []).filter((a) => a.organizationId === orgId && a.status !== 'cancelled');
+}
+
+function isOrgAppEnabled(store, orgId, appId) {
+  const sub = (store.tenantAppSubscriptions || []).find(
+    (a) => a.organizationId === orgId && a.appId === appId && a.status !== 'cancelled'
+  );
+  return Boolean(sub);
+}
+
+function assertAppProvisioned(req, res, store, authCtx, appId) {
+  if (authCtx.tenant.id === 'tnt-founder' || authCtx.user.role === 'founder') return true;
+  if (isOrgAppEnabled(store, authCtx.tenant.id, appId)) return true;
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'security.app_not_provisioned',
+    entity: 'application',
+    entityId: appId,
+    summaryAr: `تم رفض الطلب: التطبيق (${appId}) غير مفعّل لهذه المؤسسة (403)`,
+    summaryFr: `Accès bloqué : l’application (${appId}) n’est pas activée pour cette organisation (403)`,
+    summaryEn: `Blocked request: application (${appId}) is not provisioned for this organization (403)`,
+    ip: getClientIp(req),
+    status: 'denied',
+  });
+  writeStore(store);
+  res.status(403).json({
+    error: `التطبيق (${appId}) غير مفعّل لمؤسستك — فعّله أولاً من متجر برامج EL GOLEA CLOUD (403 Forbidden) / Application non activée sur votre organisation`,
+    appNotProvisioned: true,
+    appId,
+  });
+  return false;
+}
+
+function buildSyncPlatformOverview(store) {
+  const totalOrganizations = (store.tenants || []).length;
+  const totalProvisionedApps = (store.tenantAppSubscriptions || []).filter((a) => a.status !== 'cancelled').length;
+  const availableCatalogApps = (store.appsCatalog || []).length;
+  const hasDbUrl = Boolean(String(process.env.DATABASE_URL || '').trim());
+
+  return {
+    platformName: 'EL GOLEA CLOUD',
+    platformLocation: 'El Goléa / Ghardaïa, Algeria (Algeria First · Global Ready)',
+    totalOrganizations,
+    totalProvisionedApps,
+    availableCatalogApps,
+    legacySchoolServerIsolated: true,
+    database: {
+      configured: hasDbUrl,
+      connected: false,
+      mode: hasDbUrl ? 'postgresql_configured_check_required' : 'preview_local_acid',
+      orm: 'Drizzle ORM + node-postgres (PostgreSQL 16)',
+      rlsReady: true,
+      schemaTables: 12,
+      message: hasDbUrl
+        ? 'تم ضبط DATABASE_URL — انقر "فحص الاتصال والمزامنة" للتحقق من PostgreSQL 16 + RLS'
+        : 'وضع المعاينة السريع نشط (Local ACID Store) — أضف DATABASE_URL أو شغّل docker-compose.yml لتفعيل PostgreSQL 16 + RLS حياً.',
+    },
+    acerHostingGuardrails: {
+      ramTotalGb: 8,
+      diskTotalGb: 128,
+      recommendedMaxContainers: 5,
+      localOllamaAllowedNow: false,
+      ollamaRecommendationAr:
+        'ذاكرة خادم Acer (8GB) لا تكفي لتشغيل Ollama المحلي مع PostgreSQL والتطبيقات — نعتمد Cloud AI APIs أولاً ونفعّل Ollama لاحقاً بعد ترقية الرام إلى 16–32GB.',
+      ollamaRecommendationFr:
+        '8 GB RAM sur le serveur Acer ne suffisent pas pour Ollama local avec PostgreSQL — utiliser Cloud AI APIs d’abord et activer Ollama après upgrade 16–32 GB.',
+      ollamaRecommendationEn:
+        '8GB RAM on the Acer server cannot safely host local Ollama alongside PostgreSQL — use Cloud AI APIs first and enable Ollama after upgrading RAM to 16–32GB.',
+      tailscaleReady: true,
+      offsiteBackupScript: 'scripts/backup-offsite.sh',
+      monitoringScript: 'scripts/acer-health-monitor.sh',
+      caddySubdomainPattern: '*.elgoleacloud.dz',
+    },
+  };
+}
+
 function buildOrgOverview(store, authCtx) {
   const org = authCtx.tenant;
   const orgId = org.id;
@@ -185,6 +264,7 @@ function buildOrgOverview(store, authCtx) {
   );
   const auditLogs = getOrgAuditLogs(store, orgId, isHq, 60);
   const lifecycle = computeSubscriptionLifecycle(org, store);
+  const tenantApps = getOrgApps(store, orgId);
 
   return {
     organization: org,
@@ -195,6 +275,7 @@ function buildOrgOverview(store, authCtx) {
     branches,
     members,
     auditLogs,
+    tenantApps,
     lifecycle,
     userOrganizations: authCtx.userOrganizations,
   };
@@ -258,6 +339,9 @@ function buildHydratedResponse(store, authCtx, req) {
     branches,
     members,
     auditLogs,
+    appsCatalog: store.appsCatalog || [],
+    tenantApps: getOrgApps(store, tenantId),
+    platformOverview: buildSyncPlatformOverview(store),
     clients,
     plans,
     tasks,
@@ -307,11 +391,15 @@ function provisionNewOrganization(store, { orgNameAr, orgNameFr, orgNameEn, indu
     orgNameFr: String(orgNameFr || orgNameEn || orgNameAr).trim(),
     orgNameEn: String(orgNameEn || orgNameAr).trim(),
     industry: resolvedIndustry,
-    planCode: resolvedPlan,
+    planCode: planCode || resolvedPlan,
     subscriptionStatus: 'trial',
     trialEndsAt,
     paymentProvider: paymentProvider === 'stripe' ? 'stripe' : 'chargily',
-    customDomain: `${slug}.bizflow.vip`,
+    customDomain: `${slug}.elgoleacloud.dz`,
+    countryCode: 'DZ',
+    timezone: 'Africa/Algiers',
+    taxLabel: 'TVA',
+    isolationTier: 'shared_rls',
     nif: '',
     rc: '',
     nis: '',
@@ -356,6 +444,28 @@ function provisionNewOrganization(store, { orgNameAr, orgNameFr, orgNameEn, indu
   store.branches.push(mainBranch);
   store.organizationMemberships = store.organizationMemberships || [];
   store.organizationMemberships.push(ownerMembership);
+
+  // Automated EL GOLEA CLOUD Trial Provisioning: grant BizFlow + vertical app for chosen industry
+  store.tenantAppSubscriptions = store.tenantAppSubscriptions || [];
+  const defaultAppIds = ['app-bizflow'];
+  if (resolvedIndustry === 'schools') defaultAppIds.push('app-school-saas');
+  if (resolvedIndustry === 'retail') defaultAppIds.push('app-pos-saas');
+  if (resolvedIndustry === 'clinics') defaultAppIds.push('app-booking-saas');
+  for (const appId of defaultAppIds) {
+    const appDef = (store.appsCatalog || []).find((a) => a.id === appId);
+    store.tenantAppSubscriptions.push({
+      id: `tapp-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+      organizationId: tenantId,
+      appId,
+      status: 'trial',
+      version: appDef?.version || '1.0.0',
+      isolationTier: 'shared_rls',
+      enabledModules: (appDef?.supportedModules || []).filter((m) => m.defaultOn).map((m) => m.id),
+      customFields: [],
+      provisionedAt: nowIso.slice(0, 10),
+      trialEndsAt,
+    });
+  }
 
   store.tenantSettings = store.tenantSettings || {};
   store.tenantSettings[tenantId] = {
@@ -784,6 +894,11 @@ app.put('/api/org/profile', (req, res) => {
     'nis',
     'ai',
     'tvaRate',
+    'countryCode',
+    'timezone',
+    'taxLabel',
+    'isolationTier',
+    'customDomain',
     'defaultCurrency',
     'defaultLocale',
     'phone',
@@ -791,7 +906,17 @@ app.put('/api/org/profile', (req, res) => {
   ];
   for (const f of allowedFields) {
     if (req.body[f] !== undefined) {
-      org[f] = f === 'tvaRate' ? Math.max(0, Math.min(30, Number(req.body[f]) || 0)) : String(req.body[f]).trim();
+      if (f === 'tvaRate') {
+        org[f] = Math.max(0, Math.min(35, Number(req.body[f]) || 0));
+      } else if (f === 'countryCode') {
+        const cc = String(req.body[f]).trim().toUpperCase();
+        if (['DZ', 'MA', 'TN', 'FR', 'AE', 'US'].includes(cc)) org[f] = cc;
+      } else if (f === 'isolationTier') {
+        const tier = String(req.body[f]).trim();
+        if (['shared_rls', 'dedicated_db'].includes(tier)) org[f] = tier;
+      } else {
+        org[f] = String(req.body[f]).trim();
+      }
     }
   }
 
@@ -1176,6 +1301,315 @@ app.patch('/api/org/lifecycle', (req, res) => {
   });
 });
 
+// ========================
+// EL GOLEA CLOUD CENTRAL CONTROL PLANE & MULTI-APP MARKETPLACE API
+// ========================
+
+app.get('/api/platform/overview', async (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const overview = buildSyncPlatformOverview(store);
+  const dbStatus = await getDatabaseStatus();
+  overview.database = {
+    configured: dbStatus.configured,
+    connected: dbStatus.connected,
+    mode: dbStatus.mode,
+    orm: dbStatus.orm,
+    version: dbStatus.version,
+    rlsReady: dbStatus.rlsReady,
+    schemaTables: dbStatus.schemaTables,
+    lastCheckedAt: dbStatus.lastCheckedAt,
+    lastSync: dbStatus.lastSync,
+    message: dbStatus.message,
+  };
+  res.json({ ok: true, platformOverview: overview });
+});
+
+app.get('/api/platform/db-status', async (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const status = await getDatabaseStatus();
+  res.json({ ok: true, database: status });
+});
+
+app.post('/api/platform/db-sync', async (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage' });
+  if (!authCtx) return;
+  const summary = await syncStoreToPostgres(store);
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'platform.db_sync_checked',
+    entity: 'database',
+    entityId: summary.mode,
+    summaryAr: `فحص جاهزية ومزامنة قاعدة البيانات (${summary.mode}) — Drizzle ORM & RLS`,
+    summaryFr: `Vérification & synchronisation base de données (${summary.mode}) — Drizzle ORM & RLS`,
+    summaryEn: `Checked & synced PostgreSQL/Drizzle database layer (${summary.mode})`,
+    details: summary,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({
+    ok: true,
+    sync: summary,
+    platformOverview: {
+      ...buildSyncPlatformOverview(store),
+      database: {
+        configured: summary.synced,
+        connected: summary.synced,
+        mode: summary.mode,
+        orm: 'Drizzle ORM + node-postgres (PostgreSQL 16)',
+        rlsReady: true,
+        schemaTables: 12,
+        lastCheckedAt: summary.executedAt,
+        lastSync: summary,
+        message: summary.note || summary.reason,
+      },
+    },
+  });
+});
+
+app.get('/api/marketplace/apps', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  const orgId = authCtx.tenant.id;
+  const catalog = store.appsCatalog || [];
+  const orgSubs = getOrgApps(store, orgId);
+  const apps = catalog.map((app) => {
+    const entitlement = orgSubs.find((s) => s.appId === app.id) || null;
+    let trialDaysLeft = 0;
+    if (entitlement?.status === 'trial' && entitlement.trialEndsAt) {
+      trialDaysLeft = Math.max(0, Math.ceil((new Date(entitlement.trialEndsAt).getTime() - Date.now()) / 86400000));
+    }
+    return {
+      ...app,
+      isEnabled: Boolean(entitlement),
+      entitlement,
+      trialDaysLeft,
+    };
+  });
+  res.json({ ok: true, apps, organizationId: orgId });
+});
+
+/**
+ * 1-Click Automated Trial Provisioning on EL GOLEA CLOUD Marketplace.
+ * Provisions an isolated app trial for the current organization OR creates a brand-new
+ * dedicated isolated organization for that application.
+ */
+app.post('/api/marketplace/provision', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+
+  const appId = String(req.body.appId || '').trim();
+  const appDef = (store.appsCatalog || []).find((a) => a.id === appId || a.slug === appId);
+  if (!appDef) return res.status(404).json({ error: 'التطبيق غير موجود في متجر EL GOLEA CLOUD' });
+  if (appDef.status === 'coming_soon') {
+    return res.status(400).json({ error: 'هذا التطبيق قيد التطوير وسيتوفر قريباً في المتجر' });
+  }
+
+  const createDedicatedOrg = Boolean(req.body.createDedicatedOrg);
+  const trialEndsAt = new Date(Date.now() + (appDef.trialDays || 14) * 86400000).toISOString();
+
+  if (createDedicatedOrg) {
+    const industryMap = {
+      'app-bizflow': 'business',
+      'app-school-saas': 'schools',
+      'app-pos-saas': 'retail',
+      'app-booking-saas': 'clinics',
+      'app-ai-builder': 'business',
+    };
+    const defaultNameAr = req.body.orgNameAr?.trim() || `${appDef.nameAr.split('—')[0].trim()} — ${authCtx.tenant.orgNameAr}`;
+    const { newTenant } = provisionNewOrganization(store, {
+      orgNameAr: defaultNameAr,
+      orgNameFr: req.body.orgNameFr || `${appDef.nameFr.split('—')[0].trim()} — ${authCtx.user.fullName}`,
+      orgNameEn: req.body.orgNameEn || `${appDef.nameEn.split('—')[0].trim()} — ${authCtx.user.fullNameEn}`,
+      industry: industryMap[appDef.id] || 'business',
+      paymentProvider: authCtx.tenant.paymentProvider || 'chargily',
+      user: authCtx.user,
+      planCode: `ELGOLEA_${appDef.slug.toUpperCase()}`,
+    });
+    // Ensure the requested app is explicitly set in trial
+    const existingSub = (store.tenantAppSubscriptions || []).find(
+      (s) => s.organizationId === newTenant.id && s.appId === appDef.id
+    );
+    if (existingSub) {
+      existingSub.status = 'trial';
+      existingSub.trialEndsAt = trialEndsAt;
+    }
+
+    recordAudit(store, {
+      organizationId: newTenant.id,
+      user: authCtx.user,
+      action: 'app.provisioned_dedicated_workspace',
+      entity: 'application',
+      entityId: appDef.id,
+      summaryAr: `إنشاء مساحة معزولة جديدة وتفعيل تجربة ${appDef.trialDays} يوماً لتطبيق "${appDef.nameAr}"`,
+      summaryFr: `Création d’un espace isolé et essai ${appDef.trialDays}j pour "${appDef.nameFr}"`,
+      summaryEn: `Provisioned new isolated workspace & ${appDef.trialDays}-day trial for "${appDef.nameEn}"`,
+      details: { appId: appDef.id, organizationId: newTenant.id },
+      ip: getClientIp(req),
+    });
+    writeStore(store);
+
+    const token = authCtx.user.isDemoSession
+      ? null
+      : createSignedToken({ userId: authCtx.user.id, tenantId: newTenant.id, role: 'owner' });
+    const nextAuth = extractAuthContext(
+      token
+        ? { headers: { authorization: `Bearer ${token}`, 'x-organization-id': newTenant.id } }
+        : { headers: { 'x-organization-id': newTenant.id } },
+      store
+    );
+
+    return res.status(201).json({
+      ok: true,
+      provisionedForNewOrg: true,
+      tenant: newTenant,
+      token,
+      appId: appDef.id,
+      state: buildHydratedResponse(store, nextAuth, req),
+    });
+  }
+
+  // Provision app inside current organization
+  const orgId = authCtx.tenant.id;
+  store.tenantAppSubscriptions = store.tenantAppSubscriptions || [];
+  const existing = store.tenantAppSubscriptions.find((s) => s.organizationId === orgId && s.appId === appDef.id);
+  if (existing && existing.status !== 'cancelled') {
+    return res.status(409).json({ error: `تطبيق "${appDef.nameAr}" مفعّل بالفعل لمؤسستك ✓` });
+  }
+
+  const newSub = {
+    id: `tapp-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+    organizationId: orgId,
+    appId: appDef.id,
+    status: 'trial',
+    version: appDef.version || '1.0.0',
+    isolationTier: authCtx.tenant.isolationTier || 'shared_rls',
+    enabledModules: (appDef.supportedModules || []).filter((m) => m.defaultOn).map((m) => m.id),
+    customFields: [],
+    provisionedAt: new Date().toISOString().slice(0, 10),
+    trialEndsAt,
+  };
+  store.tenantAppSubscriptions.push(newSub);
+
+  recordAudit(store, {
+    organizationId: orgId,
+    user: authCtx.user,
+    action: 'app.provisioned',
+    entity: 'application',
+    entityId: appDef.id,
+    summaryAr: `تفعيل تجربة معزولة (${appDef.trialDays} يوماً) لتطبيق "${appDef.nameAr}" على EL GOLEA CLOUD`,
+    summaryFr: `Activation d’un essai isolé (${appDef.trialDays}j) pour "${appDef.nameFr}" sur EL GOLEA CLOUD`,
+    summaryEn: `Provisioned isolated ${appDef.trialDays}-day trial for "${appDef.nameEn}" on EL GOLEA CLOUD`,
+    details: { appId: appDef.id, version: appDef.version, trialEndsAt },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.status(201).json({
+    ok: true,
+    provisionedForNewOrg: false,
+    subscription: newSub,
+    appId: appDef.id,
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+app.delete('/api/marketplace/subscriptions/:appId', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+  const appId = String(req.params.appId || '').trim();
+  if (appId === 'app-bizflow') {
+    return res.status(400).json({ error: 'لا يمكن إلغاء تفعيل BizFlow الأساسي للمؤسسة أثناء نشاطها.' });
+  }
+  const orgId = authCtx.tenant.id;
+  const sub = (store.tenantAppSubscriptions || []).find(
+    (s) => s.organizationId === orgId && s.appId === appId && s.status !== 'cancelled'
+  );
+  if (!sub) return res.status(404).json({ error: 'التطبيق غير مفعّل أصلاً في هذه المؤسسة' });
+
+  sub.status = 'cancelled';
+  recordAudit(store, {
+    organizationId: orgId,
+    user: authCtx.user,
+    action: 'app.deactivated',
+    entity: 'application',
+    entityId: appId,
+    summaryAr: `إيقاف تفعيل التطبيق (${appId}) مع الاحتفاظ الكامل ببيانات المؤسسة`,
+    summaryFr: `Désactivation de l’application (${appId}) — données conservées`,
+    summaryEn: `Deactivated application (${appId}) — all organization data preserved`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+/**
+ * No-Code Customization Engine (AI Builder — Track 1)
+ * Strictly tenant-scoped: toggle modules, manage Custom Fields, choose isolationTier.
+ */
+app.put('/api/marketplace/apps/:appId/config', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
+  if (!authCtx) return;
+
+  const appId = String(req.params.appId || '').trim();
+  const orgId = authCtx.tenant.id;
+  const sub = (store.tenantAppSubscriptions || []).find(
+    (s) => s.organizationId === orgId && s.appId === appId && s.status !== 'cancelled'
+  );
+  if (!sub) {
+    return res.status(404).json({ error: 'يجب تفعيل التطبيق أولاً قبل تخصيصه بدون برمجة' });
+  }
+
+  if (Array.isArray(req.body.enabledModules)) {
+    sub.enabledModules = req.body.enabledModules.map((m) => String(m).trim()).filter(Boolean);
+  }
+  if (Array.isArray(req.body.customFields)) {
+    sub.customFields = req.body.customFields
+      .slice(0, 25)
+      .map((cf) => ({
+        key: String(cf.key || `cf_${Date.now()}`).trim().replace(/[^a-zA-Z0-9_]/g, '_'),
+        labelAr: String(cf.labelAr || '').trim(),
+        labelFr: String(cf.labelFr || cf.labelEn || cf.labelAr || '').trim(),
+        labelEn: String(cf.labelEn || cf.labelAr || '').trim(),
+        type: ['text', 'number', 'date'].includes(cf.type) ? cf.type : 'text',
+        required: Boolean(cf.required),
+      }))
+      .filter((cf) => cf.labelAr);
+  }
+  if (req.body.isolationTier && ['shared_rls', 'dedicated_db'].includes(req.body.isolationTier)) {
+    sub.isolationTier = req.body.isolationTier;
+  }
+
+  recordAudit(store, {
+    organizationId: orgId,
+    user: authCtx.user,
+    action: 'app.customized_nocode',
+    entity: 'application',
+    entityId: appId,
+    summaryAr: `تخصيص بدون برمجة (AI Builder Track 1) للتطبيق (${appId}): ${sub.enabledModules.length} وحدات و ${sub.customFields.length} حقول مخصصة`,
+    summaryFr: `Personnalisation No-Code (AI Builder Volet 1) pour (${appId}) : ${sub.enabledModules.length} modules, ${sub.customFields.length} champs`,
+    summaryEn: `No-Code customization (AI Builder Track 1) for (${appId}): ${sub.enabledModules.length} modules, ${sub.customFields.length} custom fields`,
+    details: { enabledModules: sub.enabledModules, customFieldsCount: sub.customFields.length, isolationTier: sub.isolationTier },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+
+  res.json({
+    ok: true,
+    subscription: sub,
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
 // Update VIP Brand & UI settings (tenant-scoped + RBAC + audit)
 app.put('/api/settings', (req, res) => {
   const store = readStore();
@@ -1496,6 +1930,7 @@ app.post('/api/schools/students', (req, res) => {
   const store = readStore();
   const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
   if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-school-saas')) return;
   const { tenant } = authCtx;
   const { name, nameEn, classId, guardianName, guardianPhone, feeTotalUsd = 135, feePaidUsd = 0, attendance = 'present' } = req.body;
 
@@ -1645,6 +2080,7 @@ app.post('/api/retail/products', (req, res) => {
   const store = readStore();
   const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
   if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-pos-saas')) return;
   const { tenant } = authCtx;
   const { nameAr, nameEn, sku, categoryAr = 'منتجات عامة', categoryEn = 'General', sellPriceUsd = 40, costPriceUsd = 22, stock = 15, minStockAlert = 5 } = req.body;
 
@@ -1699,6 +2135,7 @@ app.post('/api/retail/sale', (req, res) => {
   req._store = store;
   const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
   if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-pos-saas')) return;
   const { tenant } = authCtx;
   const settings = getTenantSettings(store, tenant.id);
   const { productId, qty = 1, customerName = 'زبون نقدي', paymentMethod = 'cash', discountPct = 0, tvaPct = 19 } = req.body;
@@ -2033,6 +2470,7 @@ app.post('/api/clinics/appointments', (req, res) => {
   const store = readStore();
   const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
   if (!authCtx) return;
+  if (!assertAppProvisioned(req, res, store, authCtx, 'app-booking-saas')) return;
   const { tenant } = authCtx;
   const { patientName, doctorAr = 'د. مريم بوزيد', doctorEn = 'Dr. Meriem Bouzid', specialtyAr = 'كشف VIP عام', specialtyEn = 'VIP Consultation', time = '14:00', feeUsd = 40 } = req.body;
   if (!patientName || !String(patientName).trim()) return res.status(400).json({ error: 'اسم المريض مطلوب' });
@@ -2318,8 +2756,9 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, HOST, () => {
-    console.log(`✨ BizFlow VIP SaaS (Phase 1 — Multi-Tenant Auth + RBAC + Branches + Audit + AR/FR/EN) running at http://${HOST}:${PORT}`);
+  app.listen(PORT, HOST, async () => {
+    const pgState = await initPostgresConnection();
+    console.log(`✨ EL GOLEA CLOUD Platform (Multi-App Marketplace + BizFlow VIP + RBAC + Drizzle/PG16 [${pgState.mode}]) running at http://${HOST}:${PORT}`);
   });
 }
 
