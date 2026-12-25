@@ -8,11 +8,14 @@ import {
   Wand2,
   Globe,
   Coins,
+  ImagePlus,
+  Trash2,
 } from 'lucide-react';
 import type { AppState, Currency, Language, SaasSettings, VipTheme } from '../types';
 import { VIP_THEMES } from '../lib/format';
 import { t } from '../lib/i18n';
 import { VipMembershipCard } from './VipEmblem';
+import { TenantBrandMark } from './TenantBrandMark';
 
 interface BrandStudioProps {
   state: AppState;
@@ -77,9 +80,38 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
     founderName: settings.founderName,
     founderNameEn: settings.founderNameEn,
     founderEmail: settings.founderEmail,
+    logoDataUrl: settings.logoDataUrl || '',
+    primaryColorHex: settings.primaryColorHex || '',
   });
 
   const livePreviewSettings: SaasSettings = { ...settings, ...draft };
+
+  // Phase 8F: logo upload — accept raster only, downscale to ≤256px PNG data URL.
+  const handleLogoFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      onToast(t(lang, 'صيغة غير مدعومة — PNG/JPEG/WebP فقط', 'Unsupported format — PNG/JPEG/WebP only'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 256;
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        setDraft((prev) => ({ ...prev, logoDataUrl: canvas.toDataURL('image/png') }));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  };
 
   const handleSaveBrand = (e: React.FormEvent) => {
     e.preventDefault();
@@ -193,6 +225,50 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
                   dir="ltr"
                 />
               </div>
+            </div>
+
+            {/* Logo + brand color (Phase 8F) */}
+            <div className="rounded-2xl border p-4" style={{ borderColor: 'var(--border-subtle)' }}>
+              <label className="block text-xs font-bold mb-2">
+                {t(lang, 'شعار مؤسستك الخاص (يظهر في الواجهة والفواتير والوصولات)', 'Your Business Logo (shown in UI, invoices & receipts)')}
+              </label>
+              <div className="flex flex-wrap items-center gap-3">
+                <TenantBrandMark settings={livePreviewSettings} lang={lang} size={56} />
+                <label className="vip-btn-secondary px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer inline-flex items-center gap-1.5">
+                  <ImagePlus className="w-4 h-4" />
+                  {t(lang, 'رفع شعار', 'Upload logo')}
+                  <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={handleLogoFile} />
+                </label>
+                {draft.logoDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setDraft({ ...draft, logoDataUrl: '' })}
+                    className="px-3 py-2 rounded-xl text-xs font-bold bg-rose-500/15 text-rose-300 border border-rose-400/30 inline-flex items-center gap-1.5"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {t(lang, 'إزالة الشعار', 'Remove logo')}
+                  </button>
+                )}
+                <div className="flex items-center gap-2 ms-auto">
+                  <label className="text-xs font-bold">{t(lang, 'لون الهوية', 'Brand color')}</label>
+                  <input
+                    type="color"
+                    value={draft.primaryColorHex || '#0f172a'}
+                    onChange={(e) => setDraft({ ...draft, primaryColorHex: e.target.value })}
+                    className="w-10 h-9 rounded cursor-pointer bg-transparent"
+                  />
+                  <input
+                    value={draft.primaryColorHex || ''}
+                    onChange={(e) => setDraft({ ...draft, primaryColorHex: e.target.value })}
+                    className="vip-input w-24 px-2 py-1.5 text-xs font-mono"
+                    dir="ltr"
+                    placeholder="#0F172A"
+                  />
+                </div>
+              </div>
+              <p className="text-[11px] mt-2" style={{ color: 'var(--text-secondary)' }}>
+                {t(lang, 'بدون شعار يظهر الحرف الأول من اسم مؤسستك في مربع بلون هويتك. PNG/JPEG/WebP — تُصغّر تلقائياً إلى 256px.', 'No logo? Your initial shows in a tile with your brand color. PNG/JPEG/WebP, auto-resized to 256px.')}
+              </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

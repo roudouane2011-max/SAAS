@@ -5607,10 +5607,29 @@ app.put('/api/settings', (req, res) => {
   const store = readStore();
   const authCtx = authorizeRequest(req, res, store);
   if (!authCtx) return;
+  // Settings mutate tenant identity/theme — a real session is mandatory
+  // (the demo fallback in authorizeRequest must never rewrite another tenant).
+  if (!authCtx.token) return res.status(401).json({ error: 'Settings update requires an authenticated session (401).' });
   // Theme / Language / Currency can be adjusted by any member; Brand legal overrides need admin/owner/founder
-  const hasBrandOverride = req.body.brandNameAr !== undefined || req.body.brandNameEn !== undefined;
+  const hasBrandOverride =
+    req.body.brandNameAr !== undefined ||
+    req.body.brandNameEn !== undefined ||
+    req.body.logoDataUrl !== undefined ||
+    req.body.primaryColorHex !== undefined;
   if (hasBrandOverride && !hasPermission(authCtx.user.role, 'org.manage')) {
     return res.status(403).json({ error: 'تعديل هوية المؤسسة يتطلب صلاحية مالك أو مؤسسة (403 Forbidden)' });
+  }
+  // Phase 8F — tenant logo (data URL, raster only, ≤512KB) + brand color (#RRGGBB)
+  if (req.body.logoDataUrl !== undefined && req.body.logoDataUrl !== '') {
+    const v = String(req.body.logoDataUrl);
+    if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v) || v.length > 700000) {
+      return res.status(400).json({ error: 'شعار غير صالح: صورة PNG/JPEG/WebP لا تتجاوز 512KB (400) / Logo invalide (400)' });
+    }
+  }
+  if (req.body.primaryColorHex !== undefined && req.body.primaryColorHex !== '') {
+    if (!/^#[0-9a-fA-F]{6}$/.test(String(req.body.primaryColorHex))) {
+      return res.status(400).json({ error: 'لون هوية غير صالح: الصيغة #RRGGBB مطلوبة (400) / Couleur invalide (400)' });
+    }
   }
   const settings = saveTenantSettings(store, authCtx.tenant.id, req.body);
   recordAudit(store, {

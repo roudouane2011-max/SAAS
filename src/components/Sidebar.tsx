@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import type { AppState, NavTab } from '../types';
 import { t, getLocalizedOrgName } from '../lib/i18n';
-import { VipEmblem } from './VipEmblem';
+import { TenantBrandMark } from './TenantBrandMark';
 
 interface SidebarProps {
   state: AppState;
@@ -260,7 +260,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           }}
           className="flex items-center gap-2.5 text-start group min-w-0"
         >
-          <VipEmblem size="md" />
+          <TenantBrandMark settings={settings} lang={lang} size={40} />
           <div className="min-w-0">
             <div className="font-extrabold text-sm tracking-tight truncate">{brandName}</div>
             <div className="flex items-center gap-1.5 mt-0.5">

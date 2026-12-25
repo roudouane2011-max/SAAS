@@ -1540,6 +1540,9 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
               {invoiceModal.format === 'thermal' ? (
                 <div className="max-w-[300px] mx-auto font-mono text-xs space-y-2 border border-dashed border-slate-400 p-4">
                   <div className="text-center border-b pb-2 border-slate-300">
+                    {settings.logoDataUrl && (
+                      <img src={settings.logoDataUrl} alt="" className="h-12 mx-auto mb-1 object-contain" />
+                    )}
                     <div className="font-black text-sm">{invoiceModal.sale.storeNameAr || storeMeta.storeNameAr}</div>
                     <div className="text-[10px] mt-0.5">
                       {formatVerticalName(invoiceModal.sale.verticalType, lang, auth.tenant.shopVerticalCustomName)}
@@ -1579,12 +1582,18 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
                       {POS_PAYMENT_LABELS[invoiceModal.sale.paymentMethod]?.[lang] || invoiceModal.sale.paymentMethod}
                     </div>
                   </div>
-                  <div className="text-center text-[10px] pt-2 border-t border-slate-300">شكراً لزيارتكم • EL GOLEA CLOUD</div>
+                  <div className="text-center text-[10px] pt-2 border-t border-slate-300">
+                    {lang === 'ar' ? settings.taglineAr : lang === 'fr' ? settings.taglineFr || settings.taglineEn : settings.taglineEn}
+                    {!settings.taglineAr && !settings.taglineEn && 'شكراً لزيارتكم'} • EL GOLEA CLOUD
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-4 text-xs">
                   <div className="flex justify-between items-start border-b-2 border-slate-800 pb-3">
                     <div>
+                      {settings.logoDataUrl && (
+                        <img src={settings.logoDataUrl} alt="" className="h-14 object-contain mb-1.5" />
+                      )}
                       <h2 className="text-lg font-black">{invoiceModal.sale.storeNameAr || storeMeta.storeNameAr}</h2>
                       <div className="text-slate-600">NIF: {invoiceModal.sale.storeTaxId || storeMeta.storeTaxId} • RC: {invoiceModal.sale.storeRc || storeMeta.storeRc}</div>
                       <div className="text-slate-600">{invoiceModal.sale.storeAddressAr || 'الجزائر'}</div>
