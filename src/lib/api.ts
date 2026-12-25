@@ -4,6 +4,7 @@ import type {
   AiBuilderBlueprint,
   AiSandboxProposal,
   AppState,
+  Language,
   AuditLogEntry,
   BizFlowCustomReport,
   BizFlowInstallment,
@@ -44,6 +45,10 @@ import type {
   SyncOperationInput,
   SyncReceipt,
   SyncStatusInfo,
+  SupportAnswer,
+  SupportCategory,
+  SupportTicket,
+  SupportTicketStatus,
   WorkflowActionType,
   WorkflowExecutionRecord,
   WorkflowTriggerEvent,
@@ -1355,4 +1360,23 @@ export const api = {
   // Phase 8D: request/renew the signed 7-day offline license for this device.
   requestOfflineLicense: () =>
     reqJson<{ ok: boolean; license: OfflineLicenseInfo; serverTime: string }>('/api/sync/license', {}),
+
+  // Phase 8G: Support AI (grounded answers) + human ticket escalation.
+  askSupportAi: (message: string, lang: Language, context: { screen?: string; category?: string }) =>
+    reqJson<SupportAnswer & { ok: boolean }>('/api/support/ask', { message, lang, context }),
+
+  createSupportTicket: (payload: {
+    category: SupportCategory;
+    message: string;
+    transcript?: Array<{ role: string; text: string }>;
+    context?: { screen?: string; lang?: string; userAgent?: string; lastError?: string };
+  }) => reqJson<{ ok: boolean; ticket: SupportTicket }>('/api/support/tickets', payload),
+
+  getSupportTickets: () =>
+    fetch('/api/support/tickets', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; isHQ: boolean; tickets: SupportTicket[] }>(r)
+    ),
+
+  updateSupportTicket: (id: string, patch: { status?: SupportTicketStatus; resolutionNote?: string }) =>
+    reqJson<{ ok: boolean; ticket: SupportTicket }>(`/api/support/tickets/${id}`, patch, 'PATCH'),
 };

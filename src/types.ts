@@ -1696,6 +1696,34 @@ export interface OfflineLicenseInfo {
   tenantId: string;
 }
 
+// Phase 8G — Support AI + human ticket escalation
+export type SupportCategory = 'question' | 'problem' | 'suggestion';
+export type SupportTicketStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
+
+export interface SupportTicket {
+  id: string;
+  tenantId: string;
+  userEmail: string;
+  userRole: string;
+  category: SupportCategory;
+  message: string;
+  transcript: Array<{ role: string; text: string }>;
+  context: { screen?: string; lang?: string; userAgent?: string; lastError?: string };
+  status: SupportTicketStatus;
+  resolutionNote: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupportAnswer {
+  answer: string;
+  source: 'knowledge_base' | 'ai_provider' | 'none';
+  mode: string;
+  confidence: number;
+  topic: string | null;
+  suggestEscalation: boolean;
+}
+
 export interface LaunchPreflightResult {
   preflightId: string;
   generatedAt: string;

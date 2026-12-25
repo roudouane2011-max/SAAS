@@ -4,6 +4,7 @@ import type { AppState, CommerceVerticalId, NavTab, SaasSettings } from './types
 import { api, setAuthCredentials } from './lib/api';
 import { registerServiceWorker, initOfflineAutoSync } from './lib/offlineQueue';
 import { refreshOfflineLicense } from './lib/offlineLicense';
+import { SupportAiWidget } from './components/SupportAiWidget';
 import { t, getDir } from './lib/i18n';
 import { formatVerticalName } from './lib/commerceVerticals';
 import { Sidebar } from './components/Sidebar';
@@ -51,6 +52,38 @@ export default function App() {
     const timer = setTimeout(() => setToast(null), 3600);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  // Phase 8G: remember current screen + auto-capture device errors for the
+  // Support AI widget (one-tap escalation to a human ticket with context).
+  useEffect(() => {
+    (window as unknown as { __elgoleaScreen?: string }).__elgoleaScreen = activeTab;
+  }, [activeTab]);
+
+  useEffect(() => {
+    const record = (message: string) => {
+      try {
+        localStorage.setItem(
+          'elgolea-last-error',
+          JSON.stringify({
+            message: message.slice(0, 500),
+            at: new Date().toISOString(),
+            screen: (window as unknown as { __elgoleaScreen?: string }).__elgoleaScreen || '',
+          })
+        );
+      } catch {
+        /* storage unavailable */
+      }
+    };
+    const onErr = (e: ErrorEvent) => record(e.message || 'Script error');
+    const onRej = (e: PromiseRejectionEvent) =>
+      record(e.reason instanceof Error ? e.reason.message : String(e.reason || 'Unhandled rejection'));
+    window.addEventListener('error', onErr);
+    window.addEventListener('unhandledrejection', onRej);
+    return () => {
+      window.removeEventListener('error', onErr);
+      window.removeEventListener('unhandledrejection', onRej);
+    };
+  }, []);
 
   useEffect(() => {
     registerServiceWorker();
@@ -466,6 +499,8 @@ export default function App() {
         onFullState={handleFullState}
         onToast={showToast}
       />
+
+      <SupportAiWidget lang={state.settings.language} screen={activeTab} />
 
       {toast && (
         <div className="fixed bottom-5 end-5 z-50 max-w-md animate-floatSlow no-print">
