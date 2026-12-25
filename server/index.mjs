@@ -194,6 +194,14 @@ import {
   getProductComparison,
   listProducts,
   recommendPlan,
+  ANNUAL_BILLING_MONTHS,
+  applyIntentToTenant,
+  createCheckoutIntent,
+  ensureCheckoutStore,
+  getCheckoutIntent,
+  listCheckoutIntents,
+  planBasePriceDzdMonthly,
+  planBasePriceUsdMonthly,
 } from './pricing.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -3165,6 +3173,72 @@ app.post('/api/pricing/recommend', (req, res) => {
   const recommendation = recommendPlan(String(req.body?.productKey || ''), req.body?.needs || {});
   if (!recommendation) return res.status(404).json({ error: 'المنتج غير موجود (404)' });
   res.json({ ok: true, recommendation });
+});
+
+// Phase 8L — Checkout intents: pricing page -> billing pay (tenant self-service).
+function requirePricingSession(req, res) {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return null;
+  if (!authCtx.token) {
+    res.status(401).json({ error: 'يلزم تسجيل الدخول لإتمام الاشتراك (401)' });
+    return null;
+  }
+  return { store, authCtx };
+}
+
+app.post('/api/pricing/checkout-intent', (req, res) => {
+  const ctx = requirePricingSession(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  let intent;
+  try {
+    intent = createCheckoutIntent(store, {
+      tenant: authCtx.tenant,
+      productKey: req.body?.productKey,
+      tierKey: req.body?.tierKey,
+      addonKeys: req.body?.addonKeys,
+      promoCode: req.body?.promoCode || null,
+      period: req.body?.period,
+      gateway: req.body?.gateway,
+    });
+  } catch (err) {
+    return res.status(err instanceof PricingError ? err.status : 400).json({ error: err.message || 'خطأ (400)' });
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'pricing.checkout_intent_created',
+    entity: 'checkout_intent',
+    entityId: intent.id,
+    summaryAr: `طلب اشتراك جديد: ${intent.productNameAr} — خطة ${intent.tierNameAr} (${intent.period}) بمبلغ ${intent.amountDzd} دج`,
+    summaryFr: `Nouvelle demande: ${intent.productNameEn} ${intent.tierNameEn} (${intent.period}) — ${intent.amountDzd} DA`,
+    summaryEn: `New checkout intent: ${intent.productNameEn} ${intent.tierNameEn} (${intent.period}) — ${intent.amountDzd} DZD`,
+    details: { intentId: intent.id, productKey: intent.productKey, tierKey: intent.tierKey, planCode: intent.planCode, addonKeys: intent.addonKeys, promoCode: intent.promoCode, period: intent.period, amountDzd: intent.amountDzd },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, intent });
+});
+
+app.get('/api/pricing/checkout-intents', (req, res) => {
+  const ctx = requirePricingSession(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  const isHq = authCtx.tenant.id === 'tnt-founder';
+  res.json({ ok: true, intents: listCheckoutIntents(store, isHq ? null : authCtx.tenant.id, { pendingOnly: req.query.all !== '1' }) });
+});
+
+app.get('/api/pricing/checkout-intent/:id', (req, res) => {
+  const ctx = requirePricingSession(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  const intent = getCheckoutIntent(store, req.params.id);
+  if (!intent) return res.status(404).json({ error: 'طلب الاشتراك غير موجود (404)' });
+  if (intent.tenantId !== authCtx.tenant.id && authCtx.tenant.id !== 'tnt-founder') {
+    return res.status(403).json({ error: 'طلب الاشتراك يخص مؤسسة أخرى (403)' });
+  }
+  res.json({ ok: true, intent });
 });
 
 // Phase 8J — Pricing catalog, quotes, paid add-ons, platform promos & finance
@@ -6193,17 +6267,53 @@ app.post('/api/billing/checkout', async (req, res) => {
       return res.status(403).json({ error: 'إتمام الاشتراك والدفع يتطلب صلاحية مالك أو مدير (403 Forbidden)' });
     }
 
-    const { planId, planCode, gateway = 'chargily', billingCycle = 'yearly', customerEmail } = req.body;
+    let { planId, planCode, gateway = 'chargily', billingCycle = 'yearly', customerEmail } = req.body;
+    const intentId = req.body?.intentId ? String(req.body.intentId) : null;
 
-    const plan =
+    let plan =
       (store.plans || []).find((p) => p.id === planId || p.code === planCode) ||
       (store.plans || []).find((p) => p.code === 'VIP_DIAMOND_ALL');
 
-    const amountUsd = billingCycle === 'yearly' ? plan.priceYearlyUsd * 12 : plan.priceMonthlyUsd;
-    const amountDzd =
+    // Phase 8L: paying a pricing-page checkout intent charges the exact catalog amount.
+    let checkoutIntent = null;
+    let intentAmountDzd = null;
+    let intentAmountUsd = null;
+    if (intentId) {
+      ensureCheckoutStore(store);
+      checkoutIntent = store.checkoutIntents.find((i) => i.id === intentId) || null;
+      if (!checkoutIntent) return res.status(404).json({ error: 'طلب الاشتراك غير موجود (404)' });
+      if (checkoutIntent.tenantId !== authCtx.tenant.id && authCtx.tenant.id !== 'tnt-founder') {
+        return res.status(403).json({ error: 'طلب الاشتراك يخص مؤسسة أخرى (403)' });
+      }
+      if (checkoutIntent.status !== 'pending') return res.status(400).json({ error: `طلب الاشتراك حالته ${checkoutIntent.status} (400)` });
+      if (Date.parse(checkoutIntent.expiresAt || '') < Date.now()) {
+        return res.status(400).json({ error: 'انتهت صلاحية طلب الاشتراك — أنشئ طلباً جديداً من صفحة الأسعار (400)' });
+      }
+      gateway = checkoutIntent.gateway || gateway;
+      billingCycle = checkoutIntent.period;
+      plan =
+        (store.plans || []).find((p) => p.code === checkoutIntent.planCode) || {
+          id: `catalog-${checkoutIntent.planCode}`,
+          code: checkoutIntent.planCode,
+          nameAr: checkoutIntent.planNameAr || checkoutIntent.planCode,
+          nameEn: checkoutIntent.planNameEn || checkoutIntent.planCode,
+          subscribers: 0,
+        };
+      intentAmountDzd = checkoutIntent.amountDzd;
+      const baseDzdEq = planBasePriceDzdMonthly(checkoutIntent.planCode) || 1;
+      const monthsEq = billingCycle === 'yearly' ? ANNUAL_BILLING_MONTHS : 1;
+      intentAmountUsd = Math.round((planBasePriceUsdMonthly(checkoutIntent.planCode) * checkoutIntent.monthlyDzd * monthsEq) / baseDzdEq);
+    }
+
+    let amountUsd = billingCycle === 'yearly' ? plan.priceYearlyUsd * 12 : plan.priceMonthlyUsd;
+    let amountDzd =
       billingCycle === 'yearly'
         ? Math.round(plan.priceMonthlyDzd * 0.8 * 12)
         : Math.round(plan.priceMonthlyDzd);
+    if (checkoutIntent) {
+      amountUsd = intentAmountUsd;
+      amountDzd = intentAmountDzd;
+    }
 
     const invoiceNo = `INV-VIP-${Math.floor(100000 + Math.random() * 899999)}`;
     const email = String(customerEmail || authCtx.user.email || 'client@bizflow.vip').trim();
@@ -6262,6 +6372,20 @@ app.post('/api/billing/checkout', async (req, res) => {
       authCtx.tenant.subscriptionEndsAt = new Date(
         Date.now() + (billingCycle === 'yearly' ? 365 : 30) * 86400000
       ).toISOString();
+      if (checkoutIntent && applyIntentToTenant(store, checkoutIntent, tx)) {
+        recordAudit(store, {
+          organizationId: authCtx.tenant.id,
+          user: authCtx.user,
+          action: 'pricing.subscription_activated',
+          entity: 'checkout_intent',
+          entityId: checkoutIntent.id,
+          summaryAr: `تفعيل اشتراك من صفحة الأسعار: ${checkoutIntent.productNameAr} — ${checkoutIntent.tierNameAr} (${checkoutIntent.period}، ${checkoutIntent.amountDzd} دج، فاتورة ${invoiceNo})`,
+          summaryFr: `Abonnement activé depuis la page tarifs: ${checkoutIntent.productNameEn} ${checkoutIntent.tierNameEn} (${checkoutIntent.period}, ${checkoutIntent.amountDzd} DA, facture ${invoiceNo})`,
+          summaryEn: `Subscription activated from pricing page: ${checkoutIntent.productNameEn} ${checkoutIntent.tierNameEn} (${checkoutIntent.period}, ${intentAmountDzd} DZD, invoice ${invoiceNo})`,
+          details: { intentId: checkoutIntent.id, productKey: checkoutIntent.productKey, tierKey: checkoutIntent.tierKey, planCode: checkoutIntent.planCode, addonKeys: checkoutIntent.addonKeys, promoCode: checkoutIntent.promoCode, period: checkoutIntent.period, amountDzd: checkoutIntent.amountDzd, invoiceNo },
+          ip: getClientIp(req),
+        });
+      }
       pushActivity(
         store,
         authCtx.tenant.id,
@@ -6304,6 +6428,7 @@ app.post('/api/billing/checkout', async (req, res) => {
         authCtx.tenant.id === 'tnt-founder'
           ? store.activity
           : filterByTenant(store.activity, authCtx.tenant.id),
+      checkoutIntent: checkoutIntent || undefined,
       metrics: computeSummaryMetrics(store, authCtx.tenant.id),
     });
   } catch (err) {

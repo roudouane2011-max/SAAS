@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Check,
   Crown,
@@ -11,7 +11,7 @@ import {
   TrendingUp,
   Receipt,
 } from 'lucide-react';
-import type { AppState, SaasPlan } from '../types';
+import type { AppState, CheckoutIntent, SaasPlan } from '../types';
 import { formatMoney } from '../lib/format';
 import { t } from '../lib/i18n';
 import { api } from '../lib/api';
@@ -38,6 +38,47 @@ export const VipBillingView: React.FC<BillingViewProps> = ({
   const [gateway, setGateway] = useState<'chargily' | 'stripe'>('chargily');
   const [processing, setProcessing] = useState(false);
   const [lastInvoice, setLastInvoice] = useState<string | null>(null);
+
+  // Phase 8L — pending checkout intents created from the pricing page.
+  const [pendingIntents, setPendingIntents] = useState<CheckoutIntent[]>([]);
+  const [hiddenIntents, setHiddenIntents] = useState<string[]>([]);
+  const [payingIntentId, setPayingIntentId] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .getCheckoutIntents()
+      .then((r) => setPendingIntents(r.intents.filter((i) => i.status === 'pending')))
+      .catch(() => setPendingIntents([]));
+  }, []);
+
+  const handlePayIntent = async (intent: CheckoutIntent) => {
+    setPayingIntentId(intent.id);
+    try {
+      const res = await api.createBillingCheckout({
+        intentId: intent.id,
+        gateway,
+        billingCycle: intent.period === 'monthly' ? 'monthly' : 'yearly',
+        customerEmail: state.auth.user.email,
+      });
+      onStatePatch({
+        plans: res.plans,
+        paymentTransactions: res.paymentTransactions,
+        activity: res.activity,
+        metrics: res.metrics,
+      });
+      setPendingIntents((list) => list.filter((i) => i.id !== intent.id));
+      setLastInvoice(`${res.transaction.invoiceNo} (${res.transaction.gatewayRef})`);
+      onToast(
+        lang === 'ar'
+          ? `تم تفعيل اشتراكك بنجاح — فاتورة ${res.transaction.invoiceNo}`
+          : `Subscription activated — invoice ${res.transaction.invoiceNo}`
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Error');
+    } finally {
+      setPayingIntentId(null);
+    }
+  };
 
   // Interactive SaaS Revenue Simulator state
   const [simCustomers, setSimCustomers] = useState(150);
@@ -86,6 +127,76 @@ export const VipBillingView: React.FC<BillingViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Phase 8L — Pending checkout intents from the pricing page */}
+      {pendingIntents
+        .filter((i) => !hiddenIntents.includes(i.id))
+        .map((intent) => (
+          <div key={intent.id} className="rounded-2xl border p-5 space-y-3" style={{ borderColor: 'rgba(52,211,153,0.45)', background: 'rgba(16,185,129,0.06)' }}>
+            <div className="flex items-center gap-2">
+              <CreditCard className="w-5 h-5 text-emerald-300" />
+              <p className="font-black text-[15px]" style={{ color: 'var(--text-primary)' }}>
+                {t(lang, 'طلب اشتراك جاهز للدفع — من صفحة الأسعار', 'Subscription request ready to pay — from the pricing page')}
+              </p>
+              <span className="font-mono text-[10px] px-2 py-0.5 rounded-full border border-emerald-400/40 text-emerald-300" dir="ltr">
+                {intent.id}
+              </span>
+              <button
+                type="button"
+                onClick={() => setHiddenIntents((h) => [...h, intent.id])}
+                className="ms-auto vip-btn-secondary p-1.5 rounded-lg"
+                title={t(lang, 'إخفاء مؤقتاً', 'Hide for now')}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="text-[12.5px] space-y-1" style={{ color: 'var(--text-secondary)' }}>
+              <p>
+                <b style={{ color: 'var(--text-primary)' }}>{lang === 'ar' ? intent.productNameAr : intent.productNameEn}</b> —{' '}
+                {lang === 'ar' ? intent.tierNameAr : intent.tierNameEn}{' '}
+                <span className="font-mono text-[10px]" dir="ltr">({intent.planCode})</span> ·{' '}
+                {intent.period === 'yearly'
+                  ? t(lang, 'فوترة سنوية', 'Annual billing')
+                  : t(lang, 'فوترة شهرية', 'Monthly billing')}
+              </p>
+              {intent.addons.length > 0 && (
+                <p>
+                  {t(lang, 'إضافات', 'Add-ons')}:{' '}
+                  {intent.addons.map((a) => `${lang === 'ar' ? a.nameAr : a.nameEn} (+${a.percent}%)`).join('، ')}
+                </p>
+              )}
+              {intent.promoCode && (
+                <p>
+                  {t(lang, 'كود خصم', 'Promo code')}: <span className="font-mono font-bold" dir="ltr">{intent.promoCode} (−{intent.promoPercent}%)</span>
+                </p>
+              )}
+              <p>
+                {t(lang, 'المبلغ المستحق الآن', 'Amount due now')}:{' '}
+                <b className="text-[16px]" dir="ltr" style={{ color: 'var(--text-primary)' }}>
+                  {Number(intent.amountDzd).toLocaleString('en-US')} {lang === 'ar' ? 'دج' : 'DZD'}
+                </b>{' '}
+                <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  ({lang === 'ar' ? 'شهرياً' : 'monthly'} <span dir="ltr">{Number(intent.monthlyDzd).toLocaleString('en-US')}</span>)
+                </span>
+              </p>
+              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                {t(lang, 'سيُفعَّل الاشتراك فور نجاح الدفع وتُطبَّق الإضافات على مؤسستك مباشرة.', 'Your subscription activates instantly on successful payment and add-ons apply to your workspace.')}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={payingIntentId === intent.id}
+              onClick={() => void handlePayIntent(intent)}
+              className="vip-btn-primary px-6 py-2.5 rounded-xl text-[13px] font-black disabled:opacity-60"
+            >
+              {payingIntentId === intent.id
+                ? t(lang, 'جارٍ معالجة الدفع…', 'Processing payment…')
+                : lang === 'ar'
+                  ? `إتمام الدفع عبر ${gateway === 'chargily' ? 'Chargily Pay' : 'Stripe'}`
+                  : `Complete payment via ${gateway === 'chargily' ? 'Chargily Pay' : 'Stripe'}`}
+            </button>
+          </div>
+        ))}
+
       {/* Header + Billing Cycle Switch */}
       <div className="vip-hero-banner p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1.5">

@@ -16,6 +16,9 @@
  */
 import { PLAN_LIMITS, getPlanLimits } from './rbac.mjs';
 
+/** Annual billing charges this many months (2 months free vs monthly×12). */
+export const ANNUAL_BILLING_MONTHS = 10;
+
 export const ADDON_CATALOG = [
   { key: 'installment_sales', nameAr: 'البيع بالتقسيط', nameEn: 'Installment Sales', percent: 10, category: 'commerce' },
   { key: 'zakat', nameAr: 'حساب الزكاة', nameEn: 'Zakat Calculation', percent: 5, category: 'commerce' },
@@ -71,7 +74,9 @@ export function pricingCatalog() {
     plans: Object.entries(PLAN_LIMITS).map(([planCode, lim]) => ({
       planCode,
       monthlyDzd: lim.priceDzd,
-      yearlyDzd: lim.priceDzd * 12,
+      yearlyDzd: lim.priceDzd * ANNUAL_BILLING_MONTHS,
+      yearlyGrossDzd: lim.priceDzd * 12,
+      annualSavingsDzd: lim.priceDzd * (12 - ANNUAL_BILLING_MONTHS),
       priceUsd: lim.priceUsd,
       maxUsers: lim.maxUsers,
       maxBranches: lim.maxBranches,
@@ -97,6 +102,8 @@ export function computeQuote({ baseDzdMonthly = 0, addonKeys = [], promoPercent 
   const pct = Math.min(90, Math.max(0, Math.round(Number(promoPercent) || 0)));
   const discountDzd = Math.round((subtotalDzd * pct) / 100);
   const monthlyDzd = Math.max(0, subtotalDzd - discountDzd);
+  const yearlyGrossDzd = monthlyDzd * 12;
+  const yearlyDzd = monthlyDzd * ANNUAL_BILLING_MONTHS;
   return {
     baseDzd: base,
     addons,
@@ -105,7 +112,9 @@ export function computeQuote({ baseDzdMonthly = 0, addonKeys = [], promoPercent 
     promoPercent: pct,
     discountDzd,
     monthlyDzd,
-    yearlyDzd: monthlyDzd * 12,
+    yearlyDzd,
+    yearlyGrossDzd,
+    annualSavingsDzd: yearlyGrossDzd - yearlyDzd,
   };
 }
 
@@ -521,7 +530,9 @@ function tierInfo(tier) {
     badgeEn: tier.badgeEn || null,
     planCode: tier.planCode,
     monthlyDzd: lim.priceDzd,
-    yearlyDzd: lim.priceDzd * 12,
+    yearlyDzd: lim.priceDzd * ANNUAL_BILLING_MONTHS,
+    yearlyGrossDzd: lim.priceDzd * 12,
+    annualSavingsDzd: lim.priceDzd * (12 - ANNUAL_BILLING_MONTHS),
     priceUsd: lim.priceUsd,
     limits: {
       maxUsers: lim.maxUsers,
@@ -651,4 +662,104 @@ export function recommendPlan(productKey, needs = {}) {
     limitsFit: fits,
     reasons,
   };
+}
+
+/* ---------------- Phase 8L: checkout intents (pricing page -> billing pay) ---------------- */
+
+export function planBasePriceUsdMonthly(planCode) {
+  return Number(getPlanLimits(planCode).priceUsd || 0);
+}
+
+export function ensureCheckoutStore(store) {
+  store.checkoutIntents = Array.isArray(store.checkoutIntents) ? store.checkoutIntents : [];
+  return store;
+}
+
+export function createCheckoutIntent(store, { tenant, productKey, tierKey = 'basic', addonKeys = [], promoCode = null, period = 'yearly', gateway = 'chargily' } = {}) {
+  ensureCheckoutStore(store);
+  if (!tenant || !tenant.id) throw new PricingError('جلسة غير صالحة (401) / Valid session required (401)', 401);
+  if (tenant.id === 'tnt-founder') throw new PricingError('حساب الإدارة HQ لا يشتري اشتراكاً (400) / HQ tenant cannot purchase (400)');
+  const cmp = getProductComparison(productKey);
+  if (!cmp) throw new PricingError('المنتج غير موجود (404) / Product not found (404)', 404);
+  const tier = cmp.tiers.find((t) => t.key === String(tierKey || 'basic'));
+  if (!tier) throw new PricingError('الخطة غير موجودة في هذا المنتج (400) / Tier not found in this product (400)');
+  const { valid, unknown } = normalizeAddonKeys(addonKeys);
+  if (unknown.length) throw new PricingError(`إضافات غير معروفة: ${unknown.join(', ')} (400) / Unknown add-ons: ${unknown.join(', ')} (400)`);
+  let promoPercent = 0;
+  let promo = null;
+  if (promoCode) {
+    promo = findPromo(store, promoCode);
+    if (!promo) throw new PricingError('كود الخصم غير موجود (404) / Promo code not found (404)', 404);
+    const usable = promoUsable(promo);
+    if (!usable.ok) throw new PricingError(`كود الخصم غير متاح (${usable.reason}) (400) / Promo code unavailable (400)`);
+    promoPercent = promo.percent;
+  }
+  const p = period === 'monthly' ? 'monthly' : 'yearly';
+  const quote = quoteForPlan(tier.planCode, valid, promoPercent);
+  const now = new Date();
+  const intent = {
+    id: `chk-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+    tenantId: tenant.id,
+    productKey: cmp.product.key,
+    productNameAr: cmp.product.nameAr,
+    productNameEn: cmp.product.nameEn,
+    tierKey: tier.key,
+    tierNameAr: tier.nameAr,
+    tierNameEn: tier.nameEn,
+    planCode: tier.planCode,
+    planNameAr: tier.nameAr,
+    planNameEn: tier.nameEn,
+    addonKeys: valid,
+    addons: quote.addons,
+    promoCode: promo ? promo.code : null,
+    promoPercent,
+    period: p,
+    gateway: gateway === 'stripe' ? 'stripe' : 'chargily',
+    monthlyDzd: quote.monthlyDzd,
+    yearlyDzd: quote.yearlyDzd,
+    yearlyGrossDzd: quote.yearlyGrossDzd,
+    annualSavingsDzd: quote.annualSavingsDzd,
+    amountDzd: p === 'yearly' ? quote.yearlyDzd : quote.monthlyDzd,
+    status: 'pending',
+    invoiceNo: null,
+    transactionId: null,
+    paidAt: null,
+    createdAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + 30 * 60000).toISOString(),
+  };
+  store.checkoutIntents.unshift(intent);
+  return intent;
+}
+
+export function getCheckoutIntent(store, id) {
+  ensureCheckoutStore(store);
+  return store.checkoutIntents.find((i) => i.id === String(id || '')) || null;
+}
+
+export function listCheckoutIntents(store, tenantId, { pendingOnly = true } = {}) {
+  ensureCheckoutStore(store);
+  return store.checkoutIntents
+    .filter((i) => (!tenantId || i.tenantId === tenantId) && (!pendingOnly || i.status === 'pending'))
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+
+/** Apply a paid intent to its tenant (called by billing checkout once paid). */
+export function applyIntentToTenant(store, intent, tx) {
+  if (!intent || intent.status !== 'pending') return false;
+  const tenant = (Array.isArray(store.tenants) ? store.tenants : []).find((t) => t.id === intent.tenantId);
+  intent.status = 'paid';
+  intent.paidAt = new Date().toISOString();
+  intent.invoiceNo = tx?.invoiceNo || null;
+  intent.transactionId = tx?.id || null;
+  if (intent.promoCode) {
+    const promo = findPromo(store, intent.promoCode);
+    if (promo) promo.uses = Number(promo.uses || 0) + 1;
+  }
+  if (tenant) {
+    tenant.addonKeys = Array.isArray(intent.addonKeys) ? [...intent.addonKeys] : [];
+    tenant.platformPromo = intent.promoCode
+      ? { code: intent.promoCode, percent: intent.promoPercent, appliedAt: intent.paidAt }
+      : null;
+  }
+  return true;
 }

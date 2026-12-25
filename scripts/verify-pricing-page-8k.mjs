@@ -71,8 +71,8 @@ async function main() {
   assert(monoOk, `Premium is a superset of Basic everywhere ${monoDetail ? `(violated: ${monoDetail})` : ''}`);
   const retail = getProductComparison('retail');
   const [retailBasic, retailPremium] = retail.tiers;
-  assert(retailBasic.monthlyDzd === 3900 && retailPremium.monthlyDzd === 12500 && retailPremium.yearlyDzd === 150000,
-    `Retail tiers: Basic 3900/mo · Premium 12500/mo · 150000/yr (got ${retailBasic.monthlyDzd}/${retailPremium.monthlyDzd}/${retailPremium.yearlyDzd})`);
+  assert(retailBasic.monthlyDzd === 3900 && retailPremium.monthlyDzd === 12500 && retailPremium.yearlyDzd === 125000,
+    `Retail tiers: Basic 3900/mo · Premium 12500/mo · 125000/yr (got ${retailBasic.monthlyDzd}/${retailPremium.monthlyDzd}/${retailPremium.yearlyDzd})`);
   const instRow = retail.rows.find((r) => r.key === 'installment_sales');
   assert(instRow?.addonKey === 'installment_sales' && instRow?.addonPercent === 10 && instRow.values.basic === false && instRow.values.premium === false,
     'Installment sales shown as +10% add-on on both tiers');
@@ -107,7 +107,7 @@ async function main() {
 
   console.log('\n4. HTTP — Public Quote + Promo');
   const quote = await req('/api/pricing/quote', { method: 'POST', body: { productKey: 'retail', tierKey: 'premium', addonKeys: ['installment_sales'] } });
-  assert(quote.status === 200 && quote.data?.quote?.monthlyDzd === 13750 && quote.data?.quote?.yearlyDzd === 165000,
+  assert(quote.status === 200 && quote.data?.quote?.monthlyDzd === 13750 && quote.data?.quote?.yearlyDzd === 137500,
     `Public quote Premium+installments = 13750/mo (got ${quote.data?.quote?.monthlyDzd})`);
   const quoteBadAddon = await req('/api/pricing/quote', { method: 'POST', body: { productKey: 'retail', tierKey: 'basic', addonKeys: ['warp'] } });
   assert(quoteBadAddon.status === 400, `Public quote unknown add-on 400 (got ${quoteBadAddon.status})`);

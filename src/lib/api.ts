@@ -60,6 +60,7 @@ import type {
   ProductSummary,
   ProductComparison,
   PlanRecommendation,
+  CheckoutIntent,
   WorkflowActionType,
   WorkflowExecutionRecord,
   WorkflowTriggerEvent,
@@ -234,6 +235,7 @@ export const api = {
   createBillingCheckout: (payload: {
     planId?: string;
     planCode?: string;
+    intentId?: string;
     gateway: 'chargily' | 'stripe';
     billingCycle: 'monthly' | 'yearly';
     customerEmail?: string;
@@ -244,6 +246,7 @@ export const api = {
       plans: AppState['plans'];
       paymentTransactions: AppState['paymentTransactions'];
       activity: AppState['activity'];
+      checkoutIntent?: CheckoutIntent;
       metrics: AppState['metrics'];
     }>('/api/billing/checkout', payload),
 
@@ -1476,4 +1479,18 @@ export const api = {
 
   recommendPlan: (payload: { productKey: string; needs: { users?: number; branches?: number; invoicesMonthly?: number; desiredAddonKeys?: string[] } }) =>
     reqJson<{ ok: boolean; recommendation: PlanRecommendation }>('/api/pricing/recommend', payload),
+
+  // Phase 8L: checkout intents (pricing page -> billing payment).
+  createCheckoutIntent: (payload: { productKey: string; tierKey?: string; addonKeys?: string[]; promoCode?: string; period?: string; gateway?: string }) =>
+    reqJson<{ ok: boolean; intent: CheckoutIntent }>('/api/pricing/checkout-intent', payload),
+
+  getCheckoutIntents: () =>
+    fetch('/api/pricing/checkout-intents', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; intents: CheckoutIntent[] }>(r)
+    ),
+
+  getCheckoutIntent: (id: string) =>
+    fetch(`/api/pricing/checkout-intent/${encodeURIComponent(id)}`, { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; intent: CheckoutIntent }>(r)
+    ),
 };
