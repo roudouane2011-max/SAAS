@@ -208,6 +208,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       titleEn: 'Cloud, Billing & SaaS Ops',
       items: [
         {
+          id: 'dev_store',
+          labelAr: 'متجر البرامج — EL GOLEA DEV',
+          labelFr: 'Boutique — EL GOLEA DEV',
+          labelEn: 'Program Store — EL GOLEA DEV',
+          icon: <Store className="w-[17px] h-[17px]" />,
+          badge: '9A',
+        },
+        {
           id: 'portal',
           labelAr: 'بوابة الزبون — اشتراكي',
           labelFr: 'Portail Client — Mon abonnement',

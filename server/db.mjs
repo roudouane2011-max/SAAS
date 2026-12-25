@@ -152,6 +152,8 @@ function migrateAndHydrate(raw) {
   'supportTickets',
   'aiAgents',
   'aiFindings',
+  'storePrograms',
+  'programLicenses',
   'platformPromos',
   'checkoutIntents',
   ];

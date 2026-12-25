@@ -204,6 +204,15 @@ import {
   runScheduledCycle,
 } from './aiCompany.mjs';
 import {
+  ensureStorefrontStore,
+  listStorefrontPrograms,
+  getStorefrontProgram,
+  startProgramTrial,
+  StorefrontError,
+  STORE_CATEGORIES,
+  TRIAL_DAYS,
+} from './storefront.mjs';
+import {
   AI_PROVIDERS,
   PROVIDER_DEFAULTS,
   ensureAiProviderStore,
@@ -3341,6 +3350,53 @@ app.get('/api/ai-engineering/status', (req, res) => {
       source: provider.source,
     },
   });
+});
+
+// Wave 9A — EL GOLEA DEV storefront: public catalog (browsing needs no
+// account, like /api/pricing/products) + trial starts (signed-in users).
+// A trial is a real programLicenses record for 9B/9C to read; buying stays
+// honest — real checkout arrives with 9E behind the 8W production guard.
+app.get('/api/storefront/programs', (req, res) => {
+  const store = readStore();
+  if (ensureStorefrontStore(store)) writeStore(store);
+  res.json({ ok: true, programs: listStorefrontPrograms(store), categories: STORE_CATEGORIES, trialDays: TRIAL_DAYS });
+});
+
+app.get('/api/storefront/programs/:id', (req, res) => {
+  const store = readStore();
+  if (ensureStorefrontStore(store)) writeStore(store);
+  const program = getStorefrontProgram(store, req.params.id);
+  if (!program) return res.status(404).json({ error: 'البرنامج غير موجود (404)' });
+  res.json({ ok: true, program });
+});
+
+app.post('/api/storefront/programs/:id/trial', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'بدء التجريب يتطلب تسجيل الدخول (401)' });
+  let license;
+  try {
+    license = startProgramTrial(store, { programId: req.params.id, tenantId: authCtx.tenant.id, userEmail: authCtx.user?.email || '' });
+  } catch (err) {
+    if (err instanceof StorefrontError && err.code === 'program_not_found') return res.status(404).json({ error: 'البرنامج غير موجود (404)' });
+    if (err instanceof StorefrontError && err.code === 'trial_exists') return res.status(409).json({ error: 'لديك تجريب نشط لهذا البرنامج (409)', license: err.license });
+    throw err;
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'storefront.trial_started',
+    entity: 'program_license',
+    entityId: license.id,
+    summaryAr: `بدء تجريب ${license.programId} — ${TRIAL_DAYS} يومًا`,
+    summaryFr: `Essai démarré ${license.programId} — ${TRIAL_DAYS} jours`,
+    summaryEn: `Trial started for ${license.programId} — ${TRIAL_DAYS} days`,
+    details: { programId: license.programId, licenseId: license.id },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, license });
 });
 
 // Phase 8I — Cloud AI Provider config (HQ-only). The API key is write-only:

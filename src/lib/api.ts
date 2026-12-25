@@ -53,6 +53,8 @@ import type {
   AiFinding,
   AiFindingStatus,
   AiEngineeringStatus,
+  StoreProgram,
+  ProgramLicense,
   AiProviderPublicConfig, NotifyProviderPublicConfig, DevCenterOverview, DevAuditPage, PortalSubscription, AutoPartsOverview, AutoPart, AutoVehicle, AutoPartSale,
   PricingCatalog,
   PricingQuote,
@@ -1420,6 +1422,12 @@ export const api = {
     fetch('/api/ai-engineering/status', { headers: buildHeaders() }).then((r) =>
       handleJson<{ ok: boolean } & AiEngineeringStatus>(r)
     ),
+  getStorefrontPrograms: () =>
+    fetch('/api/storefront/programs', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; programs: StoreProgram[]; categories: string[]; trialDays: number }>(r)
+    ),
+  startProgramTrial: (programId: string) =>
+    reqJson<{ ok: boolean; license: ProgramLicense }>(`/api/storefront/programs/${programId}/trial`, {}, 'POST'),
 
   // Phase 8I: cloud AI provider configuration (HQ; key is write-only).
   getAiProviderConfig: () =>

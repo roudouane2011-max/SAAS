@@ -3611,6 +3611,9 @@ export const INITIAL_SEED = {
   supportTickets: [],
   aiAgents: [],
   aiFindings: [],
+  // Wave 9A — EL GOLEA DEV storefront catalog + trial licenses (seeded by ensureStorefrontStore)
+  storePrograms: [],
+  programLicenses: [],
   aiProviderConfig: null,
   notifyProviderConfig: null,
   platformPromos: [],

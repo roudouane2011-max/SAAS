@@ -32,6 +32,7 @@ const VipOperationsView = lazy(() => import('./components/VipOperationsView').th
 const LaunchCenterView = lazy(() => import('./components/LaunchCenterView').then((m) => ({ default: m.LaunchCenterView })));
 const DevCenterView = lazy(() => import('./components/DevCenterView').then((m) => ({ default: m.DevCenterView })));
 const AiEngineeringView = lazy(() => import('./components/AiEngineeringView').then((m) => ({ default: m.AiEngineeringView })));
+const DevStoreView = lazy(() => import('./components/DevStoreView').then((m) => ({ default: m.DevStoreView })));
 const CustomerPortalView = lazy(() => import('./components/CustomerPortalView').then((m) => ({ default: m.CustomerPortalView })));
 const AutoPartsView = lazy(() => import('./components/AutoPartsView').then((m) => ({ default: m.AutoPartsView })));
 const SaasRoadmapView = lazy(() => import('./components/SaasRoadmapView').then((m) => ({ default: m.SaasRoadmapView })));
@@ -573,6 +574,15 @@ export default function App() {
               <AiEngineeringView
                 state={state}
                 onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'dev_store' && (
+              <DevStoreView
+                state={state}
+                onToast={showToast}
+                onNavigate={setActiveTab}
+                onRequireAuth={() => setAuthModalOpen(true)}
               />
             )}
 
