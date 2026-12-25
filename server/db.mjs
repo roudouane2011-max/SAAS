@@ -1,15 +1,36 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { INITIAL_SEED } from './seed.mjs';
+import { hashPassword } from './auth.mjs';
 import { normalizeRole } from './rbac.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.resolve(__dirname, '../data');
+const IS_PROD = process.env.NODE_ENV === 'production';
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.resolve(__dirname, '../data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
 
 function cloneSeed() {
   return JSON.parse(JSON.stringify(INITIAL_SEED));
+}
+
+/**
+ * Production seed hardening (Wave 8T): a fresh production store must never
+ * ship with the published demo password (vip2026). Every seeded user gets a
+ * random password, printed ONCE to the server log for the operator.
+ * Development keeps the demo seed untouched.
+ */
+function secureSeed(seed) {
+  if (!IS_PROD) return seed;
+  const lines = [];
+  for (const u of seed.users || []) {
+    const pw = crypto.randomBytes(9).toString('base64url');
+    u.passwordHash = hashPassword(pw);
+    lines.push(`  ${u.email}  ->  ${pw}`);
+  }
+  console.warn('[security] Production seed initialized with RANDOM passwords (published demo password disabled). Save these credentials NOW — they will not be shown again:\n' + lines.join('\n'));
+  return seed;
 }
 
 /**
@@ -314,39 +335,54 @@ function migrateAndHydrate(raw) {
 }
 
 export function readStore() {
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    if (!fs.existsSync(STORE_PATH)) {
-      const seed = cloneSeed();
-      writeStore(seed);
-      return seed;
-    }
-    const raw = fs.readFileSync(STORE_PATH, 'utf-8');
-    const parsed = JSON.parse(raw);
-    const migrated = migrateAndHydrate(parsed);
-    if (Number(parsed?.schemaVersion || 0) < migrated.schemaVersion) {
-      writeStore(migrated);
-    }
-    return migrated;
-  } catch {
-    const seed = cloneSeed();
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  if (!fs.existsSync(STORE_PATH)) {
+    const seed = secureSeed(cloneSeed());
     writeStore(seed);
     return seed;
   }
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(STORE_PATH, 'utf-8'));
+  } catch (err) {
+    // Corrupted store (e.g. power loss mid-write): NEVER silently reseed in
+    // production — quarantine the corrupt file and refuse to start so the
+    // operator restores from backup. Development recovers with demo seed.
+    const quarantinePath = `${STORE_PATH}.corrupt-${Date.now()}`;
+    try { fs.renameSync(STORE_PATH, quarantinePath); } catch { /* ignore */ }
+    if (IS_PROD) {
+      console.error(`[security] FATAL: store.json is corrupt (${err.message}). Quarantined to ${quarantinePath}. Refusing to silently reseed in production — restore from backup and restart.`);
+      throw new Error(`store.json corrupt — quarantined to ${quarantinePath}; restore from backup`);
+    }
+    console.error(`[security] WARNING: store.json is corrupt (${err.message}). Quarantined to ${quarantinePath}; reseeding demo data (development mode).`);
+    const seed = secureSeed(cloneSeed());
+    writeStore(seed);
+    return seed;
+  }
+  const migrated = migrateAndHydrate(parsed);
+  if (Number(parsed?.schemaVersion || 0) < migrated.schemaVersion) {
+    writeStore(migrated);
+  }
+  return migrated;
 }
 
+let writeCounter = 0;
 export function writeStore(data) {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
-  fs.writeFileSync(STORE_PATH, JSON.stringify(data, null, 2), 'utf-8');
+  // Atomic write: serialize to a temp file, then rename over the store.
+  // A crash/power loss mid-write can never leave a truncated store.json.
+  const tmpPath = `${STORE_PATH}.${process.pid}.${++writeCounter}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf-8');
+  fs.renameSync(tmpPath, STORE_PATH);
   return data;
 }
 
 export function resetStore() {
-  const seed = cloneSeed();
+  const seed = secureSeed(cloneSeed());
   writeStore(seed);
   return seed;
 }

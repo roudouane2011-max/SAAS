@@ -837,8 +837,38 @@ app.get('/api/state', (req, res) => {
 
 // Reset demo data
 app.post('/api/reset', (req, res) => {
+  // Wave 8T: reset wipes the whole store — production requires a founder
+  // session AND ALLOW_RESET=true. Development keeps the unauthenticated
+  // convenience for local testing (audited either way).
+  let caller = null;
+  if (IS_PROD) {
+    const preStore = readStore();
+    const authCtx = extractAuthContext(req, preStore);
+    if (!authCtx.token) {
+      return res.status(401).json({ error: 'Reset requires a founder session in production (401)' });
+    }
+    if (authCtx.user?.role !== 'founder') {
+      return res.status(403).json({ error: 'Reset is restricted to the founder account in production (403)' });
+    }
+    if (process.env.ALLOW_RESET !== 'true') {
+      return res.status(403).json({ error: 'Reset is disabled in production (set ALLOW_RESET=true to enable)' });
+    }
+    caller = authCtx.user;
+  }
   const store = resetStore();
-  const authCtx = extractAuthContext(req, store) || extractAuthContext({ headers: {} }, store);
+  recordAudit(store, {
+    organizationId: 'tnt-founder',
+    user: caller || { id: 'anonymous-dev', email: 'anonymous@dev', role: 'founder' },
+    action: 'security.store_reset',
+    entity: 'store',
+    summaryAr: caller ? `إعادة تعيين المتجر بواسطة المؤسس ${caller.email}` : 'إعادة تعيين المتجر (وضع التطوير — اتصال مجهول)',
+    summaryFr: 'Réinitialisation du store',
+    summaryEn: 'Store reset',
+    details: { production: IS_PROD },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  const authCtx = extractAuthContext(req, store);
   res.json(buildHydratedResponse(store, authCtx, req));
 });
 
@@ -6841,7 +6871,14 @@ app.post('/api/billing/webhooks/chargily', (req, res) => {
   const sig = req.headers.signature || req.headers['x-chargily-signature'] || '';
   const secret = process.env.CHARGILY_WEBHOOK_SECRET;
 
-  if (secret && !verifyHmacSignature(raw, String(sig), secret)) {
+  // Wave 8T: never accept an unverifiable webhook in production — an
+  // unsigned forged "paid" callback must not activate subscriptions.
+  if (!secret) {
+    if (IS_PROD) {
+      return res.status(503).json({ error: 'Chargily webhook secret is not configured on the server (503)' });
+    }
+    console.warn('[webhook] WARNING: accepting UNVERIFIED Chargily webhook in development mode (CHARGILY_WEBHOOK_SECRET unset)');
+  } else if (!verifyHmacSignature(raw, String(sig), secret)) {
     return res.status(401).json({ error: 'Invalid Chargily webhook signature' });
   }
 
@@ -6869,7 +6906,13 @@ app.post('/api/billing/webhooks/stripe', (req, res) => {
   const sig = req.headers['stripe-signature'] || '';
   const secret = process.env.STRIPE_WEBHOOK_SECRET;
 
-  if (secret && !verifyHmacSignature(raw, String(sig), secret)) {
+  // Wave 8T: never accept an unverifiable webhook in production.
+  if (!secret) {
+    if (IS_PROD) {
+      return res.status(503).json({ error: 'Stripe webhook secret is not configured on the server (503)' });
+    }
+    console.warn('[webhook] WARNING: accepting UNVERIFIED Stripe webhook in development mode (STRIPE_WEBHOOK_SECRET unset)');
+  } else if (!verifyHmacSignature(raw, String(sig), secret)) {
     return res.status(401).json({ error: 'Invalid Stripe webhook signature' });
   }
 
@@ -9022,6 +9065,8 @@ async function startServer() {
   app.listen(PORT, HOST, async () => {
     const pgState = await initPostgresConnection();
     console.log(`✨ EL GOLEA CLOUD Platform (Multi-App Marketplace + BizFlow VIP + RBAC + Drizzle/PG16 [${pgState.mode}]) running at http://${HOST}:${PORT}`);
+    if (IS_PROD) console.log('[security] production mode — demo fallback OFF (unless ALLOW_DEMO_MODE=true), /api/reset locked, unsigned webhooks rejected, SESSION_SECRET enforced');
+    else console.log('[security] development mode — demo fallback ON, unsigned webhooks accepted with warnings. Never expose this mode publicly.');
   });
 }
 

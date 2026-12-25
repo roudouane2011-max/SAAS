@@ -65,6 +65,25 @@ export default function App() {
     setThemeMode(mode);
   }, []);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  // Phase 8T: sign-in gate shown when boot is rejected (production mode
+  // disables the instant-demo fallback, so /api/state answers 401).
+  const [gateEmail, setGateEmail] = useState('');
+  const [gatePassword, setGatePassword] = useState('');
+  const [gateBusy, setGateBusy] = useState(false);
+  const [gateError, setGateError] = useState<string | null>(null);
+  const handleGateLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setGateBusy(true);
+    setGateError(null);
+    try {
+      const res = await api.login(gateEmail, gatePassword);
+      setAuthCredentials(res.token, res.tenant.id);
+      window.location.reload();
+    } catch (err) {
+      setGateError(err instanceof Error ? err.message : 'فشل تسجيل الدخول');
+      setGateBusy(false);
+    }
+  };
   const [openAddClientOnMount, setOpenAddClientOnMount] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -274,16 +293,44 @@ export default function App() {
   }
 
   if (error || !state) {
+    const needsAuth = /401|authentication|sign in/i.test(error || '');
     return (
       <div
         className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center"
         style={{ background: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
       >
         <AlertCircle className="w-10 h-10 text-rose-400" />
-        <div className="text-lg font-bold">{error || 'تعذر تحميل المنصة'}</div>
-        <button onClick={() => window.location.reload()} className="px-5 py-2.5 rounded-xl text-sm vip-btn-primary">
-          إعادة المحاولة
-        </button>
+        <div className="text-lg font-bold">{needsAuth ? 'تسجيل الدخول مطلوب للمتابعة' : (error || 'تعذر تحميل المنصة')}</div>
+        {needsAuth ? (
+          <form onSubmit={handleGateLogin} className="flex w-full max-w-xs flex-col gap-2">
+            <input
+              type="email"
+              required
+              value={gateEmail}
+              onChange={(e) => setGateEmail(e.target.value)}
+              placeholder="البريد الإلكتروني"
+              className="vip-input px-3 py-2.5 rounded-xl text-sm"
+              dir="ltr"
+            />
+            <input
+              type="password"
+              required
+              value={gatePassword}
+              onChange={(e) => setGatePassword(e.target.value)}
+              placeholder="كلمة المرور"
+              className="vip-input px-3 py-2.5 rounded-xl text-sm"
+              dir="ltr"
+            />
+            <button type="submit" disabled={gateBusy} className="px-5 py-2.5 rounded-xl text-sm vip-btn-primary">
+              {gateBusy ? 'جارٍ تسجيل الدخول…' : 'تسجيل الدخول'}
+            </button>
+            {gateError && <div className="text-xs text-rose-400">{gateError}</div>}
+          </form>
+        ) : (
+          <button onClick={() => window.location.reload()} className="px-5 py-2.5 rounded-xl text-sm vip-btn-primary">
+            إعادة المحاولة
+          </button>
+        )}
       </div>
     );
   }

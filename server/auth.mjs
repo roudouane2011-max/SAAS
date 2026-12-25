@@ -1,7 +1,31 @@
 import crypto from 'node:crypto';
 import { hasPermission, normalizeRole } from './rbac.mjs';
 
-const SESSION_SECRET = process.env.SESSION_SECRET || 'bizflow-nokhba-vip-saas-secret-2026-dz';
+const IS_PROD = process.env.NODE_ENV === 'production';
+
+/**
+ * Session signing secret (Wave 8T security hardening):
+ * - Production: SESSION_SECRET env var is MANDATORY (min 16 chars) — the
+ *   server refuses to start with a forgeable fallback secret.
+ * - Development: an ephemeral per-process secret is generated, so tokens
+ *   cannot be forged with any published/default value (they die on restart).
+ */
+const SESSION_SECRET = (() => {
+  const fromEnv = process.env.SESSION_SECRET || '';
+  if (fromEnv.length >= 16) return fromEnv;
+  if (IS_PROD) {
+    throw new Error('[security] SESSION_SECRET (min 16 chars) is required in production — refusing to start with a default secret.');
+  }
+  console.warn('[security] SESSION_SECRET not set — using an ephemeral per-process secret (development only; tokens invalidate on restart).');
+  return crypto.randomBytes(32).toString('hex');
+})();
+
+// Instant-demo fallback (no-token founder session) is a DEV convenience only.
+// Production disables it unless ALLOW_DEMO_MODE=true is set explicitly.
+const DEMO_MODE_ENABLED = process.env.ALLOW_DEMO_MODE === 'true' || !IS_PROD;
+if (IS_PROD && DEMO_MODE_ENABLED) {
+  console.warn('[security] WARNING: demo mode is ENABLED in production (ALLOW_DEMO_MODE=true) — unauthenticated visitors receive a founder demo session. Disable before exposing this server.');
+}
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 export function hashPassword(password) {
@@ -171,8 +195,9 @@ export function extractAuthContext(req, store) {
     }
   }
 
-  // Instant Demo Mode Fallback (only when no explicit Bearer token is sent)
-  if (!token && !forbidden) {
+  // Instant Demo Mode Fallback (DEV ONLY — see DEMO_MODE_ENABLED; in
+  // production an unauthenticated request is rejected, never promoted).
+  if (!token && !forbidden && DEMO_MODE_ENABLED) {
     const defaultTenant =
       (requestedOrgId && (store.tenants || []).find((t) => t.id === requestedOrgId)) ||
       (store.tenants || []).find((t) => t.id === 'tnt-founder') ||
@@ -199,6 +224,9 @@ export function extractAuthContext(req, store) {
       locale: store.settings?.language || 'ar',
       isDemoSession: true,
     };
+  } else if (!token && !forbidden) {
+    unauthorized = true;
+    forbiddenReason = 'Authentication required — please sign in to continue (401)';
   }
 
   const userOrganizations = getUserAccessibleOrganizations(store, user).map((entry) => ({

@@ -26,6 +26,9 @@ if [ ! -f dist/index.html ]; then
   npm run build
 fi
 
+[ -f .local-secret ] || node -e "require('fs').writeFileSync('.local-secret', require('crypto').randomBytes(24).toString('hex'))"
+export SESSION_SECRET="$(cat .local-secret)"
+echo "Local session secret loaded from .local-secret (keep it private - changing it signs everyone out)."
 export NODE_ENV=production
 export PORT="${PORT:-3000}"
 echo "[3/3] Starting server..."
