@@ -143,6 +143,14 @@ import {
   listOutboxForTenant,
 } from './notifications.mjs';
 import {
+  NOTIFY_CHANNELS,
+  ensureNotifyStore,
+  getPublicNotifyConfig,
+  saveNotifyChannelConfig,
+  clearNotifyChannel,
+  testNotifyChannel,
+} from './notifyProvider.mjs';
+import {
   applyMarketQuickSale,
   applySchoolTuition,
   ensureSyncStore,
@@ -2644,7 +2652,7 @@ app.get('/api/notifications/channels/status', (req, res) => {
   ensureNotificationsStore(store);
   res.json({
     ok: true,
-    channels: getChannelsConfig(),
+    channels: getChannelsConfig(store),
     templates: NOTIFICATION_TEMPLATES.map((t) => ({ key: t.key, labelAr: t.labelAr, labelEn: t.labelEn, labelFr: t.labelFr, variables: t.variables })),
     outbox: listOutboxForTenant(store, authCtx.tenant.id),
   });
@@ -2667,11 +2675,13 @@ app.post('/api/notifications/send', async (req, res) => {
   const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
   if (!authCtx) return;
   if (!authCtx.token) return res.status(401).json({ error: 'Notification sending requires an authenticated session (401).' });
-  const { channel, phone, templateKey, locale = 'ar', variables = {}, idempotencyKey } = req.body || {};
+  const { channel, phone, email, subject, templateKey, locale = 'ar', variables = {}, idempotencyKey } = req.body || {};
   const result = await dispatchNotification(store, {
     tenantId: authCtx.tenant.id,
     channel,
     phoneRaw: phone,
+    email,
+    subject,
     templateKey,
     locale,
     variables,
@@ -2690,7 +2700,7 @@ app.post('/api/notifications/send', async (req, res) => {
     summaryAr: `إشعار ${channel} (${templateKey}) — الحالة: ${record.status}${deduped ? ' (مكرر — أُعيد السجل نفسه)' : ''}`,
     summaryFr: `Notification ${channel} (${templateKey}) — ${record.status}`,
     summaryEn: `Notification ${channel} (${templateKey}) — status ${record.status}${deduped ? ' (deduped)' : ''}`,
-    details: { outboxId: record.id, channel, templateKey, status: record.status, deduped, phoneMasked: `***${String(record.phone || '').slice(-2)}` },
+    details: { outboxId: record.id, channel, templateKey, status: record.status, deduped, phoneMasked: `***${String(record.phone || '').slice(-2)}`, recipientMasked: record.email ? `***@${String(record.email).split('@')[1] || ''}` : `***${String(record.phone || '').slice(-2)}`, providerName: record.providerName, providerSource: record.providerSource },
     ip: getClientIp(req),
   });
   writeStore(store);
@@ -3136,6 +3146,113 @@ app.post('/api/ai-provider/test', async (req, res) => {
     sample: called.ok ? String(called.answer).slice(0, 120) : undefined,
     error: called.ok ? undefined : called.error,
   });
+});
+
+// Phase 8N — Real notification providers (HQ-only). Secrets are write-only:
+// responses carry only masked hints (••••last4) and audits never include them.
+function requireNotifyHq(req, res) {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return null;
+  if (!authCtx.token) {
+    res.status(401).json({ error: 'Notification providers require an authenticated session (401).' });
+    return null;
+  }
+  if (authCtx.tenant.id !== 'tnt-founder') {
+    res.status(403).json({ error: 'إعدادات قنوات الإشعارات لفريق EL GOLEA فقط (403)' });
+    return null;
+  }
+  return { store, authCtx };
+}
+
+app.get('/api/notify-provider/config', (req, res) => {
+  const ctx = requireNotifyHq(req, res);
+  if (!ctx) return;
+  const { store } = ctx;
+  ensureNotifyStore(store);
+  writeStore(store);
+  res.json({ ok: true, config: getPublicNotifyConfig(store) });
+});
+
+app.put('/api/notify-provider/:channel', (req, res) => {
+  const ctx = requireNotifyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  const channel = String(req.params.channel || '');
+  let saved;
+  try {
+    saved = saveNotifyChannelConfig(store, channel, req.body || {}, authCtx.user.email || 'hq');
+  } catch (err) {
+    return res.status(err.status || 400).json({ error: err.message || 'إعدادات قناة غير صالحة (400)' });
+  }
+  const pub = saved.channels[channel];
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'notify.provider_saved',
+    entity: 'notify_provider',
+    entityId: channel,
+    summaryAr: `تحديث قناة إشعارات ${channel} (${pub.provider}/${pub.source}) — الأسرار محمية ولا تظهر`,
+    summaryFr: `Canal de notification ${channel} mis à jour (${pub.provider})`,
+    summaryEn: `Notification channel ${channel} updated (${pub.provider}) — secrets protected`,
+    details: { channel, provider: pub.provider, configured: pub.configured, source: pub.source },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, config: saved });
+});
+
+app.delete('/api/notify-provider/:channel', (req, res) => {
+  const ctx = requireNotifyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  const channel = String(req.params.channel || '');
+  let saved;
+  try {
+    saved = clearNotifyChannel(store, channel, authCtx.user.email || 'hq');
+  } catch (err) {
+    return res.status(err.status || 400).json({ error: err.message || 'قناة غير صالحة (400)' });
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'notify.provider_cleared',
+    entity: 'notify_provider',
+    entityId: channel,
+    summaryAr: `مسح قناة الإشعارات ${channel} — العودة للوضع الصندوقي الصادق`,
+    summaryFr: `Canal de notification ${channel} effacé`,
+    summaryEn: `Notification channel ${channel} cleared — back to honest sandbox`,
+    details: { channel },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, config: saved });
+});
+
+app.post('/api/notify-provider/:channel/test', async (req, res) => {
+  const ctx = requireNotifyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  const channel = String(req.params.channel || '');
+  if (!NOTIFY_CHANNELS.includes(channel)) {
+    return res.status(400).json({ ok: false, error: 'قناة غير معروفة (400)' });
+  }
+  const started = Date.now();
+  const result = await testNotifyChannel(store, channel, req.body?.target);
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'notify.test_sent',
+    entity: 'notify_provider',
+    entityId: channel,
+    summaryAr: `اختبار إرسال قناة ${channel} — ${result.ok ? 'نجح' : 'فشل'}`,
+    summaryFr: `Test d'envoi canal ${channel} — ${result.ok ? 'OK' : 'échec'}`,
+    summaryEn: `Channel ${channel} test send — ${result.ok ? 'succeeded' : 'failed'}`,
+    details: { channel, ok: result.ok, provider: result.provider || null },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: result.ok, ref: result.ref, error: result.error, latencyMs: Date.now() - started, channel, provider: result.provider, source: result.source });
 });
 
 // Phase 8K — Public customer pricing (read-only catalog + pure-math quote &
