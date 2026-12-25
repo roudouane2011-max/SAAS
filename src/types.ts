@@ -25,6 +25,7 @@ export type NavTab =
   | 'dev_center'
   | 'ai_engineering'
   | 'dev_store'
+  | 'my_programs'
   | 'portal'
   | 'auto_parts'
   | 'roadmap'
@@ -1794,6 +1795,15 @@ export interface ProgramLicense {
   endsAt: string;
   deviceLabel: string | null;
   createdAt: string;
+}
+
+export interface MyProgramLicense extends ProgramLicense {
+  program: StoreProgram | null;
+  effectiveStatus: string;
+  daysRemaining: number;
+  deviceBoundAt?: string | null;
+  transferCount?: number;
+  lastTransferredAt?: string | null;
 }
 
 export interface AiFinding {

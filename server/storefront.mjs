@@ -19,6 +19,9 @@
  */
 
 export const TRIAL_DAYS = 14;
+/* Wave 9B: device transfers per license are capped to protect the license
+   (the approved model: "عدد مرات النقل مضبوط لحماية الترخيص"). */
+export const LICENSE_TRANSFER_LIMIT = 3;
 export const STORE_CATEGORIES = ['تجارة', 'صحة', 'تجهيز وبناء'];
 
 export class StorefrontError extends Error {
@@ -143,8 +146,80 @@ export function startProgramTrial(store, { programId, tenantId, userEmail = '' }
     startedAt: new Date(now).toISOString(),
     endsAt: new Date(now + TRIAL_DAYS * 86400000).toISOString(),
     deviceLabel: null,
+    deviceBoundAt: null,
+    transferCount: 0,
+    lastTransferredAt: null,
     createdAt: new Date(now).toISOString(),
   };
   store.programLicenses.unshift(license);
+  return license;
+}
+
+/* ---------------- Wave 9B — customer account (licenses/devices) ---------------- */
+
+export function effectiveLicenseStatus(license, now = Date.now()) {
+  if ((license.status === 'trial' || license.status === 'active') && Date.parse(license.endsAt) <= now) return 'expired';
+  return license.status;
+}
+
+export function licenseDaysRemaining(license, now = Date.now()) {
+  const ms = Date.parse(license.endsAt) - now;
+  return Number.isFinite(ms) ? Math.max(0, Math.ceil(ms / 86400000)) : 0;
+}
+
+/**
+ * Tenant-scoped license list for the customer account, joined with the
+ * program record and read-computed status (a trial past endsAt reads as
+ * 'expired' without mutating the stored record — 9C reads the same shape).
+ */
+export function listTenantLicenses(store, tenantId) {
+  ensureStorefrontStore(store);
+  const byId = new Map(store.storePrograms.map((p) => [p.id, p]));
+  const now = Date.now();
+  return store.programLicenses
+    .filter((l) => l.tenantId === tenantId)
+    .map((l) => ({
+      ...l,
+      transferCount: Number(l.transferCount || 0),
+      program: byId.get(l.programId) ? { ...byId.get(l.programId) } : null,
+      effectiveStatus: effectiveLicenseStatus(l, now),
+      daysRemaining: licenseDaysRemaining(l, now),
+    }));
+}
+
+function findOwnedLicense(store, licenseId, tenantId) {
+  return store.programLicenses.find((l) => l.id === licenseId && l.tenantId === tenantId) || null;
+}
+
+export function linkLicenseDevice(store, { licenseId, tenantId, deviceLabel } = {}) {
+  ensureStorefrontStore(store);
+  const label = String(deviceLabel || '').trim();
+  if (!label) throw new StorefrontError('device_label_required', 'deviceLabel is required');
+  const license = findOwnedLicense(store, licenseId, tenantId);
+  if (!license) throw new StorefrontError('license_not_found', `Unknown license: ${licenseId}`);
+  if (license.deviceLabel) throw new StorefrontError('device_already_bound', 'License already bound — use transfer');
+  license.deviceLabel = label;
+  license.deviceBoundAt = new Date().toISOString();
+  if (license.transferCount === undefined) license.transferCount = 0;
+  return license;
+}
+
+export function transferLicenseDevice(store, { licenseId, tenantId, deviceLabel } = {}) {
+  ensureStorefrontStore(store);
+  const label = String(deviceLabel || '').trim();
+  if (!label) throw new StorefrontError('device_label_required', 'deviceLabel is required');
+  const license = findOwnedLicense(store, licenseId, tenantId);
+  if (!license) throw new StorefrontError('license_not_found', `Unknown license: ${licenseId}`);
+  if (!license.deviceLabel) throw new StorefrontError('device_not_bound', 'License has no bound device — link first');
+  license.transferCount = Number(license.transferCount || 0);
+  if (license.transferCount >= LICENSE_TRANSFER_LIMIT) {
+    const err = new StorefrontError('transfer_limit_reached', 'Transfer limit reached for this license');
+    err.license = license;
+    throw err;
+  }
+  license.deviceLabel = label;
+  license.deviceBoundAt = new Date().toISOString();
+  license.transferCount += 1;
+  license.lastTransferredAt = license.deviceBoundAt;
   return license;
 }

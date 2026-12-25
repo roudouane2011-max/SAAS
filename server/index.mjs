@@ -208,6 +208,10 @@ import {
   listStorefrontPrograms,
   getStorefrontProgram,
   startProgramTrial,
+  listTenantLicenses,
+  linkLicenseDevice,
+  transferLicenseDevice,
+  LICENSE_TRANSFER_LIMIT,
   StorefrontError,
   STORE_CATEGORIES,
   TRIAL_DAYS,
@@ -3398,6 +3402,56 @@ app.post('/api/storefront/programs/:id/trial', (req, res) => {
   writeStore(store);
   res.status(201).json({ ok: true, license });
 });
+
+// Wave 9B — customer account: my licenses (tenant-scoped), device link and
+// capped device transfer. Guests get 401; another tenant's license reads as
+// not-found (no existence leak). Invoices/downloads sections read the same
+// license set; real purchases flip records to 'active' in 9E.
+app.get('/api/storefront/my-licenses', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'حساب الزبون يتطلب تسجيل الدخول (401)' });
+  if (ensureStorefrontStore(store)) writeStore(store);
+  res.json({ ok: true, licenses: listTenantLicenses(store, authCtx.tenant.id), transferLimit: LICENSE_TRANSFER_LIMIT });
+});
+
+function handleStorefrontDeviceAction(req, res, mode) {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'حساب الزبون يتطلب تسجيل الدخول (401)' });
+  const deviceLabel = String(req.body?.deviceLabel || '').trim();
+  let license;
+  try {
+    license = mode === 'link'
+      ? linkLicenseDevice(store, { licenseId: req.params.id, tenantId: authCtx.tenant.id, deviceLabel })
+      : transferLicenseDevice(store, { licenseId: req.params.id, tenantId: authCtx.tenant.id, deviceLabel });
+  } catch (err) {
+    if (err instanceof StorefrontError && err.code === 'device_label_required') return res.status(400).json({ error: 'اسم الجهاز مطلوب (400)' });
+    if (err instanceof StorefrontError && err.code === 'license_not_found') return res.status(404).json({ error: 'الترخيص غير موجود (404)' });
+    if (err instanceof StorefrontError && (err.code === 'device_already_bound' || err.code === 'device_not_bound')) return res.status(409).json({ error: 'حالة الجهاز الحالية لا تسمح بهذا الإجراء (409)', license: err.license || null });
+    if (err instanceof StorefrontError && err.code === 'transfer_limit_reached') return res.status(409).json({ error: 'بلغت حد نقل الترخيص (409)', license: err.license, transferLimit: LICENSE_TRANSFER_LIMIT });
+    throw err;
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: mode === 'link' ? 'storefront.device_linked' : 'storefront.device_transferred',
+    entity: 'program_license',
+    entityId: license.id,
+    summaryAr: mode === 'link' ? `ربط الترخيص ${license.programId} بالجهاز «${license.deviceLabel}»` : `نقل ترخيص ${license.programId} إلى الجهاز «${license.deviceLabel}» (${license.transferCount}/${LICENSE_TRANSFER_LIMIT})`,
+    summaryFr: mode === 'link' ? `Licence ${license.programId} liée à « ${license.deviceLabel} »` : `Licence ${license.programId} transférée vers « ${license.deviceLabel} » (${license.transferCount}/${LICENSE_TRANSFER_LIMIT})`,
+    summaryEn: mode === 'link' ? `Licensed ${license.programId} bound to "${license.deviceLabel}"` : `License ${license.programId} transferred to "${license.deviceLabel}" (${license.transferCount}/${LICENSE_TRANSFER_LIMIT})`,
+    details: { programId: license.programId, licenseId: license.id, deviceLabel: license.deviceLabel, transferCount: license.transferCount },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, license, transferLimit: LICENSE_TRANSFER_LIMIT });
+}
+
+app.post('/api/storefront/licenses/:id/device', (req, res) => handleStorefrontDeviceAction(req, res, 'link'));
+app.post('/api/storefront/licenses/:id/transfer', (req, res) => handleStorefrontDeviceAction(req, res, 'transfer'));
 
 // Phase 8I — Cloud AI Provider config (HQ-only). The API key is write-only:
 // responses carry only a masked hint (••••last4) and audits never include it.

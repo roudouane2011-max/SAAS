@@ -55,6 +55,7 @@ import type {
   AiEngineeringStatus,
   StoreProgram,
   ProgramLicense,
+  MyProgramLicense,
   AiProviderPublicConfig, NotifyProviderPublicConfig, DevCenterOverview, DevAuditPage, PortalSubscription, AutoPartsOverview, AutoPart, AutoVehicle, AutoPartSale,
   PricingCatalog,
   PricingQuote,
@@ -1428,6 +1429,14 @@ export const api = {
     ),
   startProgramTrial: (programId: string) =>
     reqJson<{ ok: boolean; license: ProgramLicense }>(`/api/storefront/programs/${programId}/trial`, {}, 'POST'),
+  getMyLicenses: () =>
+    fetch('/api/storefront/my-licenses', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; licenses: MyProgramLicense[]; transferLimit: number }>(r)
+    ),
+  linkLicenseDevice: (licenseId: string, deviceLabel: string) =>
+    reqJson<{ ok: boolean; license: ProgramLicense; transferLimit: number }>(`/api/storefront/licenses/${licenseId}/device`, { deviceLabel }, 'POST'),
+  transferLicenseDevice: (licenseId: string, deviceLabel: string) =>
+    reqJson<{ ok: boolean; license: ProgramLicense; transferLimit: number }>(`/api/storefront/licenses/${licenseId}/transfer`, { deviceLabel }, 'POST'),
 
   // Phase 8I: cloud AI provider configuration (HQ; key is write-only).
   getAiProviderConfig: () =>
