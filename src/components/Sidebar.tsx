@@ -25,6 +25,7 @@ import {
   BookOpen,
   BrainCircuit,
   Rocket,
+  Code2,
   BadgePercent,
 } from 'lucide-react';
 import type { AppState, NavTab } from '../types';
@@ -232,6 +233,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           labelEn: 'Field Launch Center Phase 7',
           icon: <Rocket className="w-[17px] h-[17px]" />,
           badge: `${(state.launchPilots || []).filter((p) => p.status === 'active_pilot').length || 0}/15`,
+        },
+        {
+          id: 'dev_center',
+          labelAr: 'مركز التطوير',
+          labelFr: 'Centre Développement',
+          labelEn: 'Developer Center',
+          icon: <Code2 className="w-[17px] h-[17px]" />,
+          badge: '8P',
         },
         {
           id: 'roadmap',

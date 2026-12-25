@@ -28,6 +28,7 @@ import { VipBillingView } from './components/VipBillingView';
 import { PricingView } from './components/PricingView';
 import { VipOperationsView } from './components/VipOperationsView';
 import { LaunchCenterView } from './components/LaunchCenterView';
+import { DevCenterView } from './components/DevCenterView';
 import { SaasRoadmapView } from './components/SaasRoadmapView';
 import { VipBrandStudioView } from './components/VipBrandStudioView';
 import { VipMemberModal } from './components/VipMemberModal';
@@ -469,6 +470,14 @@ export default function App() {
 
             {activeTab === 'launch_center' && (
               <LaunchCenterView
+                state={state}
+                onFullState={handleFullState}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'dev_center' && (
+              <DevCenterView
                 state={state}
                 onFullState={handleFullState}
                 onToast={showToast}
