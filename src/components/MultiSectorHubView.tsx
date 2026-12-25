@@ -83,16 +83,16 @@ export const MultiSectorHubView: React.FC<HubProps> = ({
     },
     {
       tab: 'retail',
-      titleAr: 'التجارة والمحلات و POS الشامل (مطاعم، ملابس، حلويات، خردوات...)',
-      titleEn: 'Universal Commerce & POS (Restaurants, Clothing, Pastry, Grocery...)',
-      descAr: 'نقطة بيع متكيفة لكل أنواع التجارة والمحلات، عروض أسعار ومشتريات موردين، وطباعة حرارية 80mm وفاتورة A4 جبائية',
-      descEn: 'Adaptive POS for all shops & commerce verticals, quotes, supplier restock, 80mm & A4 tax invoices',
+      titleAr: 'التجارة والمحلات و POS الشامل (مكتبات، هواتف وتصليحها، جملة، تقسيط، مطاعم، ملابس...)',
+      titleEn: 'Universal Commerce & POS (Bookstores, Phones & Repair, Wholesale, Installments, Restaurants...)',
+      descAr: 'نقطة بيع متكيفة لكل أنواع التجارة والمحلات: مكتبات، بيع الهواتف وتصليحها بـ IMEI، بيع بالجملة والتقسيط، إدارة المخزون والفروع، عروض أسعار ومشتريات، وطباعة 80mm و A4',
+      descEn: 'Adaptive POS for bookstores, mobile phone sales & repair (IMEI), wholesale, installments, multi-branch inventory, quotes, 80mm & A4 tax invoices',
       metricLabelAr: 'مبيعات التجارة',
       metricLabelEn: 'Commerce Sales',
       metricValue: formatMoney(metrics.retailTotalSalesUsd, currency, lang),
       icon: <Store className="w-6 h-6" />,
-      badgeAr: 'كل أنواع المحلات',
-      badgeEn: 'All Shops & POS',
+      badgeAr: '11 قطاعاً + تقسيط ومخزون',
+      badgeEn: '11 Verticals + Inventory',
     },
     {
       tab: 'accounting',
@@ -330,8 +330,8 @@ export const MultiSectorHubView: React.FC<HubProps> = ({
             <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
               {t(
                 lang,
-                'المطاعم والمقاهي، محلات الملابس والأزياء، محلات الحلويات والمخابز، الخردوات والبقالة، مواد البناء، الإلكترونيات، العطور، الجملة، وأي محل تجاري تريده — بكتالوج ونقطة بيع متكيفة تلقائياً.',
-                'Restaurants & cafés, clothing & fashion stores, pastry & bakeries, grocery & hardware, electronics, cosmetics, wholesale, and any custom shop — adaptive catalog & POS built in.'
+                'المكتبات والقرطاسية، محلات بيع الهواتف وتصليحها، محلات البيع بالجملة والتقسيط، إدارة المخزون والفروع، المطاعم والمقاهي، الملابس والأزياء، الحلويات، الخردوات والبقالة، مواد البناء، الإلكترونيات، العطور، وأي محل تجاري تريده — بكتالوج ونقطة بيع متكيفة تلقائياً.',
+                'Bookstores & stationery, mobile phone sales & repair workshops, wholesale & installment sales, multi-branch inventory management, restaurants, clothing, pastry, grocery, hardware, electronics, cosmetics & any custom shop.'
               )}
             </p>
           </div>

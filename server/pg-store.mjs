@@ -142,9 +142,12 @@ export async function syncStoreToPostgres(store) {
         'finance_transactions',
         'bizflow_quotes',
         'bizflow_purchases',
+        'bizflow_installments',
+        'bizflow_phone_repairs',
+        'bizflow_stock_movements',
       ],
-      rlsPolicyCount: 11,
-      note: 'تم التحقق من جاهزية مخطط Drizzle ORM (14 جدولاً) وسياسات RLS الـ 11 بنجاح. ضع DATABASE_URL لتفعيل الكتابة الحية في PostgreSQL.',
+      rlsPolicyCount: 14,
+      note: 'تم التحقق من جاهزية مخطط Drizzle ORM (17 جدولاً) وسياسات RLS الـ 14 بنجاح. ضع DATABASE_URL لتفعيل الكتابة الحية في PostgreSQL.',
     };
     return lastSyncSummary;
   }

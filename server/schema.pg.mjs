@@ -347,3 +347,95 @@ export const bizflowPurchases = pgTable(
     uniqueIndex('uq_purchases_org_no').on(t.organizationId, t.purchaseNo),
   ]
 );
+
+export const bizflowInstallments = pgTable(
+  'bizflow_installments',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    planNo: text('plan_no').notNull(),
+    saleId: text('sale_id'),
+    invoiceNo: text('invoice_no'),
+    contactId: text('contact_id').references(() => crmContacts.id, { onDelete: 'set null' }),
+    clientName: text('client_name').notNull(),
+    clientPhone: text('client_phone'),
+    titleAr: text('title_ar').notNull(),
+    productNameAr: text('product_name_ar').notNull(),
+    verticalType: text('vertical_type').notNull().default('wholesale'),
+    totalAmountUsd: numeric('total_amount_usd', { precision: 14, scale: 2 }).notNull().default('0'),
+    downPaymentUsd: numeric('down_payment_usd', { precision: 14, scale: 2 }).notNull().default('0'),
+    paidAmountUsd: numeric('paid_amount_usd', { precision: 14, scale: 2 }).notNull().default('0'),
+    remainingUsd: numeric('remaining_usd', { precision: 14, scale: 2 }).notNull().default('0'),
+    installmentsCount: integer('installments_count').notNull().default(3),
+    installmentAmountUsd: numeric('installment_amount_usd', { precision: 14, scale: 2 }).notNull().default('0'),
+    paidInstallmentsCount: integer('paid_installments_count').notNull().default(0),
+    nextDueDate: date('next_due_date'),
+    status: text('status').notNull().default('active'),
+    paymentHistory: jsonb('payment_history').notNull().default([]),
+    notes: text('notes'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_installments_org').on(t.organizationId, t.createdAt),
+    uniqueIndex('uq_installments_org_no').on(t.organizationId, t.planNo),
+  ]
+);
+
+export const bizflowPhoneRepairs = pgTable(
+  'bizflow_phone_repairs',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    ticketNo: text('ticket_no').notNull(),
+    contactId: text('contact_id').references(() => crmContacts.id, { onDelete: 'set null' }),
+    clientName: text('client_name').notNull(),
+    clientPhone: text('client_phone'),
+    deviceModel: text('device_model').notNull(),
+    imei: text('imei'),
+    faultDescription: text('fault_description').notNull(),
+    repairCostUsd: numeric('repair_cost_usd', { precision: 14, scale: 2 }).notNull().default('0'),
+    partsCostUsd: numeric('parts_cost_usd', { precision: 14, scale: 2 }).notNull().default('0'),
+    advanceDepositUsd: numeric('advance_deposit_usd', { precision: 14, scale: 2 }).notNull().default('0'),
+    warrantyDays: integer('warranty_days').notNull().default(30),
+    technicianName: text('technician_name').notNull().default('فني الصيانة'),
+    status: text('status').notNull().default('received'),
+    spareProductId: text('spare_product_id').references(() => catalogItems.id, { onDelete: 'set null' }),
+    deliveredInvoiceNo: text('delivered_invoice_no'),
+    notes: text('notes'),
+    deliveredAt: date('delivered_at'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_repairs_org').on(t.organizationId, t.createdAt),
+    uniqueIndex('uq_repairs_org_no').on(t.organizationId, t.ticketNo),
+  ]
+);
+
+export const bizflowStockMovements = pgTable(
+  'bizflow_stock_movements',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    productId: text('product_id').references(() => catalogItems.id, { onDelete: 'set null' }),
+    productNameAr: text('product_name_ar').notNull(),
+    sku: text('sku').notNull(),
+    type: text('type').notNull(),
+    qty: numeric('qty', { precision: 12, scale: 3 }).notNull().default('0'),
+    previousStock: numeric('previous_stock', { precision: 12, scale: 3 }).notNull().default('0'),
+    newStock: numeric('new_stock', { precision: 12, scale: 3 }).notNull().default('0'),
+    branchId: text('branch_id').references(() => branches.id, { onDelete: 'set null' }),
+    fromBranchId: text('from_branch_id').references(() => branches.id, { onDelete: 'set null' }),
+    toBranchId: text('to_branch_id').references(() => branches.id, { onDelete: 'set null' }),
+    reason: text('reason').notNull(),
+    unitCostUsd: numeric('unit_cost_usd', { precision: 14, scale: 2 }),
+    createdBy: text('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('idx_stock_mov_org').on(t.organizationId, t.createdAt)]
+);

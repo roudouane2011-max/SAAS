@@ -51,6 +51,11 @@ function migrateAndHydrate(raw) {
     'clinicAppointments',
     'customSectors',
     'paymentTransactions',
+    'bizflowQuotes',
+    'bizflowPurchases',
+    'bizflowInstallments',
+    'bizflowPhoneRepairs',
+    'bizflowStockMovements',
   ];
   for (const key of arrayKeys) {
     if (!Array.isArray(raw[key])) {
@@ -138,6 +143,20 @@ function migrateAndHydrate(raw) {
   const purchaseIds = new Set((merged.bizflowPurchases || []).map((p) => p.id));
   for (const sp of seed.bizflowPurchases || []) {
     if (!purchaseIds.has(sp.id)) merged.bizflowPurchases.push(sp);
+  }
+
+  // Additive merge of Installments, Phone Repairs & Stock Movements (v5 -> v6)
+  const instIds = new Set((merged.bizflowInstallments || []).map((x) => x.id));
+  for (const si of seed.bizflowInstallments || []) {
+    if (!instIds.has(si.id)) merged.bizflowInstallments.push(si);
+  }
+  const repIds = new Set((merged.bizflowPhoneRepairs || []).map((x) => x.id));
+  for (const sr of seed.bizflowPhoneRepairs || []) {
+    if (!repIds.has(sr.id)) merged.bizflowPhoneRepairs.push(sr);
+  }
+  const stkIds = new Set((merged.bizflowStockMovements || []).map((x) => x.id));
+  for (const ss of seed.bizflowStockMovements || []) {
+    if (!stkIds.has(ss.id)) merged.bizflowStockMovements.push(ss);
   }
 
   // Ensure every retailProduct has universal commerce defaults without wiping custom fields

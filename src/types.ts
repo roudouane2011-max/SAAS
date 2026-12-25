@@ -478,8 +478,14 @@ export interface RetailProduct {
   menuSection?: string;
   prepMinutes?: number;
   wholesalePriceUsd?: number;
+  minWholesaleQty?: number;
   barcode?: string;
   batchExpiry?: string;
+  isbn?: string;
+  authorOrBrand?: string;
+  imei?: string;
+  warrantyMonths?: number;
+  branchStocks?: Record<string, number>;
 }
 
 export interface RetailSaleItemLine {
@@ -523,6 +529,87 @@ export interface RetailSale {
   storeTaxId?: string;
   storeRc?: string;
   storeAddressAr?: string;
+  installmentPlanId?: string;
+  createdAt: string;
+}
+
+export interface InstallmentPaymentRecord {
+  id: string;
+  amountUsd: number;
+  method: 'cash' | 'cib' | 'edahabia' | 'card';
+  paidAt: string;
+  note?: string;
+}
+
+export interface BizFlowInstallment {
+  id: string;
+  organizationId: string;
+  planNo: string;
+  saleId?: string;
+  invoiceNo?: string;
+  clientId?: string;
+  clientName: string;
+  clientPhone?: string;
+  titleAr: string;
+  productNameAr: string;
+  verticalType?: CommerceVerticalId;
+  totalAmountUsd: number;
+  downPaymentUsd: number;
+  paidAmountUsd: number;
+  remainingUsd: number;
+  installmentsCount: number;
+  installmentAmountUsd: number;
+  paidInstallmentsCount: number;
+  nextDueDate: string;
+  status: 'active' | 'completed' | 'overdue' | 'cancelled';
+  paymentHistory: InstallmentPaymentRecord[];
+  notes?: string;
+  createdAt: string;
+}
+
+export type PhoneRepairStatus = 'received' | 'diagnosing' | 'repairing' | 'ready' | 'delivered' | 'cancelled';
+
+export interface BizFlowPhoneRepair {
+  id: string;
+  organizationId: string;
+  ticketNo: string;
+  clientId?: string;
+  clientName: string;
+  clientPhone?: string;
+  deviceModel: string;
+  imei?: string;
+  faultDescription: string;
+  repairCostUsd: number;
+  partsCostUsd: number;
+  advanceDepositUsd: number;
+  warrantyDays: number;
+  technicianName: string;
+  status: PhoneRepairStatus;
+  spareProductId?: string;
+  deliveredInvoiceNo?: string;
+  notes?: string;
+  createdAt: string;
+  deliveredAt?: string;
+}
+
+export type StockMovementType = 'in' | 'out' | 'adjustment' | 'transfer';
+
+export interface BizFlowStockMovement {
+  id: string;
+  organizationId: string;
+  productId: string;
+  productNameAr: string;
+  sku: string;
+  type: StockMovementType;
+  qty: number;
+  previousStock: number;
+  newStock: number;
+  branchId?: string;
+  fromBranchId?: string;
+  toBranchId?: string;
+  reason: string;
+  unitCostUsd?: number;
+  createdBy?: string;
   createdAt: string;
 }
 
@@ -575,6 +662,11 @@ export interface CommerceAnalytics {
   paymentBreakdown: Record<string, { count: number; totalUsd: number }>;
   verticalsBreakdown: Record<string, { count: number; totalUsd: number }>;
   totalClientCreditUsd: number;
+  totalInstallmentRemainingUsd?: number;
+  activeInstallmentsCount?: number;
+  openRepairsCount?: number;
+  stockMovementsCount?: number;
+  outOfStockCount?: number;
 }
 
 export interface AccountingEntry {
@@ -736,6 +828,9 @@ export interface AppState {
   retailSales: RetailSale[];
   bizflowQuotes: BizFlowQuote[];
   bizflowPurchases: BizFlowPurchase[];
+  bizflowInstallments: BizFlowInstallment[];
+  bizflowPhoneRepairs: BizFlowPhoneRepair[];
+  bizflowStockMovements: BizFlowStockMovement[];
   commerceAnalytics: CommerceAnalytics;
   accountingEntries: AccountingEntry[];
   accountantFilings: AccountantFiling[];

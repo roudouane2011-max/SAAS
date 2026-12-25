@@ -12,6 +12,8 @@ export const VALID_SHOP_VERTICALS = [
   'grocery',
   'hardware',
   'electronics',
+  'phones_repair',
+  'bookstores',
   'cosmetics',
   'wholesale',
   'custom_shop',
@@ -73,6 +75,24 @@ export const SHOP_VERTICAL_META = {
     categoryAr: 'إلكترونيات وأجهزة',
     categoryEn: 'Electronics & Devices',
   },
+  phones_repair: {
+    id: 'phones_repair',
+    labelAr: 'محلات بيع الهواتف وتصليحها',
+    labelFr: 'Téléphonie — Vente & Réparation',
+    labelEn: 'Mobile Phones Sales & Repair Shop',
+    defaultUnit: 'هاتف',
+    categoryAr: 'هواتف وصيانة',
+    categoryEn: 'Mobile Phones & Repairs',
+  },
+  bookstores: {
+    id: 'bookstores',
+    labelAr: 'المكتبات والقرطاسية',
+    labelFr: 'Librairies & Papeteries',
+    labelEn: 'Bookstores, Libraries & Stationery',
+    defaultUnit: 'نسخة',
+    categoryAr: 'كتب وقرطاسية',
+    categoryEn: 'Books & Stationery',
+  },
   cosmetics: {
     id: 'cosmetics',
     labelAr: 'مستحضرات التجميل والعطور',
@@ -84,12 +104,12 @@ export const SHOP_VERTICAL_META = {
   },
   wholesale: {
     id: 'wholesale',
-    labelAr: 'تجارة الجملة والتوزيع',
-    labelFr: 'Gros & Distribution',
-    labelEn: 'Wholesale & Distribution',
+    labelAr: 'محلات البيع بالجملة والتوزيع والتقسيط',
+    labelFr: 'Vente en Gros, Distribution & Facilitation',
+    labelEn: 'Wholesale, Distribution & Installments',
     defaultUnit: 'كرتون',
-    categoryAr: 'جملة وتوزيع',
-    categoryEn: 'Wholesale & Bulk',
+    categoryAr: 'جملة وتوزيع ومستودعات',
+    categoryEn: 'Wholesale & Distribution',
   },
   custom_shop: {
     id: 'custom_shop',
@@ -143,16 +163,32 @@ export const VERTICAL_STARTER_PRODUCTS = {
     { nameAr: 'خلاط مياه نحاس أصلي إيطالي', nameFr: 'Mitigeur Cuivre Premium', nameEn: 'Premium Brass Mixer Tap', sku: 'HRD-04', sellPriceUsd: 28, costPriceUsd: 19, stock: 30, minStockAlert: 6, unit: 'قطعة', menuSection: 'سباكة' },
   ],
   electronics: [
-    { nameAr: 'هاتف ذكي 5G — 256GB', nameFr: 'Smartphone 5G 256GB', nameEn: '5G Smartphone 256GB', sku: 'ELC-01', sellPriceUsd: 310, costPriceUsd: 255, stock: 12, minStockAlert: 3, unit: 'جهاز', variantSize: 'IMEI جاهز للتسجيل', batchExpiry: 'ضمان 12 شهراً' },
-    { nameAr: 'شاحن سريع أصلي USB-C 65W', nameFr: 'Chargeur Rapide USB-C 65W', nameEn: '65W USB-C Fast Charger', sku: 'ELC-02', sellPriceUsd: 22, costPriceUsd: 12, stock: 40, minStockAlert: 8, unit: 'قطعة', batchExpiry: 'ضمان 6 أشهر' },
+    { nameAr: 'هاتف ذكي 5G — 256GB', nameFr: 'Smartphone 5G 256GB', nameEn: '5G Smartphone 256GB', sku: 'ELC-01', sellPriceUsd: 310, costPriceUsd: 255, stock: 12, minStockAlert: 3, unit: 'جهاز', imei: '356789104521001', variantSize: '256GB', warrantyMonths: 12, batchExpiry: 'ضمان 12 شهراً' },
+    { nameAr: 'شاحن سريع أصلي USB-C 65W', nameFr: 'Chargeur Rapide USB-C 65W', nameEn: '65W USB-C Fast Charger', sku: 'ELC-02', sellPriceUsd: 22, costPriceUsd: 12, stock: 40, minStockAlert: 8, unit: 'قطعة', warrantyMonths: 6, batchExpiry: 'ضمان 6 أشهر' },
+    { nameAr: 'حاسوب محمول للأعمال 16GB / 512GB SSD', nameFr: 'PC Portable Pro 16GB/512GB', nameEn: 'Business Laptop 16GB/512GB', sku: 'ELC-03', sellPriceUsd: 540, costPriceUsd: 450, stock: 8, minStockAlert: 2, unit: 'جهاز', imei: 'SN-LAP-2026-88', warrantyMonths: 24, batchExpiry: 'ضمان 24 شهراً' },
+    { nameAr: 'سماعات لاسلكية بلوتوث عازلة للضوضاء', nameFr: 'Casque Bluetooth ANC', nameEn: 'Wireless ANC Headphones', sku: 'ELC-04', sellPriceUsd: 55, costPriceUsd: 31, stock: 22, minStockAlert: 5, unit: 'قطعة', warrantyMonths: 12, batchExpiry: 'ضمان 12 شهراً' },
+  ],
+  phones_repair: [
+    { nameAr: 'هاتف ذكي Samsung Galaxy A55 — 256GB أصلي', nameFr: 'Samsung Galaxy A55 256GB', nameEn: 'Samsung Galaxy A55 256GB', sku: 'PHN-01', sellPriceUsd: 340, costPriceUsd: 285, stock: 10, minStockAlert: 2, unit: 'هاتف', imei: '356789104521101', variantSize: '256GB — كحلي', warrantyMonths: 12, batchExpiry: 'ضمان 12 شهراً' },
+    { nameAr: 'هاتف ذكي Redmi Note 13 Pro — سعر منافس', nameFr: 'Redmi Note 13 Pro 256GB', nameEn: 'Redmi Note 13 Pro 256GB', sku: 'PHN-02', sellPriceUsd: 235, costPriceUsd: 192, stock: 14, minStockAlert: 3, unit: 'هاتف', imei: '356789104521102', variantSize: '256GB — أسود', warrantyMonths: 12, batchExpiry: 'ضمان 12 شهراً' },
+    { nameAr: 'شاشة بديلة أصلية LCD/OLED مع إطار التركيب', nameFr: 'Écran de Remplacement Original', nameEn: 'Original Replacement Screen Assembly', sku: 'PHN-03', sellPriceUsd: 42, costPriceUsd: 22, stock: 25, minStockAlert: 5, unit: 'قطعة غيار', warrantyMonths: 3, menuSection: 'قطع الغيار' },
+    { nameAr: 'بطارية هاتف أصلية + لاصق احترافي', nameFr: 'Batterie Originale + Kit Pose', nameEn: 'Original Phone Battery + Adhesive Kit', sku: 'PHN-04', sellPriceUsd: 18, costPriceUsd: 8, stock: 35, minStockAlert: 6, unit: 'قطعة غيار', warrantyMonths: 6, menuSection: 'قطع الغيار' },
+  ],
+  bookstores: [
+    { nameAr: 'رواية تاريخية وأدبية — طبعة فاخرة', nameFr: 'Roman Historique — Édition Premium', nameEn: 'Historical Novel — Premium Edition', sku: 'BKS-01', sellPriceUsd: 12, costPriceUsd: 6.5, wholesalePriceUsd: 8.5, stock: 45, minStockAlert: 8, unit: 'نسخة', isbn: '978-9931-24-101-2', authorOrBrand: 'دار الأصيل للنشر', menuSection: 'روايات وأدب' },
+    { nameAr: 'كتاب تعليمي ومرجع جامعي (قانون واقتصاد)', nameFr: 'Manuel Universitaire (Droit & Éco)', nameEn: 'University Textbook (Law & Economics)', sku: 'BKS-02', sellPriceUsd: 18, costPriceUsd: 10, wholesalePriceUsd: 13, stock: 35, minStockAlert: 6, unit: 'نسخة', isbn: '978-9931-24-102-9', authorOrBrand: 'دار هومة / الجزائر', menuSection: 'كتب جامعية' },
+    { nameAr: 'رزمة كراسات وملفات مدرسية A4 (10 قطع)', nameFr: 'Lot Cahiers & Classeurs Scolaires A4', nameEn: 'School Notebooks & Binders Pack (10u)', sku: 'BKS-03', sellPriceUsd: 9, costPriceUsd: 5, wholesalePriceUsd: 6.8, minWholesaleQty: 10, stock: 120, minStockAlert: 15, unit: 'رزمة', isbn: '613800200301', authorOrBrand: 'قرطاسية VIP', menuSection: 'لوازم مدرسية' },
+    { nameAr: 'طقم أقلام حبر، أدوات هندسية وألوان خشب', nameFr: 'Kit Papeterie & Géométrie Complet', nameEn: 'Complete Stationery & Geometry Kit', sku: 'BKS-04', sellPriceUsd: 7.5, costPriceUsd: 3.8, wholesalePriceUsd: 5.2, stock: 80, minStockAlert: 12, unit: 'قطعة', isbn: '613800200302', authorOrBrand: 'Maped / Bic', menuSection: 'قرطاسية' },
   ],
   cosmetics: [
     { nameAr: 'عطر شرقي فاخر 100ml', nameFr: 'Parfum Oriental Luxe 100ml', nameEn: 'Luxury Oriental Perfume 100ml', sku: 'COS-01', sellPriceUsd: 45, costPriceUsd: 22, stock: 25, minStockAlert: 5, unit: 'قارورة', variantSize: '100ml — EDP', batchExpiry: '2028-12' },
     { nameAr: 'مجموعة عناية بالبشرة طبيعية', nameFr: 'Coffret Soin Visage Naturel', nameEn: 'Natural Skincare Set', sku: 'COS-02', sellPriceUsd: 32, costPriceUsd: 16, stock: 20, minStockAlert: 4, unit: 'علبة', variantSize: '3 قطع', batchExpiry: '2027-10' },
   ],
   wholesale: [
-    { nameAr: 'كرتون مواد غذائية متنوعة (12 وحدة)', nameFr: 'Carton Alimentation (12 unités)', nameEn: 'Assorted Food Carton (12u)', sku: 'WHL-01', sellPriceUsd: 48, costPriceUsd: 36, wholesalePriceUsd: 42, stock: 65, minStockAlert: 10, unit: 'كرتون', barcode: '900100200301' },
-    { nameAr: 'منصة مياه ومشروبات (60 قارورة)', nameFr: 'Palette Eaux & Boissons (60u)', nameEn: 'Beverage Pallet (60 bottles)', sku: 'WHL-02', sellPriceUsd: 22, costPriceUsd: 16, wholesalePriceUsd: 19, stock: 50, minStockAlert: 8, unit: 'منصة', barcode: '900100200302' },
+    { nameAr: 'كرتون مواد غذائية متنوعة (12 وحدة)', nameFr: 'Carton Alimentation (12 unités)', nameEn: 'Assorted Food Carton (12u)', sku: 'WHL-01', sellPriceUsd: 48, costPriceUsd: 36, wholesalePriceUsd: 42, minWholesaleQty: 5, stock: 65, minStockAlert: 10, unit: 'كرتون', barcode: '900100200301' },
+    { nameAr: 'منصة مياه ومشروبات (60 قارورة)', nameFr: 'Palette Eaux & Boissons (60u)', nameEn: 'Beverage Pallet (60 bottles)', sku: 'WHL-02', sellPriceUsd: 22, costPriceUsd: 16, wholesalePriceUsd: 19, minWholesaleQty: 10, stock: 50, minStockAlert: 8, unit: 'منصة', barcode: '900100200302' },
+    { nameAr: 'كرتون مواد تنظيف وعناية بالجملة', nameFr: 'Carton Détergents & Hygiène (Gros)', nameEn: 'Cleaning & Care Wholesale Carton', sku: 'WHL-03', sellPriceUsd: 64, costPriceUsd: 49, wholesalePriceUsd: 56, minWholesaleQty: 5, stock: 40, minStockAlert: 8, unit: 'كرتون', barcode: '900100200303' },
+    { nameAr: 'منصة سميد ودقيق ممتاز (10 أكياس × 10 كغ)', nameFr: 'Palette Semoule & Farine (100kg)', nameEn: 'Semolina & Flour Wholesale Pallet', sku: 'WHL-04', sellPriceUsd: 108, costPriceUsd: 89, wholesalePriceUsd: 98, minWholesaleQty: 3, stock: 30, minStockAlert: 5, unit: 'منصة', barcode: '900100200304' },
   ],
   custom_shop: [
     { nameAr: 'منتج / صنف تجاري أساسي 1', nameFr: 'Article Commerce Principal 1', nameEn: 'Primary Shop Item 1', sku: 'CUS-01', sellPriceUsd: 25, costPriceUsd: 14, stock: 40, minStockAlert: 5, unit: 'قطعة', variantSize: 'موديل A' },
@@ -187,7 +223,118 @@ export function createStarterProductsForVertical(verticalId, tenantId, shopNameA
     prepMinutes: tpl.prepMinutes || undefined,
     barcode: tpl.barcode || '',
     batchExpiry: tpl.batchExpiry || '',
+    isbn: tpl.isbn || '',
+    authorOrBrand: tpl.authorOrBrand || '',
+    imei: tpl.imei || '',
+    warrantyMonths: tpl.warrantyMonths || undefined,
+    minWholesaleQty: tpl.minWholesaleQty || undefined,
   }));
+}
+
+export function recordStockMovement(store, {
+  tenantId,
+  product,
+  type,
+  qty,
+  previousStock,
+  newStock,
+  branchId,
+  fromBranchId,
+  toBranchId,
+  reason,
+  unitCostUsd,
+  createdBy,
+}) {
+  store.bizflowStockMovements = store.bizflowStockMovements || [];
+  const mov = {
+    id: `stk-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+    organizationId: tenantId,
+    tenantId,
+    productId: product.id,
+    productNameAr: product.nameAr,
+    sku: product.sku,
+    type,
+    qty: Math.round(Number(qty || 0) * 1000) / 1000,
+    previousStock: Math.round(Number(previousStock || 0) * 1000) / 1000,
+    newStock: Math.round(Number(newStock || 0) * 1000) / 1000,
+    branchId: branchId || undefined,
+    fromBranchId: fromBranchId || undefined,
+    toBranchId: toBranchId || undefined,
+    reason: String(reason || '').trim() || 'حركة مخزون',
+    unitCostUsd: unitCostUsd !== undefined ? Number(unitCostUsd) : Number(product.costPriceUsd || 0),
+    createdBy: createdBy || undefined,
+    createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+  };
+  store.bizflowStockMovements.unshift(mov);
+  return mov;
+}
+
+export function createInstallmentPlan(store, {
+  tenantId,
+  client,
+  clientName,
+  clientPhone,
+  titleAr,
+  productNameAr,
+  verticalType,
+  totalAmountUsd,
+  downPaymentUsd = 0,
+  installmentsCount = 3,
+  firstDueDate,
+  saleId,
+  invoiceNo,
+  notes = '',
+}) {
+  store.bizflowInstallments = store.bizflowInstallments || [];
+  const total = Math.max(1, Math.round(Number(totalAmountUsd) * 100) / 100);
+  const down = Math.min(total, Math.max(0, Math.round(Number(downPaymentUsd) * 100) / 100));
+  const remaining = Math.round((total - down) * 100) / 100;
+  const count = Math.max(1, Math.min(36, Math.round(Number(installmentsCount) || 3)));
+  const installmentAmountUsd = remaining > 0 ? Math.round((remaining / count) * 100) / 100 : 0;
+
+  const nextDueDate =
+    String(firstDueDate || '').trim() ||
+    new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+
+  const initialHistory = [];
+  if (down > 0) {
+    initialHistory.push({
+      id: `ip-${Date.now()}`,
+      amountUsd: down,
+      method: 'cash',
+      paidAt: new Date().toISOString().slice(0, 10),
+      note: 'الدفعة الأولى (العربون)',
+    });
+  }
+
+  const plan = {
+    id: `inst-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+    organizationId: tenantId,
+    tenantId,
+    planNo: `ISL-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 899)}`,
+    saleId: saleId || undefined,
+    invoiceNo: invoiceNo || undefined,
+    clientId: client?.id || undefined,
+    clientName: String(clientName || client?.name || 'عميل تقسيط').trim(),
+    clientPhone: String(clientPhone || client?.phone || '').trim(),
+    titleAr: String(titleAr || productNameAr || 'عقد بيع بالتقسيط').trim(),
+    productNameAr: String(productNameAr || titleAr || 'بضاعة بالتقسيط').trim(),
+    verticalType: VALID_SHOP_VERTICALS.includes(verticalType) ? verticalType : 'wholesale',
+    totalAmountUsd: total,
+    downPaymentUsd: down,
+    paidAmountUsd: down,
+    remainingUsd: remaining,
+    installmentsCount: count,
+    installmentAmountUsd,
+    paidInstallmentsCount: 0,
+    nextDueDate,
+    status: remaining <= 0 ? 'completed' : 'active',
+    paymentHistory: initialHistory,
+    notes: String(notes || '').trim(),
+    createdAt: new Date().toISOString().slice(0, 10),
+  };
+  store.bizflowInstallments.unshift(plan);
+  return plan;
 }
 
 export function computeCommerceAnalytics(store, tenantId) {
@@ -197,16 +344,23 @@ export function computeCommerceAnalytics(store, tenantId) {
   const quotes = (store.bizflowQuotes || []).filter((q) => q.organizationId === tenantId || q.tenantId === tenantId);
   const purchases = (store.bizflowPurchases || []).filter((p) => p.organizationId === tenantId || p.tenantId === tenantId);
   const clients = (store.clients || []).filter((c) => c.tenantId === tenantId);
+  const installments = (store.bizflowInstallments || []).filter((i) => i.organizationId === tenantId || i.tenantId === tenantId);
+  const repairs = (store.bizflowPhoneRepairs || []).filter((r) => r.organizationId === tenantId || r.tenantId === tenantId);
+  const movements = (store.bizflowStockMovements || []).filter((m) => m.organizationId === tenantId || m.tenantId === tenantId);
 
   const totalRevenueUsd = sales.reduce((acc, s) => acc + Number(s.totalUsd || 0), 0);
   const totalProfitUsd = sales.reduce((acc, s) => acc + Number(s.profitUsd || 0), 0);
   const inventoryCostValueUsd = products.reduce((acc, p) => acc + Number(p.costPriceUsd || 0) * Number(p.stock || 0), 0);
   const inventoryRetailValueUsd = products.reduce((acc, p) => acc + Number(p.sellPriceUsd || 0) * Number(p.stock || 0), 0);
   const lowStockItemsCount = products.filter((p) => Number(p.stock || 0) <= Number(p.minStockAlert || 5)).length;
+  const outOfStockCount = products.filter((p) => Number(p.stock || 0) <= 0).length;
   const openQuotesCount = quotes.filter((q) => q.status === 'draft' || q.status === 'sent' || q.status === 'accepted').length;
   const convertedQuotesCount = quotes.filter((q) => q.status === 'converted').length;
   const totalPurchasesCostUsd = purchases.reduce((acc, p) => acc + Number(p.totalCostUsd || 0), 0);
   const totalClientCreditUsd = clients.reduce((acc, c) => acc + Number(c.creditBalanceUsd || 0), 0);
+  const activeInstallments = installments.filter((i) => i.status === 'active' || i.status === 'overdue');
+  const totalInstallmentRemainingUsd = Math.round(activeInstallments.reduce((acc, i) => acc + Number(i.remainingUsd || 0), 0) * 100) / 100;
+  const openRepairsCount = repairs.filter((r) => r.status !== 'delivered' && r.status !== 'cancelled').length;
 
   const productStats = new Map();
   const paymentBreakdown = {};
@@ -260,5 +414,10 @@ export function computeCommerceAnalytics(store, tenantId) {
     paymentBreakdown,
     verticalsBreakdown,
     totalClientCreditUsd,
+    totalInstallmentRemainingUsd,
+    activeInstallmentsCount: activeInstallments.length,
+    openRepairsCount,
+    stockMovementsCount: movements.length,
+    outOfStockCount,
   };
 }

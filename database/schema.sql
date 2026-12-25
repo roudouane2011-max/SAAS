@@ -286,6 +286,79 @@ CREATE TABLE IF NOT EXISTS bizflow_purchases (
 );
 CREATE INDEX IF NOT EXISTS idx_purchases_org ON bizflow_purchases(organization_id, created_at DESC);
 
+CREATE TABLE IF NOT EXISTS bizflow_installments (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  plan_no TEXT NOT NULL,
+  sale_id TEXT,
+  invoice_no TEXT,
+  contact_id TEXT REFERENCES crm_contacts(id) ON DELETE SET NULL,
+  client_name TEXT NOT NULL,
+  client_phone TEXT,
+  title_ar TEXT NOT NULL,
+  product_name_ar TEXT NOT NULL,
+  vertical_type TEXT NOT NULL DEFAULT 'wholesale',
+  total_amount_usd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  down_payment_usd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  paid_amount_usd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  remaining_usd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  installments_count INTEGER NOT NULL DEFAULT 3,
+  installment_amount_usd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  paid_installments_count INTEGER NOT NULL DEFAULT 0,
+  next_due_date DATE,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed', 'overdue', 'cancelled')),
+  payment_history JSONB NOT NULL DEFAULT '[]'::jsonb,
+  notes TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, plan_no)
+);
+CREATE INDEX IF NOT EXISTS idx_installments_org ON bizflow_installments(organization_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS bizflow_phone_repairs (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  ticket_no TEXT NOT NULL,
+  contact_id TEXT REFERENCES crm_contacts(id) ON DELETE SET NULL,
+  client_name TEXT NOT NULL,
+  client_phone TEXT,
+  device_model TEXT NOT NULL,
+  imei TEXT,
+  fault_description TEXT NOT NULL,
+  repair_cost_usd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  parts_cost_usd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  advance_deposit_usd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  warranty_days INTEGER NOT NULL DEFAULT 30,
+  technician_name TEXT NOT NULL DEFAULT 'فني الصيانة',
+  status TEXT NOT NULL DEFAULT 'received' CHECK (status IN ('received', 'diagnosing', 'repairing', 'ready', 'delivered', 'cancelled')),
+  spare_product_id TEXT REFERENCES catalog_items(id) ON DELETE SET NULL,
+  delivered_invoice_no TEXT,
+  notes TEXT,
+  delivered_at DATE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, ticket_no)
+);
+CREATE INDEX IF NOT EXISTS idx_repairs_org ON bizflow_phone_repairs(organization_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS bizflow_stock_movements (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  product_id TEXT REFERENCES catalog_items(id) ON DELETE SET NULL,
+  product_name_ar TEXT NOT NULL,
+  sku TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('in', 'out', 'adjustment', 'transfer')),
+  qty NUMERIC(12,3) NOT NULL DEFAULT 0,
+  previous_stock NUMERIC(12,3) NOT NULL DEFAULT 0,
+  new_stock NUMERIC(12,3) NOT NULL DEFAULT 0,
+  branch_id TEXT REFERENCES branches(id) ON DELETE SET NULL,
+  from_branch_id TEXT REFERENCES branches(id) ON DELETE SET NULL,
+  to_branch_id TEXT REFERENCES branches(id) ON DELETE SET NULL,
+  reason TEXT NOT NULL,
+  unit_cost_usd NUMERIC(14,2),
+  created_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_stock_mov_org ON bizflow_stock_movements(organization_id, created_at DESC);
+
 -- ============================================================================
 -- 4. ROW LEVEL SECURITY (RLS) — STRICT TENANT ISOLATION AT DATABASE ENGINE LEVEL
 -- ============================================================================
@@ -301,6 +374,9 @@ ALTER TABLE sales_documents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE finance_transactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE bizflow_quotes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE bizflow_purchases ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bizflow_installments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bizflow_phone_repairs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bizflow_stock_movements ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS tenant_isolation_branches ON branches;
 CREATE POLICY tenant_isolation_branches ON branches
@@ -357,12 +433,17 @@ CREATE POLICY tenant_isolation_purchases ON bizflow_purchases
   USING (organization_id = current_org_id())
   WITH CHECK (organization_id = current_org_id());
 
-DROP POLICY IF EXISTS tenant_isolation_quotes ON bizflow_quotes;
-CREATE POLICY tenant_isolation_quotes ON bizflow_quotes
+DROP POLICY IF EXISTS tenant_isolation_installments ON bizflow_installments;
+CREATE POLICY tenant_isolation_installments ON bizflow_installments
   USING (organization_id = current_org_id())
   WITH CHECK (organization_id = current_org_id());
 
-DROP POLICY IF EXISTS tenant_isolation_purchases ON bizflow_purchases;
-CREATE POLICY tenant_isolation_purchases ON bizflow_purchases
+DROP POLICY IF EXISTS tenant_isolation_phone_repairs ON bizflow_phone_repairs;
+CREATE POLICY tenant_isolation_phone_repairs ON bizflow_phone_repairs
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_stock_movements ON bizflow_stock_movements;
+CREATE POLICY tenant_isolation_stock_movements ON bizflow_stock_movements
   USING (organization_id = current_org_id())
   WITH CHECK (organization_id = current_org_id());

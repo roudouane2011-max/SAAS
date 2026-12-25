@@ -26,6 +26,9 @@ import {
   BarChart3,
   Search,
   CheckCircle2,
+  CreditCard,
+  Boxes,
+  BookOpen,
 } from 'lucide-react';
 import type {
   AppState,
@@ -45,6 +48,8 @@ import {
   formatVerticalName,
   getVerticalPreset,
 } from '../lib/commerceVerticals';
+import { CommerceInstallmentsRepairView } from './CommerceInstallmentsRepairView';
+import { CommerceInventoryManagerView } from './CommerceInventoryManagerView';
 
 interface RetailProps {
   state: AppState;
@@ -71,7 +76,10 @@ function renderVerticalIcon(id: string, className = 'w-4 h-4') {
     case 'hardware':
       return <Wrench className={className} />;
     case 'electronics':
+    case 'phones_repair':
       return <Smartphone className={className} />;
+    case 'bookstores':
+      return <BookOpen className={className} />;
     case 'cosmetics':
       return <Sparkles className={className} />;
     case 'wholesale':
@@ -104,19 +112,24 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
       : 'grocery';
   const activePreset = getVerticalPreset(activeVerticalId);
 
-  const [activeSubTab, setActiveSubTab] = useState<'pos' | 'catalog' | 'quotes_purchases' | 'analytics'>('pos');
+  const [activeSubTab, setActiveSubTab] = useState<
+    'pos' | 'catalog' | 'installments_repairs' | 'inventory' | 'quotes_purchases' | 'analytics'
+  >('pos');
   const [savingVertical, setSavingVertical] = useState(false);
 
   // Custom shop vertical form (for custom_shop)
   const [customShopName, setCustomShopName] = useState(auth.tenant.shopVerticalCustomName || '');
   const [customFieldLabel, setCustomFieldLabel] = useState(auth.tenant.shopCustomFieldLabel || '');
 
-  // POS Cart & adaptive fields
+  // POS Cart & adaptive fields (including Wholesale & Installment checkout)
   const [posSearch, setPosSearch] = useState('');
   const [cart, setCart] = useState<CartLine[]>([]);
   const [customerName, setCustomerName] = useState('');
   const [selectedClientId, setSelectedClientId] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PosPaymentMethod>('cash');
+  const [useWholesalePrice, setUseWholesalePrice] = useState(false);
+  const [installmentDownPayment, setInstallmentDownPayment] = useState(50);
+  const [installmentMonths, setInstallmentMonths] = useState(3);
   const [discountPct, setDiscountPct] = useState(0);
   const [tvaPct, setTvaPct] = useState(auth.tenant.tvaRate ?? 19);
   const [tableNumber, setTableNumber] = useState('');
@@ -172,11 +185,19 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
         p.nameEn.toLowerCase().includes(q) ||
         p.sku.toLowerCase().includes(q) ||
         (p.barcode || '').toLowerCase().includes(q) ||
+        (p.isbn || '').toLowerCase().includes(q) ||
+        (p.imei || '').toLowerCase().includes(q) ||
+        (p.authorOrBrand || '').toLowerCase().includes(q) ||
         (p.menuSection || '').toLowerCase().includes(q) ||
         (p.variantSize || '').toLowerCase().includes(q) ||
         (p.variantColor || '').toLowerCase().includes(q)
     );
   }, [retailProducts, posSearch]);
+
+  const getEffectiveUnitPrice = (prod: RetailProduct) =>
+    useWholesalePrice && prod.wholesalePriceUsd && prod.wholesalePriceUsd > 0
+      ? prod.wholesalePriceUsd
+      : prod.sellPriceUsd;
 
   const addToCart = (prod: RetailProduct) => {
     setCart((prev) => {
@@ -187,7 +208,14 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
         next[idx] = { ...next[idx], qty: Math.min(prod.stock, Math.round((next[idx].qty + step) * 100) / 100) };
         return next;
       }
-      const note = [prod.variantSize, prod.variantColor].filter(Boolean).join(' • ');
+      const note = [
+        prod.variantSize,
+        prod.variantColor,
+        prod.isbn ? `ISBN: ${prod.isbn}` : '',
+        prod.imei ? `IMEI: ${prod.imei}` : '',
+      ]
+        .filter(Boolean)
+        .join(' • ');
       return [...prev, { product: prod, qty: 1, variantNote: note }];
     });
   };
@@ -206,7 +234,7 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
     );
   };
 
-  const subtotalPreview = cart.reduce((acc, l) => acc + l.product.sellPriceUsd * l.qty, 0);
+  const subtotalPreview = cart.reduce((acc, l) => acc + getEffectiveUnitPrice(l.product) * l.qty, 0);
   const discountPreview = subtotalPreview * (Math.min(100, Math.max(0, discountPct)) / 100);
   const taxablePreview = subtotalPreview - discountPreview;
   const tvaPreview = taxablePreview * (Math.min(35, Math.max(0, tvaPct)) / 100);
@@ -264,6 +292,9 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
           (activeVerticalId === 'restaurants' && tableNumber ? `طاولة ${tableNumber}` : 'زبون نقدي VIP'),
         clientId: selectedClientId || undefined,
         paymentMethod,
+        useWholesalePrice,
+        downPaymentUsd: paymentMethod === 'installment' ? Number(installmentDownPayment) : undefined,
+        installmentsCount: paymentMethod === 'installment' ? Number(installmentMonths) : undefined,
         discountPct,
         tvaPct,
         tableNumber: activeVerticalId === 'restaurants' ? tableNumber : undefined,
@@ -276,6 +307,8 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
         ...state,
         retailProducts: res.retailProducts,
         retailSales: res.retailSales,
+        bizflowInstallments: res.bizflowInstallments || state.bizflowInstallments,
+        bizflowStockMovements: res.bizflowStockMovements || state.bizflowStockMovements,
         clients: res.clients || state.clients,
         commerceAnalytics: res.commerceAnalytics || state.commerceAnalytics,
         activity: res.activity,
@@ -286,12 +319,18 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
       setKitchenNote('');
       setCustomerName('');
       onToast(
-        t(
-          lang,
-          `تم إصدار الفاتورة ${res.sale.invoiceNo} بقيمة ${formatMoney(res.sale.totalUsd, currency, lang)} بنجاح! 🧾`,
-          `Invoice ${res.sale.invoiceNo} issued (${formatMoney(res.sale.totalUsd, currency, lang)}) 🧾`,
-          `Facture ${res.sale.invoiceNo} émise avec succès 🧾`
-        )
+        res.installmentPlan
+          ? t(
+              lang,
+              `تم إصدار الفاتورة ${res.sale.invoiceNo} + فتح عقد تقسيط ${res.installmentPlan.planNo} بنجاح! 💳`,
+              `Invoice ${res.sale.invoiceNo} & installment plan ${res.installmentPlan.planNo} created! 💳`
+            )
+          : t(
+              lang,
+              `تم إصدار الفاتورة ${res.sale.invoiceNo} بقيمة ${formatMoney(res.sale.totalUsd, currency, lang)} بنجاح! 🧾`,
+              `Invoice ${res.sale.invoiceNo} issued (${formatMoney(res.sale.totalUsd, currency, lang)}) 🧾`,
+              `Facture ${res.sale.invoiceNo} émise avec succès 🧾`
+            )
       );
       setInvoiceModal({ sale: res.sale, format: 'thermal' });
     } catch (err) {
@@ -316,6 +355,7 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
         minStockAlert: Number(newProd.minStockAlert),
         unit: newProd.unit,
         verticalType: activeVerticalId,
+        branchId: selectedBranchId || undefined,
       };
       if (activeVerticalId === 'clothing') {
         payload.variantSize = f1;
@@ -326,13 +366,19 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
       } else if (activeVerticalId === 'pastry') {
         payload.menuSection = f1;
         payload.batchExpiry = f2;
-      } else if (activeVerticalId === 'grocery' || activeVerticalId === 'hardware' || activeVerticalId === 'wholesale') {
-        payload.barcode = f1;
-        if (activeVerticalId === 'wholesale' && f2) payload.wholesalePriceUsd = Number(f2);
-        if (activeVerticalId === 'hardware') payload.menuSection = f1;
-      } else if (activeVerticalId === 'electronics') {
+      } else if (activeVerticalId === 'bookstores') {
+        payload.isbn = f1;
+        payload.authorOrBrand = f2;
+      } else if (activeVerticalId === 'phones_repair' || activeVerticalId === 'electronics') {
+        payload.imei = f1;
+        payload.warrantyMonths = f2 ? Number(f2) : 12;
         payload.variantSize = f1;
-        payload.batchExpiry = f2;
+      } else if (activeVerticalId === 'wholesale') {
+        payload.barcode = f1;
+        if (f2) payload.minWholesaleQty = Number(f2);
+      } else if (activeVerticalId === 'grocery' || activeVerticalId === 'hardware') {
+        payload.barcode = f1;
+        if (activeVerticalId === 'hardware') payload.menuSection = f1;
       } else if (activeVerticalId === 'cosmetics') {
         payload.variantSize = f1;
         payload.batchExpiry = f2;
@@ -345,6 +391,7 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
       onFullState({
         ...state,
         retailProducts: res.retailProducts,
+        bizflowStockMovements: res.bizflowStockMovements || state.bizflowStockMovements,
         commerceAnalytics: res.commerceAnalytics || state.commerceAnalytics,
         metrics: res.metrics,
       });
@@ -361,7 +408,7 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
         field1Val: '',
         field2Val: '',
       });
-      onToast(t(lang, 'تمت إضافة الصنف إلى كتالوج المحل بنجاح ✓', 'Item added to shop catalog ✓', 'Article ajouté au catalogue ✓'));
+      onToast(t(lang, 'تمت إضافة الصنف إلى كتالوج المحل وتسجيل الدخول المخزني ✓', 'Item added to shop catalog & stock ledger ✓', 'Article ajouté au catalogue ✓'));
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Error');
     }
@@ -509,9 +556,9 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
               <span>
                 {t(
                   lang,
-                  'BizFlow Commerce & POS — المطاعم • محلات الملابس • الحلويات • الخردوات • كل أنواع التجارة والمحلات',
-                  'BizFlow Commerce & POS — Restaurants • Clothing • Pastry • Grocery • All Shops',
-                  'BizFlow Commerce & POS — Restaurants • Habillement • Pâtisserie • Épicerie • Tous Commerces'
+                  'BizFlow Commerce & POS — المكتبات • بيع الهواتف وتصليحها • الجملة والتقسيط • إدارة المخزون • كل أنواع التجارة والمحلات',
+                  'BizFlow Commerce & POS — Bookstores • Phones & Repair • Wholesale & Installments • Inventory • All Shops',
+                  'BizFlow Commerce & POS — Librairies • Mobiles & Réparation • Gros & Tempérament • Stock • Tous Commerces'
                 )}
               </span>
             </div>
@@ -658,31 +705,32 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
           </div>
         </div>
         <div className="vip-surface-gold p-4 col-span-2 lg:col-span-1">
-          <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'نقص المخزون / الآجل', 'Low Stock / Credit', 'Alertes / Crédit')}</div>
-          <div className="text-xl font-black mt-1 flex items-center justify-between">
+          <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'تقسيط / صيانة / نقص مخزون', 'Installments / Repairs / Alerts')}</div>
+          <div className="text-sm font-black mt-1 flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-amber-400 font-mono">{state.bizflowInstallments.length} 💳</span>
+            <span className="text-sky-400 font-mono">{commerceAnalytics?.openRepairsCount ?? 0} 🛠️</span>
             <span className="theme-amber-text">{metrics.retailLowStockCount} ⚠️</span>
-            <span className="text-xs font-mono text-rose-400" dir="ltr">
-              {formatMoney(commerceAnalytics?.totalClientCreditUsd ?? 0, currency, lang)}
-            </span>
           </div>
         </div>
       </div>
 
-      {/* 4 Commerce Sub-Tabs */}
+      {/* 6 Commerce Sub-Tabs */}
       <div
         className="inline-flex flex-wrap gap-1.5 p-1.5 rounded-2xl border"
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--accent-border)' }}
       >
         {[
-          { id: 'pos' as const, icon: <ShoppingCart className="w-4 h-4" />, label: t(lang, 'نقطة البيع والسلة (POS)', 'POS & Multi-Item Cart', 'Caisse POS & Panier') },
-          { id: 'catalog' as const, icon: <PackagePlus className="w-4 h-4" />, label: t(lang, `الكتالوج والمخزون (${retailProducts.length})`, `Catalog & Stock (${retailProducts.length})`, `Catalogue & Stock (${retailProducts.length})`) },
+          { id: 'pos' as const, icon: <ShoppingCart className="w-4 h-4" />, label: t(lang, 'نقطة البيع (POS)', 'POS & Multi-Item Cart', 'Caisse POS') },
+          { id: 'catalog' as const, icon: <PackagePlus className="w-4 h-4" />, label: t(lang, `الكتالوج والأصناف (${retailProducts.length})`, `Catalog (${retailProducts.length})`, `Catalogue (${retailProducts.length})`) },
+          { id: 'installments_repairs' as const, icon: <CreditCard className="w-4 h-4" />, label: t(lang, `التقسيط وورشة الهواتف (${state.bizflowInstallments.length + state.bizflowPhoneRepairs.length})`, `Installments & Phone Repairs (${state.bizflowInstallments.length + state.bizflowPhoneRepairs.length})`, `Tempérament & Réparations (${state.bizflowInstallments.length + state.bizflowPhoneRepairs.length})`) },
+          { id: 'inventory' as const, icon: <Boxes className="w-4 h-4" />, label: t(lang, `إدارة المخزون والفروع (${state.bizflowStockMovements.length})`, `Inventory & Transfers (${state.bizflowStockMovements.length})`, `Stock & Transferts (${state.bizflowStockMovements.length})`) },
           { id: 'quotes_purchases' as const, icon: <FileText className="w-4 h-4" />, label: t(lang, `عروض الأسعار والمشتريات (${bizflowQuotes.length + bizflowPurchases.length})`, `Quotes & Purchases (${bizflowQuotes.length + bizflowPurchases.length})`, `Devis & Achats (${bizflowQuotes.length + bizflowPurchases.length})`) },
-          { id: 'analytics' as const, icon: <BarChart3 className="w-4 h-4" />, label: t(lang, 'تحليلات التجارة والأكثر مبيعاً', 'Commerce Analytics & Top Sellers', 'Analyses & Top Ventes') },
+          { id: 'analytics' as const, icon: <BarChart3 className="w-4 h-4" />, label: t(lang, 'التحليلات والفواتير', 'Analytics & Invoices', 'Analyses & Factures') },
         ].map((tab) => (
           <button
             key={tab.id}
             onClick={() => setActiveSubTab(tab.id)}
-            className="px-4 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all"
+            className="px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all"
             style={{
               background: activeSubTab === tab.id ? 'var(--accent-gradient)' : 'transparent',
               color: activeSubTab === tab.id ? 'var(--accent-btn-text)' : 'var(--text-secondary)',
@@ -746,7 +794,7 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
                         </div>
                       </div>
                       <span className="text-xs font-black font-mono shrink-0" style={{ color: 'var(--accent-bright)' }} dir="ltr">
-                        {formatMoney(prod.sellPriceUsd, currency, lang)}
+                        {formatMoney(getEffectiveUnitPrice(prod), currency, lang)}
                       </span>
                     </div>
 
@@ -757,7 +805,27 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
                             {prod.menuSection}{prod.prepMinutes ? ` (${prod.prepMinutes}د)` : ''}
                           </span>
                         )}
-                        {prod.variantSize && (
+                        {prod.isbn && (
+                          <span className="px-1.5 py-0.5 rounded-md font-mono" style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }}>
+                            ISBN: {prod.isbn}
+                          </span>
+                        )}
+                        {prod.authorOrBrand && (
+                          <span className="px-1.5 py-0.5 rounded-md" style={{ background: 'var(--bg-surface-elevated)', color: 'var(--text-secondary)' }}>
+                            {prod.authorOrBrand}
+                          </span>
+                        )}
+                        {prod.imei && (
+                          <span className="px-1.5 py-0.5 rounded-md font-mono text-sky-400" style={{ background: 'var(--bg-surface-elevated)' }}>
+                            IMEI: {prod.imei}
+                          </span>
+                        )}
+                        {prod.warrantyMonths && (
+                          <span className="px-1.5 py-0.5 rounded-md text-emerald-400 font-bold">
+                            🛡️ {prod.warrantyMonths} {t(lang, 'شهر', 'mo')}
+                          </span>
+                        )}
+                        {prod.variantSize && !prod.imei && (
                           <span className="px-1.5 py-0.5 rounded-md font-bold" style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }}>
                             {prod.variantSize}
                           </span>
@@ -785,14 +853,28 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
 
           {/* Right: Adaptive POS Cart & Invoice Checkout */}
           <div className="xl:col-span-5 vip-surface-gold p-5 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between flex-wrap gap-2">
               <h3 className="text-base font-extrabold flex items-center gap-2">
                 <Receipt className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
                 <span>{t(lang, 'سلة نقطة البيع وإصدار الفاتورة', 'POS Cart & Checkout', 'Panier Caisse & Facture')}</span>
               </h3>
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold" style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }}>
-                {cart.length} {t(lang, 'أصناف', 'items', 'articles')}
-              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setUseWholesalePrice(!useWholesalePrice)}
+                  className="px-2.5 py-1 rounded-lg text-[10px] font-extrabold border transition-all"
+                  style={{
+                    background: useWholesalePrice ? 'rgba(16,185,129,0.2)' : 'var(--bg-surface-elevated)',
+                    borderColor: useWholesalePrice ? '#34d399' : 'var(--border-subtle)',
+                    color: useWholesalePrice ? '#34d399' : 'var(--text-secondary)',
+                  }}
+                >
+                  {useWholesalePrice ? t(lang, '✓ سعر الجملة مفعّل', '✓ Wholesale Pricing ON') : t(lang, 'تفعيل سعر الجملة', 'Wholesale Price')}
+                </button>
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold" style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }}>
+                  {cart.length} {t(lang, 'أصناف', 'items', 'articles')}
+                </span>
+              </div>
             </div>
 
             {/* Cart Items List */}
@@ -811,7 +893,7 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
                     <div className="min-w-0 flex-1">
                       <div className="font-bold truncate">{lang === 'ar' ? line.product.nameAr : line.product.nameEn}</div>
                       <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                        {formatMoney(line.product.sellPriceUsd, currency, lang)} / {line.product.unit || 'قطعة'}
+                        {formatMoney(getEffectiveUnitPrice(line.product), currency, lang)} / {line.product.unit || 'قطعة'}
                         {line.variantNote ? ` • ${line.variantNote}` : ''}
                       </div>
                     </div>
@@ -825,7 +907,7 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
                       </button>
                     </div>
                     <div className="font-mono font-black w-20 text-end" dir="ltr" style={{ color: 'var(--accent-bright)' }}>
-                      {formatMoney(line.product.sellPriceUsd * line.qty, currency, lang)}
+                      {formatMoney(getEffectiveUnitPrice(line.product) * line.qty, currency, lang)}
                     </div>
                   </div>
                 ))
@@ -903,6 +985,40 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
                   </select>
                 </div>
               </div>
+
+              {/* Installment Checkout Controls when paymentMethod === 'installment' */}
+              {paymentMethod === 'installment' && (
+                <div className="p-3 rounded-xl border space-y-2" style={{ background: 'var(--accent-soft)', borderColor: 'var(--accent-border)' }}>
+                  <div className="text-[11px] font-extrabold flex items-center gap-1.5" style={{ color: 'var(--accent-bright)' }}>
+                    <CreditCard className="w-3.5 h-3.5" />
+                    <span>{t(lang, 'تفاصيل البيع بالتقسيط (يُنشئ جدول أقساط تلقائياً)', 'Installment Plan Details (auto-scheduled)')}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <label className="block text-[10px] font-bold mb-1">{t(lang, 'العربون المدفوع الآن ($)', 'Down Payment ($)')}</label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="1"
+                        value={installmentDownPayment}
+                        onChange={(e) => setInstallmentDownPayment(Number(e.target.value))}
+                        className="vip-input w-full px-2.5 py-1 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold mb-1">{t(lang, 'عدد الأقساط الشهرية', 'Monthly Installments')}</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={36}
+                        value={installmentMonths}
+                        onChange={(e) => setInstallmentMonths(Number(e.target.value))}
+                        className="vip-input w-full px-2.5 py-1 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-3 gap-2">
                 <div>
@@ -1078,7 +1194,12 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
                             <span className="font-mono">{p.sku}</span>
                             <span>• {p.unit || 'قطعة'}</span>
                             {p.menuSection && <span>• {p.menuSection}</span>}
-                            {p.variantSize && <span className="font-bold text-amber-400">• {p.variantSize}</span>}
+                            {p.isbn && <span className="font-mono text-amber-400">• ISBN: {p.isbn}</span>}
+                            {p.authorOrBrand && <span>• {p.authorOrBrand}</span>}
+                            {p.imei && <span className="font-mono text-sky-400">• IMEI: {p.imei}</span>}
+                            {p.warrantyMonths && <span className="text-emerald-400">• 🛡️ {p.warrantyMonths} {t(lang, 'شهر', 'mo')}</span>}
+                            {p.wholesalePriceUsd && <span className="text-emerald-400 font-mono">• {t(lang, 'جملة:', 'Wh:')} ${p.wholesalePriceUsd}</span>}
+                            {p.variantSize && !p.imei && <span className="font-bold text-amber-400">• {p.variantSize}</span>}
                             {p.variantColor && <span>• {p.variantColor}</span>}
                             {p.barcode && <span className="font-mono">• {p.barcode}</span>}
                             {p.batchExpiry && <span>• {p.batchExpiry}</span>}
@@ -1113,7 +1234,17 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
         </div>
       )}
 
-      {/* SUB-TAB 3: BIZFLOW QUOTES (DEVIS) & SUPPLIER PURCHASES (RESTOCK) */}
+      {/* SUB-TAB 3: INSTALLMENTS & MOBILE PHONE REPAIR WORKSHOP */}
+      {activeSubTab === 'installments_repairs' && (
+        <CommerceInstallmentsRepairView state={state} onFullState={onFullState} onToast={onToast} />
+      )}
+
+      {/* SUB-TAB 4: ADVANCED INVENTORY, STOCK MOVEMENTS & BRANCH TRANSFERS */}
+      {activeSubTab === 'inventory' && (
+        <CommerceInventoryManagerView state={state} onFullState={onFullState} onToast={onToast} />
+      )}
+
+      {/* SUB-TAB 5: BIZFLOW QUOTES (DEVIS) & SUPPLIER PURCHASES (RESTOCK) */}
       {activeSubTab === 'quotes_purchases' && (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
           {/* Quotes / Devis Section */}

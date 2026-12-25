@@ -26,7 +26,7 @@ export const UI_TEXT = {
     organization: { ar: 'المؤسسة والفروع و RBAC', fr: 'Organisation & RBAC', en: 'Organization & RBAC' },
     hub: { ar: 'مركز القطاعات (وغيرها)', fr: 'Secteurs & Modules', en: 'All Sectors & More' },
     schools: { ar: 'المدارس وكشوف النقاط', fr: 'Écoles & Bulletins', en: 'Schools & Report Cards' },
-    retail: { ar: 'المحلات وفواتير POS', fr: 'Commerce & Factures', en: 'Retail & POS Invoices' },
+    retail: { ar: 'التجارة والمحلات و POS', fr: 'Commerce, Magasins & POS', en: 'Commerce, Shops & POS' },
     accounting: { ar: 'المحاسبة والميزانية والاهتلاك', fr: 'Comptabilité & Amort.', en: 'Accounting & Depreciation' },
     clinics: { ar: 'العيادات والحجوزات', fr: 'Cliniques & RDV', en: 'Clinics & Bookings' },
     clients: { ar: 'العملاء والكونسيرج VIP', fr: 'Clients & Concierge', en: 'VIP Clients & CRM' },

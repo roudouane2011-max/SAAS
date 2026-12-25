@@ -367,7 +367,7 @@ export const MarketplacePortalView: React.FC<MarketplacePortalProps> = ({
                 )}
               </div>
               <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                {t(lang, 'المطاعم • الملابس • الحلويات • الخردوات • كل التجارة', 'Restaurants • Clothing • Pastry • Grocery • All Commerce')}
+                {t(lang, 'المكتبات • الهواتف وتصليحها • الجملة والتقسيط • المخزون • كل التجارة', 'Bookstores • Phones & Repair • Wholesale & Installments • Inventory • All Commerce')}
               </span>
             </div>
             <div className="flex items-center gap-2 flex-wrap">

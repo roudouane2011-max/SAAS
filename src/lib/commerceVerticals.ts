@@ -7,11 +7,13 @@ export type CommerceVerticalId =
   | 'grocery'
   | 'hardware'
   | 'electronics'
+  | 'phones_repair'
+  | 'bookstores'
   | 'cosmetics'
   | 'wholesale'
   | 'custom_shop';
 
-export type PosPaymentMethod = 'cash' | 'cib' | 'edahabia' | 'card' | 'credit';
+export type PosPaymentMethod = 'cash' | 'cib' | 'edahabia' | 'card' | 'credit' | 'installment';
 export type RestaurantOrderMode = 'dine_in' | 'takeaway' | 'delivery';
 
 export interface CommerceVerticalPreset {
@@ -164,20 +166,66 @@ export const COMMERCE_VERTICALS: CommerceVerticalPreset[] = [
     labelAr: 'الإلكترونيات والهواتف والأجهزة',
     labelFr: 'Électronique, Mobiles & Électroménager',
     labelEn: 'Electronics, Phones & Appliances',
-    descAr: 'تتبع الأجهزة بالرقم التسلسلي (IMEI / Serial)، الضمان، البيع الآجل والبطاقة (CIB / الذهبية)',
-    descFr: 'Suivi IMEI / N° de série, garantie, vente à crédit et paiement CIB / Edahabia',
-    descEn: 'IMEI / Serial number tracking, warranty, installment/credit sales & CIB/Edahabia',
-    badgeAr: 'IMEI وضمان',
-    badgeFr: 'IMEI & Garantie',
-    badgeEn: 'IMEI & Warranty',
+    descAr: 'تتبع الأجهزة بالرقم التسلسلي (IMEI / Serial)، الضمان، البيع بالتقسيط والبطاقة (CIB / الذهبية)',
+    descFr: 'Suivi IMEI / N° de série, garantie, vente à tempérament et paiement CIB / Edahabia',
+    descEn: 'IMEI / Serial number tracking, warranty, installment sales & CIB/Edahabia',
+    badgeAr: 'IMEI وتقسيط',
+    badgeFr: 'IMEI & Crédit',
+    badgeEn: 'IMEI & Installments',
     units: [
       { ar: 'جهاز', fr: 'Appareil', en: 'Unit' },
       { ar: 'قطعة', fr: 'Pièce', en: 'Piece' },
     ],
     defaultUnit: 'جهاز',
-    field1: { key: 'variantSize', ar: 'الرقم التسلسلي IMEI / Serial', fr: 'IMEI / N° Série', en: 'IMEI / Serial No.', placeholderAr: '356789104521890', placeholderEn: '356789104521890' },
-    field2: { key: 'batchExpiry', ar: 'مدة الضمان', fr: 'Garantie', en: 'Warranty', placeholderAr: 'ضمان 12 شهراً', placeholderEn: '12 Months Warranty' },
+    field1: { key: 'imei', ar: 'الرقم التسلسلي IMEI / Serial', fr: 'IMEI / N° Série', en: 'IMEI / Serial No.', placeholderAr: '356789104521890', placeholderEn: '356789104521890' },
+    field2: { key: 'warrantyMonths', ar: 'مدة الضمان (أشهر)', fr: 'Garantie (mois)', en: 'Warranty (months)', placeholderAr: '12', placeholderEn: '12' },
     supportsSerialNumber: true,
+    supportsBarcode: true,
+  },
+  {
+    id: 'phones_repair',
+    emoji: '🛠️',
+    labelAr: 'محلات بيع الهواتف وتصليحها',
+    labelFr: 'Téléphonie — Vente & Réparation',
+    labelEn: 'Mobile Phones Sales & Repair Shop',
+    descAr: 'بيع الهواتف الجديدة والمستعملة بالـ IMEI والتقسيط + ورشة تصليح الهواتف، قطع الغيار وتتبع حالة الصيانة والضمان',
+    descFr: 'Vente smartphones IMEI & facilitation + atelier réparation, pièces détachées, suivi pannes & garantie',
+    descEn: 'Smartphone sales by IMEI & installments + repair workshop orders, spare parts, repair tracking & warranty',
+    badgeAr: 'بيع + ورشة تصليح',
+    badgeFr: 'Vente + Atelier',
+    badgeEn: 'Sales + Repairs',
+    units: [
+      { ar: 'هاتف', fr: 'Téléphone', en: 'Phone' },
+      { ar: 'قطعة غيار', fr: 'Pièce', en: 'Part' },
+      { ar: 'خدمة', fr: 'Service', en: 'Service' },
+    ],
+    defaultUnit: 'هاتف',
+    field1: { key: 'imei', ar: 'رقم الهاتف IMEI / الموديل', fr: 'IMEI / Modèle', en: 'IMEI / Model', placeholderAr: '356789104521890 — 128GB', placeholderEn: '356789104521890 — 128GB' },
+    field2: { key: 'warrantyMonths', ar: 'الضمان (أشهر)', fr: 'Garantie (mois)', en: 'Warranty (months)', placeholderAr: '12', placeholderEn: '12' },
+    supportsSerialNumber: true,
+    supportsBarcode: true,
+  },
+  {
+    id: 'bookstores',
+    emoji: '📚',
+    labelAr: 'المكتبات والقرطاسية',
+    labelFr: 'Librairies & Papeteries',
+    labelEn: 'Bookstores, Libraries & Stationery',
+    descAr: 'إدارة الكتب والمراجع والروايات واللوازم المدرسية والقرطاسية بالـ ISBN، المؤلف/الناشر، والبيع بالجملة للمدارس',
+    descFr: 'Livres, romans, fournitures scolaires & papeterie par ISBN, auteur/éditeur et vente en gros aux écoles',
+    descEn: 'Books, novels, textbooks & stationery by ISBN, author/publisher, and bulk school/institutional supply',
+    badgeAr: 'ISBN ومؤلف',
+    badgeFr: 'ISBN & Auteur',
+    badgeEn: 'ISBN & Author',
+    units: [
+      { ar: 'نسخة', fr: 'Exemplaire', en: 'Copy' },
+      { ar: 'قطعة', fr: 'Pièce', en: 'Piece' },
+      { ar: 'رزمة', fr: 'Lot', en: 'Pack' },
+    ],
+    defaultUnit: 'نسخة',
+    field1: { key: 'isbn', ar: 'ردمك ISBN / الباركود', fr: 'ISBN / Code-barres', en: 'ISBN / Barcode', placeholderAr: '978-9931-24-105-8', placeholderEn: '978-9931-24-105-8' },
+    field2: { key: 'authorOrBrand', ar: 'المؤلف / الناشر / العلامة', fr: 'Auteur / Éditeur / Marque', en: 'Author / Publisher / Brand', placeholderAr: 'دار هومة / الكتاب المدرسي', placeholderEn: 'Dar Homa / School Textbook' },
+    supportsWholesalePrice: true,
     supportsBarcode: true,
   },
   {
@@ -206,23 +254,24 @@ export const COMMERCE_VERTICALS: CommerceVerticalPreset[] = [
   {
     id: 'wholesale',
     emoji: '📦',
-    labelAr: 'تجارة الجملة والتوزيع',
-    labelFr: 'Commerce de Gros & Distribution',
-    labelEn: 'Wholesale & Distribution',
-    descAr: 'أسعار الجملة، البيع بالكرتون والمنصة، عروض أسعار بالجملة وإدارة ديون العملاء (الآجل)',
-    descFr: 'Tarifs de gros, cartons & palettes, devis en gros et suivi des crédits clients',
-    descEn: 'Wholesale tier pricing, carton/pallet units, bulk quotes & client credit ledgers',
-    badgeAr: 'جملة وآجل',
-    badgeFr: 'Gros & Crédit',
-    badgeEn: 'Wholesale & Credit',
+    labelAr: 'محلات البيع بالجملة والتوزيع والتقسيط',
+    labelFr: 'Vente en Gros, Distribution & Facilitation',
+    labelEn: 'Wholesale, Bulk Distribution & Installments',
+    descAr: 'إدارة المستودعات وأسعار الجملة، البيع بالكرتون والمنصة، التقسيط والديون (الآجل)، وعروض أسعار كبرى',
+    descFr: 'Entrepôts, tarifs de gros, cartons & palettes, vente à tempérament, crédits clients et grands devis',
+    descEn: 'Warehouse & bulk distribution pricing, carton/pallet units, installment plans, B2B credit & large quotes',
+    badgeAr: 'جملة وتقسيط ومخزن',
+    badgeFr: 'Gros, Crédit & Stock',
+    badgeEn: 'Wholesale & Plans',
     units: [
       { ar: 'كرتون', fr: 'Carton', en: 'Carton' },
       { ar: 'منصة', fr: 'Palette', en: 'Pallet' },
+      { ar: 'قنطار', fr: 'Quintal', en: 'Quintal' },
       { ar: 'كغ', fr: 'kg', en: 'kg' },
     ],
     defaultUnit: 'كرتون',
     field1: { key: 'wholesalePriceUsd', ar: 'سعر الجملة للوحدة', fr: 'Tarif de Gros', en: 'Wholesale Price', placeholderAr: '120', placeholderEn: '120' },
-    field2: { key: 'barcode', ar: 'رمز التوزيع / الباركود', fr: 'Code Distribution', en: 'Distribution SKU', placeholderAr: 'DIST-9001', placeholderEn: 'DIST-9001' },
+    field2: { key: 'minWholesaleQty', ar: 'الحد الأدنى للجملة', fr: 'Quantité Min. Gros', en: 'Min. Wholesale Qty', placeholderAr: '10', placeholderEn: '10' },
     supportsWholesalePrice: true,
     supportsBarcode: true,
   },
@@ -269,6 +318,7 @@ export const POS_PAYMENT_LABELS: Record<PosPaymentMethod, { ar: string; fr: stri
   edahabia: { ar: 'بطاقة الذهبية', fr: 'Edahabia', en: 'Edahabia' },
   card: { ar: 'بطاقة بنكية', fr: 'Carte Bancaire', en: 'Bank Card' },
   credit: { ar: 'آجل (Crédit)', fr: 'À Crédit', en: 'On Credit' },
+  installment: { ar: 'بيع بالتقسيط (Facilitation)', fr: 'Vente à Tempérament', en: 'Installment Plan' },
 };
 
 export const RESTAURANT_ORDER_MODE_LABELS: Record<RestaurantOrderMode, { ar: string; fr: string; en: string }> = {
