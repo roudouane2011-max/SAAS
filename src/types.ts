@@ -1724,6 +1724,39 @@ export interface SupportAnswer {
   suggestEscalation: boolean;
 }
 
+// Phase 8H — Local AI Company (agent control plane, HQ)
+export type AiFindingStatus = 'new' | 'acknowledged' | 'resolved' | 'dismissed';
+export type AiFindingSeverity = 'info' | 'warning' | 'critical';
+
+export interface AiAgent {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  roleAr: string;
+  roleEn: string;
+  skills: string[];
+  status: string;
+  lastRunAt: string | null;
+  lastStatus: string;
+  findingsTotal: number;
+  createdAt: string;
+}
+
+export interface AiFinding {
+  id: string;
+  agentId: string;
+  skillId: string;
+  severity: AiFindingSeverity;
+  titleAr: string;
+  titleEn: string;
+  detailAr: string;
+  detailEn: string;
+  entityRef: string;
+  status: AiFindingStatus;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export interface LaunchPreflightResult {
   preflightId: string;
   generatedAt: string;

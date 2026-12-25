@@ -49,6 +49,9 @@ import type {
   SupportCategory,
   SupportTicket,
   SupportTicketStatus,
+  AiAgent,
+  AiFinding,
+  AiFindingStatus,
   WorkflowActionType,
   WorkflowExecutionRecord,
   WorkflowTriggerEvent,
@@ -1379,4 +1382,24 @@ export const api = {
 
   updateSupportTicket: (id: string, patch: { status?: SupportTicketStatus; resolutionNote?: string }) =>
     reqJson<{ ok: boolean; ticket: SupportTicket }>(`/api/support/tickets/${id}`, patch, 'PATCH'),
+
+  // Phase 8H: Local AI Company — agent registry, cycles, findings (HQ only).
+  getAiAgents: () =>
+    fetch('/api/ai-company/agents', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; agents: AiAgent[]; findingsSummary: { total: number; new: number; criticalNew: number } }>(r)
+    ),
+
+  runAiCompanyCycle: (agentId?: string) =>
+    reqJson<{ ok: boolean; agentsRun: number; findingsCreated: number; findings: AiFinding[]; agents: AiAgent[] }>(
+      '/api/ai-company/run',
+      agentId ? { agentId } : {}
+    ),
+
+  getAiFindings: (status?: string) =>
+    fetch(`/api/ai-company/findings${status ? `?status=${encodeURIComponent(status)}` : ''}`, { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; findings: AiFinding[] }>(r)
+    ),
+
+  updateAiFinding: (id: string, status: AiFindingStatus) =>
+    reqJson<{ ok: boolean; finding: AiFinding }>(`/api/ai-company/findings/${id}`, { status }, 'PATCH'),
 };
