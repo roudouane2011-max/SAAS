@@ -60,6 +60,8 @@ import type {
   DesktopActivation,
   InstallerManifest,
   ProgramInvoice,
+  StorefrontPublicSettings,
+  StoreTestimonial,
   AiProviderPublicConfig, NotifyProviderPublicConfig, DevCenterOverview, DevAuditPage, PortalSubscription, AutoPartsOverview, AutoPart, AutoVehicle, AutoPartSale,
   PricingCatalog,
   PricingQuote,
@@ -1451,6 +1453,14 @@ export const api = {
     fetch('/api/storefront/my-invoices', { headers: buildHeaders() }).then((r) =>
       handleJson<{ ok: boolean; invoices: ProgramInvoice[] }>(r)
     ),
+  getStorefrontSettings: () =>
+    fetch('/api/storefront/settings').then((r) => handleJson<{ ok: boolean; settings: StorefrontPublicSettings }>(r)),
+  updateOwnerStoreSettings: (patch: { whatsappNumber?: string; salesPhone?: string; noteAr?: string; noteEn?: string; noteFr?: string }) =>
+    reqJson<{ ok: boolean; settings: StorefrontPublicSettings }>('/api/storefront/owner/settings', patch, 'PATCH'),
+  addOwnerTestimonial: (payload: { name: string; shop?: string; wilaya?: string; textAr: string; textEn?: string; textFr?: string }) =>
+    reqJson<{ ok: boolean; testimonial: StoreTestimonial }>('/api/storefront/owner/testimonials', payload, 'POST'),
+  removeOwnerTestimonial: (id: string) =>
+    reqJson<{ ok: boolean }>(`/api/storefront/owner/testimonials/${id}`, {}, 'DELETE'),
   activateProgramLicense: (payload: { programId: string; deviceFingerprint: string; deviceLabel?: string }) =>
     reqJson<{ ok: boolean; activation: DesktopActivation }>('/api/storefront/licenses/activate', payload, 'POST'),
   getInstallerManifest: (programId: string) =>

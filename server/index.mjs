@@ -219,6 +219,10 @@ import {
   programPurchasePrice,
   activateProgramPurchase,
   listTenantProgramInvoices,
+  updateStorefrontSettings,
+  getPublicStorefrontSettings,
+  addStoreTestimonial,
+  removeStoreTestimonial,
   LICENSE_TRANSFER_LIMIT,
   StorefrontError,
   STORE_CATEGORIES,
@@ -3615,6 +3619,106 @@ app.get('/api/storefront/my-invoices', (req, res) => {
   if (!authCtx.token) return res.status(401).json({ error: 'الفواتير تتطلب تسجيل الدخول (401)' });
   if (ensureStorefrontStore(store)) writeStore(store);
   res.json({ ok: true, invoices: listTenantProgramInvoices(store, authCtx.tenant.id) });
+});
+
+// Wave 9F — market touches: public sales-channel settings (+ testimonials)
+// and HQ-only management. The public payload only ever carries display
+// values (international WhatsApp digits, phone label, notes, testimonials);
+// empty channel = the storefront hides the section, never fake contacts.
+app.get('/api/storefront/settings', (req, res) => {
+  const store = readStore();
+  if (ensureStorefrontStore(store)) writeStore(store);
+  res.json({ ok: true, settings: getPublicStorefrontSettings(store) });
+});
+
+app.patch('/api/storefront/owner/settings', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  let settings;
+  try {
+    settings = updateStorefrontSettings(store, {
+      whatsappNumber: req.body?.whatsappNumber,
+      salesPhone: req.body?.salesPhone,
+      noteAr: req.body?.noteAr,
+      noteEn: req.body?.noteEn,
+      noteFr: req.body?.noteFr,
+    });
+  } catch (err) {
+    if (err instanceof StorefrontError && err.code === 'invalid_whatsapp') return res.status(400).json({ error: 'رقم واتساب غير صالح — يجب أن يكون رقم هاتف جزائري (400)' });
+    throw err;
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'storefront.settings_updated',
+    entity: 'storefront_settings',
+    entityId: 'storefront',
+    summaryAr: `تحديث قناة البيع: واتساب ${settings.whatsappNumber || '—'}، هاتف ${settings.salesPhone || '—'}`,
+    summaryFr: `Canal de vente mis à jour : WhatsApp ${settings.whatsappNumber || '—'}, téléphone ${settings.salesPhone || '—'}`,
+    summaryEn: `Sales channel updated: WhatsApp ${settings.whatsappNumber || '—'}, phone ${settings.salesPhone || '—'}`,
+    details: { whatsappNumber: settings.whatsappNumber, salesPhone: settings.salesPhone },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, settings: getPublicStorefrontSettings(store) });
+});
+
+app.post('/api/storefront/owner/testimonials', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  let testimonial;
+  try {
+    testimonial = addStoreTestimonial(store, {
+      name: req.body?.name,
+      shop: req.body?.shop,
+      wilaya: req.body?.wilaya,
+      textAr: req.body?.textAr,
+      textEn: req.body?.textEn,
+      textFr: req.body?.textFr,
+    });
+  } catch (err) {
+    if (err instanceof StorefrontError && err.code === 'invalid_testimonial') return res.status(400).json({ error: 'الشهادة تحتاج اسمًا ونصًا عربيًا (400)' });
+    throw err;
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'storefront.testimonial_added',
+    entity: 'store_testimonial',
+    entityId: testimonial.id,
+    summaryAr: `إضافة شهادة زبون: ${testimonial.name}${testimonial.shop ? ` (${testimonial.shop})` : ''}`,
+    summaryFr: `Témoignage ajouté : ${testimonial.name}`,
+    summaryEn: `Testimonial added: ${testimonial.name}`,
+    details: { testimonialId: testimonial.id, name: testimonial.name, shop: testimonial.shop, wilaya: testimonial.wilaya },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, testimonial });
+});
+
+app.delete('/api/storefront/owner/testimonials/:id', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  if (!removeStoreTestimonial(store, req.params.id)) {
+    return res.status(404).json({ error: 'الشهادة غير موجودة (404)' });
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'storefront.testimonial_removed',
+    entity: 'store_testimonial',
+    entityId: req.params.id,
+    summaryAr: `حذف شهادة زبون ${req.params.id}`,
+    summaryFr: `Témoignage supprimé ${req.params.id}`,
+    summaryEn: `Testimonial removed ${req.params.id}`,
+    details: { testimonialId: req.params.id },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true });
 });
 
 // Wave 9C — owner licensing console (HQ-only, same guard family as AI
