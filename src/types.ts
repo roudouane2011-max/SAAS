@@ -326,6 +326,8 @@ export interface SaasSettings {
   storeRc?: string;
   storeAddressAr?: string;
   storeAddressEn?: string;
+  logoDataUrl?: string;
+  primaryColorHex?: string;
   shopVertical?: CommerceVerticalId | 'all_commerce';
   shopVerticalCustomName?: string;
   verticalEnabledModules?: string[];

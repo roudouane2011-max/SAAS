@@ -618,6 +618,9 @@ export const SchoolsSuiteView: React.FC<SchoolsProps> = ({ state, onFullState, o
                 <div className="space-y-5">
                   <div className="flex items-start justify-between border-b-2 border-amber-500 pb-4">
                     <div>
+                      {settings.logoDataUrl && (
+                        <img src={settings.logoDataUrl} alt="" className="h-16 object-contain mb-2" />
+                      )}
                       <div className="text-xs font-bold text-amber-700">
                         {settings.academicYear || 'السنة الدراسية 2025 / 2026'}
                       </div>

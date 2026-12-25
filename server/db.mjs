@@ -388,6 +388,8 @@ export function saveTenantSettings(store, tenantId, patch) {
     'storeRc',
     'storeAddressAr',
     'storeAddressEn',
+    'logoDataUrl',
+    'primaryColorHex',
   ];
   store.tenantSettings = store.tenantSettings || {};
   const current = getTenantSettings(store, tenantId);
