@@ -127,6 +127,8 @@ import {
   createLaunchPilot,
   updateLaunchPilot,
   runLaunchPreflight,
+  buildPilotOps,
+  getPilotOpsForView,
   VALID_PILOT_SECTORS,
 } from './launchCenter.mjs';
 
@@ -2548,6 +2550,17 @@ app.patch('/api/platform/launch-pilots/:id', (req, res) => {
   writeStore(store);
   const state = buildHydratedResponse(store, authCtx, req);
   res.json({ ok: true, pilot, pilotSummary: pilotSummary(store.launchPilots), state });
+});
+
+app.get('/api/platform/pilot-ops', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'Pilot Ops requires an authenticated session (401).' });
+  ensureLaunchStore(store);
+  const ops = getPilotOpsForView(store, authCtx.tenant.id, authCtx.user.role, true);
+  const isHqPilotViewer = authCtx.tenant.id === 'tnt-founder' && (authCtx.user.role === 'founder' || authCtx.user.role === 'owner');
+  res.json({ ok: true, ops, isHqPilotViewer });
 });
 
 app.post('/api/platform/launch-preflight', (req, res) => {

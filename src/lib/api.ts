@@ -36,6 +36,7 @@ import type {
   LaunchPilotRecord,
   LaunchPilotSummary,
   LaunchPreflightResult,
+  PilotOpsResult,
   WorkflowActionType,
   WorkflowExecutionRecord,
   WorkflowTriggerEvent,
@@ -1296,4 +1297,10 @@ export const api = {
 
   runLaunchPreflight: () =>
     reqJson<{ ok: boolean; preflight: LaunchPreflightResult }>('/api/platform/launch-preflight', {}),
+
+  // Phase 7 Wave 7B: Pilot Operations (HQ monitoring / tenant own-summary)
+  getPilotOps: () =>
+    fetch('/api/platform/pilot-ops', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; ops: PilotOpsResult; isHqPilotViewer: boolean }>(r)
+    ),
 };

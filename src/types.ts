@@ -1572,6 +1572,44 @@ export interface LaunchCenterResult {
   generatedAt: string;
 }
 
+// Phase 7 Wave 7B — Pilot Operations (HQ monitoring of linked pilot tenants)
+export type PilotHealth = 'on_track' | 'attention' | 'at_risk' | 'not_provisioned';
+
+export interface PilotOpsEntry {
+  pilotId: string;
+  orgNameAr: string;
+  orgNameEn: string;
+  sector: string;
+  status: string;
+  tenantId: string | null;
+  tenantNameAr: string | null;
+  planCode: string | null;
+  subscriptionStatus: string | null;
+  onboardingScorePct: number | null;
+  counts: {
+    sales: number;
+    students: number;
+    clinicAppointments: number;
+    deliveryOrders: number;
+    products: number;
+    members: number;
+  } | null;
+  lastActivityAt: string | null;
+  unreadNotifications: number | null;
+  targetGoLive: string | null;
+  health: PilotHealth;
+  reasonsAr: string[];
+  reasonsEn: string[];
+  nextActionAr: string;
+  nextActionEn: string;
+}
+
+export interface PilotOpsResult {
+  generatedAt: string;
+  summary: { total: number; onTrack: number; attention: number; atRisk: number; notProvisioned: number };
+  pilots: PilotOpsEntry[];
+}
+
 export interface LaunchPreflightResult {
   preflightId: string;
   generatedAt: string;
