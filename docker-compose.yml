@@ -37,6 +37,7 @@ services:
       PORT: 3000
       DATABASE_URL: postgresql://${POSTGRES_USER:-elgolea}:${POSTGRES_PASSWORD:-change-me-strong-password}@db:5432/${POSTGRES_DB:-elgolea_cloud}
       PGSSL: disable
+      TRUST_PROXY: "1"
       OLLAMA_ENABLED: "false"
     depends_on:
       db:

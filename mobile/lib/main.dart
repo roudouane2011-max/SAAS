@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/local_store.dart';
@@ -59,7 +61,16 @@ class _AuthGateState extends State<AuthGate> {
 
   Future<void> _restore() async {
     final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('token');
+    const secure = FlutterSecureStorage();
+    var token = await secure.read(key: 'token');
+    if (token == null || token.isEmpty) {
+      // Wave 8X: one-time migration from plaintext SharedPreferences.
+      token = prefs.getString('token');
+      if (token != null && token.isNotEmpty) {
+        await secure.write(key: 'token', value: token);
+        await prefs.remove('token');
+      }
+    }
     final orgId = prefs.getString('orgId') ?? '';
     if (token == null || token.isEmpty) {
       if (mounted) setState(() => _loading = false);
@@ -94,8 +105,9 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _email = TextEditingController(text: 'retail@nokhba.vip');
-  final _password = TextEditingController(text: 'vip2026');
+  // Wave 8X: demo credentials prefill DEBUG builds only — never in release.
+  final _email = TextEditingController(text: kDebugMode ? 'retail@nokhba.vip' : '');
+  final _password = TextEditingController(text: kDebugMode ? 'vip2026' : '');
   bool _busy = false;
   String? _error;
 
@@ -107,7 +119,7 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       final result = await login(_email.text.trim(), _password.text);
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('token', result.token);
+      await const FlutterSecureStorage().write(key: 'token', value: result.token);
       await prefs.setString('orgId', result.tenantId);
       final client = SyncClient(result.token, orgId: result.tenantId);
       final modules = await client.fetchMobileConfig();
@@ -204,6 +216,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _logout() async {
     final prefs = await SharedPreferences.getInstance();
+    await const FlutterSecureStorage().delete(key: 'token');
     await prefs.remove('token');
     await prefs.remove('orgId');
     if (!mounted) return;

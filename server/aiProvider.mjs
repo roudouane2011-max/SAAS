@@ -17,6 +17,9 @@
  *   - google:            POST {base}/v1beta/models/{model}:generateContent (x-goog-api-key)
  */
 
+import { assertSafeProviderUrl, assertSafeProviderUrlSyntax } from './providerUrl.mjs';
+import { decryptSecret, encryptSecret, secretsEncryptionEnabled } from './secretsCrypto.mjs';
+
 export const AI_PROVIDERS = ['openai-compatible', 'anthropic', 'google'];
 export const AI_PROVIDER_NONE = 'none';
 
@@ -48,12 +51,13 @@ function maskKey(key) {
 export function getEffectiveProviderConfig(store) {
   if (store) {
     const ui = ensureAiProviderStore(store);
-    if (ui.provider && ui.provider !== AI_PROVIDER_NONE && String(ui.apiKey || '').trim()) {
+    const uiKey = decryptSecret(ui.apiKey);
+    if (ui.provider && ui.provider !== AI_PROVIDER_NONE && uiKey) {
       return {
         provider: ui.provider,
         endpoint: String(ui.endpoint || PROVIDER_DEFAULTS[ui.provider]?.endpoint || ''),
         model: String(ui.model || PROVIDER_DEFAULTS[ui.provider]?.model || ''),
-        apiKey: String(ui.apiKey),
+        apiKey: uiKey,
         source: 'ui',
       };
     }
@@ -81,7 +85,7 @@ export function getPublicAiProviderConfig(store) {
     provider: shown.provider || AI_PROVIDER_NONE,
     endpoint: effective ? effective.endpoint : String(ui.endpoint || ''),
     model: effective ? effective.model : String(ui.model || ''),
-    apiKeyMasked: maskKey(ui.apiKey),
+    apiKeyMasked: maskKey(decryptSecret(ui.apiKey)),
     hasKey: Boolean(String(ui.apiKey || '').trim()),
     source: effective ? effective.source : ui.provider && ui.provider !== AI_PROVIDER_NONE ? 'ui-incomplete' : 'none',
     updatedAt: ui.updatedAt || null,
@@ -110,19 +114,16 @@ export function saveAiProviderConfig(store, { provider, endpoint, model, apiKey,
   if (!AI_PROVIDERS.includes(nextProvider)) {
     throw new AiProviderValidationError(`مزود غير مدعوم: ${nextProvider} (400)`);
   }
+  // Wave 8X: production may never persist a plaintext API key.
+  if (process.env.NODE_ENV === 'production' && !secretsEncryptionEnabled()) {
+    throw new AiProviderValidationError('تشفير الأسرار غير مُهيّأ في الإنتاج — عيّن SECRETS_ENCRYPTION_KEY قبل حفظ مفتاح المزود (400)');
+  }
   const defaults = PROVIDER_DEFAULTS[nextProvider];
   const nextEndpoint = String(endpoint ?? current.endpoint ?? '').trim() || defaults.endpoint;
-  let parsed;
-  try {
-    parsed = new URL(nextEndpoint);
-  } catch {
-    throw new AiProviderValidationError('نقطة نهاية (endpoint URL) غير صالحة (400)');
-  }
-  if (!['http:', 'https:'].includes(parsed.protocol)) {
-    throw new AiProviderValidationError('نقطة النهاية يجب أن تكون http/https (400)');
-  }
+  // Wave 8X SSRF guard (syntax layer; DNS layer runs again at send time).
+  assertSafeProviderUrlSyntax(nextEndpoint, 'نقطة نهاية المزود', AiProviderValidationError);
   const nextModel = String(model ?? current.model ?? '').trim() || defaults.model;
-  let nextKey = String(current.apiKey || '');
+  let nextKey = decryptSecret(current.apiKey || '');
   if (clearKey) nextKey = '';
   else if (apiKey !== undefined && String(apiKey).trim() !== '') nextKey = String(apiKey).trim();
   if (!nextKey) {
@@ -132,7 +133,7 @@ export function saveAiProviderConfig(store, { provider, endpoint, model, apiKey,
     provider: nextProvider,
     endpoint: nextEndpoint.replace(/\/+$/, ''),
     model: nextModel,
-    apiKey: nextKey,
+    apiKey: encryptSecret(nextKey),
     updatedAt: new Date().toISOString(),
   };
   return getPublicAiProviderConfig(store);
@@ -157,9 +158,10 @@ function buildPrompts({ message, lang, context = {}, knowledgeBase = null }) {
 }
 
 async function postJson(fetchImpl, url, headers, body, timeoutMs) {
+  await assertSafeProviderUrl(url, 'Provider endpoint');
   const controller =
     typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined;
-  const res = await fetchImpl(url, { method: 'POST', headers, body: JSON.stringify(body), signal: controller });
+  const res = await fetchImpl(url, { method: 'POST', headers, body: JSON.stringify(body), signal: controller, redirect: 'error' });
   const data = await res.json().catch(() => null);
   if (!res || !res.ok) {
     const errText = data?.error?.message || data?.error || `HTTP ${res?.status || 'ERR'}`;

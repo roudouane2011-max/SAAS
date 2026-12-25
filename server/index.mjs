@@ -23,6 +23,8 @@ import {
   checkLoginRateLimit,
   recordLoginFailure,
   clearLoginFailures,
+  LOGIN_EMAIL_FAILURE_LIMIT,
+  bumpTokenVersion,
 } from './auth.mjs';
 import {
   ROLE_META,
@@ -99,6 +101,7 @@ import {
 import {
   getGatewayConfig,
   verifyHmacSignature,
+  verifyStripeSignature,
   createChargilyCheckout,
   createStripeCheckout,
   GatewayNotConfiguredError,
@@ -240,6 +243,12 @@ const HOST = process.env.HOST || '0.0.0.0';
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 const app = express();
+// Wave 8X: X-Forwarded-For is honored ONLY when TRUST_PROXY hops are
+// explicitly configured (production sits behind Caddy = 1 hop). Direct
+// deployments ignore the header entirely, so login-throttling keys cannot
+// be spoofed by rotating it.
+const TRUST_PROXY_HOPS = Number(process.env.TRUST_PROXY || 0);
+app.set('trust proxy', Number.isFinite(TRUST_PROXY_HOPS) && TRUST_PROXY_HOPS > 0 ? TRUST_PROXY_HOPS : 0);
 // Wave 8V: CORS is an allowlist, not wildcard. Same-origin deployments need
 // no CORS at all; localhost dev servers and the Tauri/Capacitor shells are
 // always allowed, and operators can add public origins via
@@ -299,9 +308,8 @@ function getBaseUrl(req) {
 }
 
 function getClientIp(req) {
-  return String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '127.0.0.1')
-    .split(',')[0]
-    .trim();
+  if (TRUST_PROXY_HOPS > 0 && req.ip) return String(req.ip).replace(/^::ffff:/, '');
+  return String(req.socket?.remoteAddress || '127.0.0.1').split(',')[0].trim().replace(/^::ffff:/, '');
 }
 
 function pushActivity(store, tenantId, type, textAr, textEn) {
@@ -949,7 +957,10 @@ app.post('/api/auth/login', (req, res) => {
   // Wave 8V: credential-stuffing brake — too many recent failures for this
   // (IP, email) pair -> 429 until the lock expires, audited.
   const rateKey = loginRateLimitKey(getClientIp(req), email);
-  const rate = checkLoginRateLimit(rateKey);
+  const emailRateKey = loginRateLimitKey('email-only', email);
+  const ipRate = checkLoginRateLimit(rateKey);
+  const emailRate = checkLoginRateLimit(emailRateKey);
+  const rate = ipRate.limited ? ipRate : emailRate;
   if (rate.limited) {
     recordAudit(store, {
       organizationId: user?.tenantId || 'tnt-founder',
@@ -970,9 +981,11 @@ app.post('/api/auth/login', (req, res) => {
 
   if (!user || !verifyPassword(password, user.passwordHash)) {
     recordLoginFailure(rateKey);
+    recordLoginFailure(emailRateKey, LOGIN_EMAIL_FAILURE_LIMIT);
     return res.status(401).json({ error: 'بيانات الدخول غير صحيحة — تأكد من البريد وكلمة المرور' });
   }
   clearLoginFailures(rateKey);
+  clearLoginFailures(emailRateKey);
 
   const safeUser = {
     id: user.id,
@@ -1000,7 +1013,7 @@ app.post('/api/auth/login', (req, res) => {
   safeUser.tenantId = tenant.id;
   safeUser.role = effectiveRole;
 
-  const token = createSignedToken({ userId: safeUser.id, tenantId: tenant.id, role: effectiveRole });
+  const token = createSignedToken({ userId: safeUser.id, tenantId: tenant.id, role: effectiveRole, tv: Number(user.tokenVersion) || 0 });
 
   recordAudit(store, {
     organizationId: tenant.id,
@@ -1165,6 +1178,42 @@ app.post('/api/organizations/create', (req, res) => {
  * Switch organization workspace — STRICTLY VERIFIES MEMBERSHIP ON SERVER!
  * Returns 403 Forbidden if a non-founder tries to switch to an organization they do not belong to.
  */
+// Wave 8X: authenticated password change — rotates the credential AND bumps
+// tokenVersion, revoking every previously issued session for this user.
+app.post('/api/auth/change-password', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'Change-password requires an authenticated session (401)' });
+  const currentPassword = String(req.body?.currentPassword || '');
+  const newPassword = String(req.body?.newPassword || '');
+  if (!currentPassword || newPassword.length < 8) {
+    return res.status(400).json({ error: 'كلمة المرور الحالية مطلوبة والجديدة يجب أن تكون 8 أحرف على الأقل (400)' });
+  }
+  const storedUser = (store.users || []).find((u) => u.id === authCtx.user.id);
+  if (!storedUser) return res.status(404).json({ error: 'المستخدم غير موجود (404)' });
+  if (!verifyPassword(currentPassword, storedUser.passwordHash)) {
+    recordLoginFailure(loginRateLimitKey(getClientIp(req), storedUser.email));
+    recordLoginFailure(loginRateLimitKey('email-only', storedUser.email), LOGIN_EMAIL_FAILURE_LIMIT);
+    return res.status(401).json({ error: 'كلمة المرور الحالية غير صحيحة (401)' });
+  }
+  storedUser.passwordHash = hashPassword(newPassword);
+  bumpTokenVersion(storedUser);
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'auth.password_changed',
+    entity: 'session',
+    entityId: storedUser.id,
+    summaryAr: `غيّر المستخدم ${storedUser.fullName} كلمة المرور — أُلغيت كل الجلسات السابقة`,
+    summaryFr: `Mot de passe modifié — toutes les sessions précédentes révoquées (${storedUser.fullName})`,
+    summaryEn: `Password changed — all previous sessions revoked (${storedUser.fullName})`,
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, messageAr: 'تم تغيير كلمة المرور بنجاح — سجّل الدخول مجددًا' });
+});
+
 app.post('/api/auth/switch-tenant', (req, res) => {
   const store = readStore();
   const authCtx = authorizeRequest(req, res, store);
@@ -1230,6 +1279,7 @@ app.post('/api/auth/switch-tenant', (req, res) => {
     userId: authCtx.user.id,
     tenantId: targetTenant.id,
     role: effectiveRole,
+    tv: Number(authCtx.user.tokenVersion) || 0,
   });
 
   recordAudit(store, {
@@ -1581,6 +1631,9 @@ app.patch('/api/org/members/:id', (req, res) => {
   }
   if (req.body.branchId !== undefined) member.branchId = req.body.branchId;
   if (req.body.status && ['active', 'invited'].includes(req.body.status)) member.status = req.body.status;
+  // Wave 8X: role/status changes revoke the member's existing sessions.
+  const memberUser = (store.users || []).find((u) => u.id === member.userId);
+  if (memberUser) bumpTokenVersion(memberUser);
 
   recordAudit(store, {
     organizationId: authCtx.tenant.id,
@@ -1622,6 +1675,9 @@ app.delete('/api/org/members/:id', (req, res) => {
   }
 
   member.status = 'removed';
+  // Wave 8X: removal revokes the member's existing sessions immediately.
+  const removedUser = (store.users || []).find((u) => u.id === member.userId);
+  if (removedUser) bumpTokenVersion(removedUser);
   recordAudit(store, {
     organizationId: authCtx.tenant.id,
     user: authCtx.user,
@@ -7010,7 +7066,7 @@ app.post('/api/billing/webhooks/stripe', (req, res) => {
       return res.status(503).json({ error: 'Stripe webhook secret is not configured on the server (503)' });
     }
     console.warn('[webhook] WARNING: accepting UNVERIFIED Stripe webhook in development mode (STRIPE_WEBHOOK_SECRET unset)');
-  } else if (!verifyHmacSignature(raw, String(sig), secret)) {
+  } else if (!(String(sig).includes('v1=') ? verifyStripeSignature(raw, String(sig), secret) : verifyHmacSignature(raw, String(sig), secret))) {
     return res.status(401).json({ error: 'Invalid Stripe webhook signature' });
   }
 

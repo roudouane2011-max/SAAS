@@ -56,7 +56,17 @@ export async function initPostgresConnection() {
         max: 10, // Lightweight pool sized specifically for 8GB RAM Acer server safety
         idleTimeoutMillis: 30_000,
         connectionTimeoutMillis: 4_000,
-        ssl: !isLocal && process.env.PGSSL !== 'disable' ? { rejectUnauthorized: false } : undefined,
+        // Wave 8X: verify remote PG certificates by default (MITM-safe);
+        // PG_SSL_CA supplies a custom CA (PEM content or file path), and
+        // PG_SSL_REJECT_UNAUTHORIZED=false is an explicit operator opt-out.
+        ssl: !isLocal && process.env.PGSSL !== 'disable'
+          ? {
+              rejectUnauthorized: process.env.PG_SSL_REJECT_UNAUTHORIZED !== 'false',
+              ...(process.env.PG_SSL_CA
+                ? { ca: process.env.PG_SSL_CA.startsWith('/') ? fs.readFileSync(process.env.PG_SSL_CA, 'utf-8') : process.env.PG_SSL_CA }
+                : {}),
+            }
+          : undefined,
       });
       db = drizzle(pool, { schema });
     }

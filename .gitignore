@@ -12,3 +12,6 @@ src-tauri/gen/
 elgolea-cloud-local.zip
 
 .local-secret
+
+# Wave 8X: append-only audit JSONL sidecar (runtime data, never commit)
+data/audit-log.jsonl*

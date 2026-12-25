@@ -27,8 +27,10 @@ if [ ! -f dist/index.html ]; then
 fi
 
 [ -f .local-secret ] || node -e "require('fs').writeFileSync('.local-secret', require('crypto').randomBytes(24).toString('hex'))"
-export SESSION_SECRET="$(cat .local-secret)"
-echo "Local session secret loaded from .local-secret (keep it private - changing it signs everyone out)."
+node -e "const fs=require('fs');const lines=fs.readFileSync('.local-secret','utf8').split(/\r?\n/).filter(Boolean);if(!lines[0])lines[0]=require('crypto').randomBytes(24).toString('hex');if(!lines[1])lines[1]=require('crypto').randomBytes(32).toString('hex');fs.writeFileSync('.local-secret',lines.slice(0,2).join('\n')+'\n')"
+export SESSION_SECRET="$(sed -n '1p' .local-secret)"
+export SECRETS_ENCRYPTION_KEY="$(sed -n '2p' .local-secret)"
+echo "Local session secret + secrets-encryption key loaded from .local-secret (keep it private - changing them signs everyone out / locks saved provider keys)."
 export NODE_ENV=production
 export PORT="${PORT:-3000}"
 echo "[3/3] Starting server..."

@@ -107,8 +107,18 @@ async function main() {
   const payload = decodePayload(lic.token);
   assert(payload.tenantId === rId && payload.userEmail === 'retail@nokhba.vip', 'Payload bound to session tenant + user');
   assert(!JSON.stringify(licR.data).includes('bizflow-nokhba-vip'), 'No signing secret material in response');
-  const vLive = verifyOfflineLicense(lic.token, {});
-  assert(vLive.valid === true && vLive.payload.tenantId === rId, 'Live token verifies with server secret');
+  // Wave 8X: the hardcoded dev fallback secret is gone — in dev the server and
+  // this suite process each hold DIFFERENT ephemeral secrets by design, so
+  // cross-process verification only applies when a shared env secret exists
+  // (the production path). Otherwise assert shape + wrong-secret rejection.
+  const liveSecret = process.env.OFFLINE_LICENSE_SECRET || process.env.SESSION_SECRET || '';
+  if (liveSecret) {
+    const vLive = verifyOfflineLicense(lic.token, { secret: liveSecret });
+    assert(vLive.valid === true && vLive.payload.tenantId === rId, 'Live token verifies with server secret (env-configured)');
+  } else {
+    assert(/^elglic1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(lic.token), 'Live token well-formed (dev ephemeral secret)');
+    assert(verifyOfflineLicense(lic.token, { secret: 'wrong-secret' }).reason === 'bad_signature', 'Live token rejects wrong secret');
+  }
 
   console.log('\n5. Tenant Binding + Audit + Viewer Activation (push stays RBAC-gated)');
   const licS = await req('/api/sync/license', { method: 'POST', token: st, orgId: sId, body: {} });
