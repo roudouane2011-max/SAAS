@@ -10,7 +10,7 @@
   --bg-sidebar: #080a11;
   --text-primary: #f8f6f0;
   --text-secondary: #9ca3b8;
-  --text-muted: #6b7288;
+  --text-muted: #7b8194;
   --accent-primary: #d4af37;
   --accent-bright: #f5d77f;
   --accent-deep: #9f7a19;
@@ -36,7 +36,7 @@
   --bg-sidebar: #06100d;
   --text-primary: #f2fbf7;
   --text-secondary: #98b5aa;
-  --text-muted: #68867b;
+  --text-muted: #708c82;
   --accent-primary: #10b981;
   --accent-bright: #6ee7b7;
   --accent-deep: #047857;
@@ -62,7 +62,7 @@
   --bg-sidebar: #070c1a;
   --text-primary: #f3f7ff;
   --text-secondary: #9fb0cc;
-  --text-muted: #6b7d9e;
+  --text-muted: #7586a5;
   --accent-primary: #60a5fa;
   --accent-bright: #bfdbfe;
   --accent-deep: #2563eb;
@@ -88,7 +88,7 @@
   --bg-sidebar: #fcfaf6;
   --text-primary: #141721;
   --text-secondary: #4f5668;
-  --text-muted: #7b8191;
+  --text-muted: #6d7280;
   --accent-primary: #b38720;
   --accent-bright: #d4af37;
   --accent-deep: #8a6613;
@@ -101,8 +101,8 @@
   --ambient-1: rgba(212, 175, 55, 0.14);
   --ambient-2: rgba(179, 135, 32, 0.05);
   --border-subtle: rgba(20, 23, 33, 0.09);
-  --success: #059669;
-  --warning: #d97706;
+  --success: #047857;
+  --warning: #b45309;
   --danger: #e11d48;
   --card-shadow: 0 16px 40px -18px rgba(20, 23, 33, 0.12), 0 0 0 1px rgba(179, 135, 32, 0.16);
 }
@@ -316,5 +316,32 @@ body {
   }
   .no-print {
     display: none !important;
+  }
+}
+
+/* ============================================================================
+   Phase 8M — Accessibility standards (UI/UX audit, ADR-021):
+   visible keyboard focus, reduced-motion respect, balanced headings.
+   ============================================================================ */
+:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  text-wrap: balance;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

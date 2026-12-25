@@ -1414,8 +1414,8 @@ export const LaunchCenterView: React.FC<Props> = ({ state, onFullState, onToast 
             )}
 
             {financeSummary && (
-              <div className="rounded-2xl border mb-4 overflow-hidden" style={{ borderColor: 'var(--border-subtle)' }}>
-                <div className="grid grid-cols-[1.6fr_1fr_0.9fr_1.4fr_1fr] gap-2 px-3 py-2 text-[10px] font-black" style={{ color: 'var(--text-muted)' }}>
+              <div className="rounded-2xl border mb-4 overflow-x-auto" style={{ borderColor: 'var(--border-subtle)' }}>
+                <div className="grid grid-cols-[1.6fr_1fr_0.9fr_1.4fr_1fr] gap-2 px-3 py-2 text-[10px] font-black min-w-[640px]" style={{ color: 'var(--text-muted)' }}>
                   <span>{t(lang, 'المؤسسة', 'Tenant', 'Tenant')}</span>
                   <span>{t(lang, 'الخطة', 'Plan', 'Plan')}</span>
                   <span>{t(lang, 'الحالة', 'Status', 'Statut')}</span>
@@ -1423,8 +1423,8 @@ export const LaunchCenterView: React.FC<Props> = ({ state, onFullState, onToast 
                   <span className="text-end">{t(lang, 'الشهري', 'Monthly', 'Mensuel')}</span>
                 </div>
                 {financeSummary.rows.map((r) => (
-                  <div key={r.tenantId} className="grid grid-cols-[1.6fr_1fr_0.9fr_1.4fr_1fr] gap-2 px-3 py-2 text-[11px] border-t items-center" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
-                    <span className="font-bold truncate" style={{ color: 'var(--text-primary)' }}>{lang === 'ar' ? r.orgNameAr : r.orgNameEn}</span>
+                  <div key={r.tenantId} className="grid grid-cols-[1.6fr_1fr_0.9fr_1.4fr_1fr] gap-2 px-3 py-2 text-[11px] border-t items-center min-w-[640px]" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
+                    <span className="font-bold truncate" title={lang === 'ar' ? r.orgNameAr : r.orgNameEn} style={{ color: 'var(--text-primary)' }}>{lang === 'ar' ? r.orgNameAr : r.orgNameEn}</span>
                     <span className="font-mono" dir="ltr">{r.planCode}</span>
                     <span>{r.status}{r.promoCode ? ` · -${r.promoPercent}%` : ''}</span>
                     <span className="flex flex-wrap gap-1">{r.addonKeys.length === 0 ? <span style={{ color: 'var(--text-muted)' }}>—</span> : r.addonKeys.map((k) => <span key={k} className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-400/30" dir="ltr">{k}</span>)}</span>
