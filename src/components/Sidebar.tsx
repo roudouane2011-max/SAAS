@@ -22,6 +22,8 @@ import {
   Wand2,
   Zap,
   Truck,
+  BookOpen,
+  BrainCircuit,
 } from 'lucide-react';
 import type { AppState, NavTab } from '../types';
 import { t, getLocalizedOrgName } from '../lib/i18n';
@@ -123,12 +125,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
           badge: `${metrics.schoolStudentsCount}`,
         },
         {
+          id: 'school_saas_pro',
+          labelAr: 'المدارس SaaS + استيراد وفواتير AI',
+          labelFr: 'Écoles SaaS + Import & IA',
+          labelEn: 'School SaaS + Import & AI',
+          icon: <BrainCircuit className="w-[17px] h-[17px]" />,
+          badge: `${(state.aiSupplierInvoices || []).filter((i) => i.status === 'scanned').length || '6E'}`,
+        },
+        {
           id: 'retail',
           labelAr: 'التجارة والمحلات و POS',
           labelFr: 'Commerce & POS',
           labelEn: 'Commerce & Shops POS',
           icon: <Store className="w-[17px] h-[17px]" />,
           badge: metrics.retailLowStockCount > 0 ? `!${metrics.retailLowStockCount}` : `${state.retailProducts?.length || 0}`,
+        },
+        {
+          id: 'bookstore_market',
+          labelAr: 'المكتبة والسوبرماركت Pro',
+          labelFr: 'Librairie & Supermarché Pro',
+          labelEn: 'Bookstore & Supermarket Pro',
+          icon: <BookOpen className="w-[17px] h-[17px]" />,
+          badge: `${(state.marketBatches || []).length || 'PRO'}`,
         },
         {
           id: 'commerce_pro',

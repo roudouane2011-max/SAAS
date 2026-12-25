@@ -663,6 +663,125 @@ CREATE TABLE IF NOT EXISTS delivery_promos (
   UNIQUE (organization_id, code)
 );
 
+-- Phase 6 — Bookstore & Supermarket Pro + Wave 6E (School SaaS, Safe Import & AI Supplier Invoices) — 7 tables -> 41 tables / 38 RLS policies
+CREATE TABLE IF NOT EXISTS market_batches (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  sku TEXT NOT NULL,
+  barcode TEXT NOT NULL,
+  name_ar TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'grocery' CHECK (category IN ('books', 'stationery', 'grocery', 'produce', 'dairy')),
+  unit TEXT NOT NULL DEFAULT 'unit' CHECK (unit IN ('unit', 'kg', 'g', 'pack')),
+  lot_no TEXT NOT NULL DEFAULT 'LOT-DEFAULT',
+  expiry_date TEXT,
+  stock_qty NUMERIC(12,3) NOT NULL DEFAULT 0,
+  min_stock_alert NUMERIC(12,3) NOT NULL DEFAULT 5,
+  cost_price_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  sell_price_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  meta JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, sku, lot_no)
+);
+CREATE INDEX IF NOT EXISTS idx_market_batches_org ON market_batches(organization_id, category, expiry_date);
+
+CREATE TABLE IF NOT EXISTS market_promotions (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  promo_code TEXT NOT NULL,
+  name_ar TEXT NOT NULL,
+  sku TEXT,
+  discount_pct NUMERIC(5,2) NOT NULL DEFAULT 10,
+  promo_price_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  start_date TEXT NOT NULL,
+  end_date TEXT NOT NULL,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, promo_code)
+);
+
+CREATE TABLE IF NOT EXISTS market_suppliers (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  supplier_code TEXT NOT NULL,
+  name_ar TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'grocery',
+  wilaya_code TEXT NOT NULL DEFAULT '47',
+  balance_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  lead_days INTEGER NOT NULL DEFAULT 2,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, supplier_code)
+);
+
+CREATE TABLE IF NOT EXISTS school_import_batches (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  batch_code TEXT NOT NULL,
+  dataset TEXT NOT NULL CHECK (dataset IN ('students', 'products', 'invoices')),
+  file_name TEXT NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'preview' CHECK (mode IN ('preview', 'committed')),
+  total_rows INTEGER NOT NULL DEFAULT 0,
+  valid_rows INTEGER NOT NULL DEFAULT 0,
+  invalid_rows INTEGER NOT NULL DEFAULT 0,
+  formula_injection_blocked INTEGER NOT NULL DEFAULT 0,
+  rows_preview JSONB NOT NULL DEFAULT '[]'::jsonb,
+  errors JSONB NOT NULL DEFAULT '[]'::jsonb,
+  committed_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, batch_code)
+);
+
+CREATE TABLE IF NOT EXISTS school_tuition_fees (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  receipt_no TEXT NOT NULL,
+  student_name TEXT NOT NULL,
+  class_name_ar TEXT NOT NULL,
+  term_ar TEXT NOT NULL,
+  amount_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  paid_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  remaining_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'paid' CHECK (status IN ('paid', 'partial', 'unpaid')),
+  payment_method TEXT NOT NULL DEFAULT 'cash',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, receipt_no)
+);
+
+CREATE TABLE IF NOT EXISTS ai_supplier_invoices (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  scan_code TEXT NOT NULL,
+  supplier_name TEXT NOT NULL,
+  invoice_no TEXT NOT NULL,
+  invoice_date TEXT NOT NULL,
+  supplier_nif TEXT,
+  sha256_hash TEXT NOT NULL,
+  subtotal_ht_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  tva_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  total_ttc_dzd NUMERIC(14,2) NOT NULL DEFAULT 0,
+  parsed_items JSONB NOT NULL DEFAULT '[]'::jsonb,
+  status TEXT NOT NULL DEFAULT 'scanned' CHECK (status IN ('scanned', 'applied', 'rejected')),
+  applied_purchase_no TEXT,
+  raw_text_preview TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, scan_code),
+  UNIQUE (organization_id, sha256_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_ai_invoices_org ON ai_supplier_invoices(organization_id, status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS supplier_product_aliases (
+  id TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  supplier_name TEXT NOT NULL,
+  raw_label TEXT NOT NULL,
+  raw_label_norm TEXT NOT NULL,
+  mapped_sku TEXT NOT NULL,
+  mapped_product_name_ar TEXT NOT NULL,
+  times_used INTEGER NOT NULL DEFAULT 1,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (organization_id, supplier_name, raw_label_norm)
+);
+
 -- ============================================================================
 -- 4. ROW LEVEL SECURITY (RLS) — STRICT TENANT ISOLATION AT DATABASE ENGINE LEVEL
 -- ============================================================================
@@ -698,6 +817,13 @@ ALTER TABLE clinic_reminders_log ENABLE ROW LEVEL SECURITY;
 ALTER TABLE delivery_drivers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE delivery_orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE delivery_promos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE market_batches ENABLE ROW LEVEL SECURITY;
+ALTER TABLE market_promotions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE market_suppliers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE school_import_batches ENABLE ROW LEVEL SECURITY;
+ALTER TABLE school_tuition_fees ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ai_supplier_invoices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE supplier_product_aliases ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS tenant_isolation_branches ON branches;
 CREATE POLICY tenant_isolation_branches ON branches
@@ -851,5 +977,40 @@ CREATE POLICY tenant_isolation_delivery_orders ON delivery_orders
 
 DROP POLICY IF EXISTS tenant_isolation_delivery_promos ON delivery_promos;
 CREATE POLICY tenant_isolation_delivery_promos ON delivery_promos
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_market_batches ON market_batches;
+CREATE POLICY tenant_isolation_market_batches ON market_batches
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_market_promotions ON market_promotions;
+CREATE POLICY tenant_isolation_market_promotions ON market_promotions
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_market_suppliers ON market_suppliers;
+CREATE POLICY tenant_isolation_market_suppliers ON market_suppliers
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_school_import_batches ON school_import_batches;
+CREATE POLICY tenant_isolation_school_import_batches ON school_import_batches
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_school_tuition_fees ON school_tuition_fees;
+CREATE POLICY tenant_isolation_school_tuition_fees ON school_tuition_fees
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_ai_supplier_invoices ON ai_supplier_invoices;
+CREATE POLICY tenant_isolation_ai_supplier_invoices ON ai_supplier_invoices
+  USING (organization_id = current_org_id())
+  WITH CHECK (organization_id = current_org_id());
+
+DROP POLICY IF EXISTS tenant_isolation_supplier_product_aliases ON supplier_product_aliases;
+CREATE POLICY tenant_isolation_supplier_product_aliases ON supplier_product_aliases
   USING (organization_id = current_org_id())
   WITH CHECK (organization_id = current_org_id());

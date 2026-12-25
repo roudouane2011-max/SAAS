@@ -283,8 +283,8 @@ export function buildAcerDiagnostics(store, tenantId) {
   const tenant = (store.tenants || []).find((t) => t.id === tenantId);
   const onboarding = computeOnboardingChecklistScore(store, tenantId);
 
-  const tablesCount = 34;
-  const rlsPolicyCount = 31;
+  const tablesCount = 41;
+  const rlsPolicyCount = 38;
 
   return {
     hostProfile: {

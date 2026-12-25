@@ -853,3 +853,162 @@ export const deliveryPromos = pgTable(
   },
   (t) => [uniqueIndex('uq_delivery_promos_org_code').on(t.organizationId, t.code)]
 );
+
+// Phase 6 — Bookstore & Supermarket Pro (3 tables)
+export const marketBatches = pgTable(
+  'market_batches',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    sku: text('sku').notNull(),
+    barcode: text('barcode').notNull(),
+    nameAr: text('name_ar').notNull(),
+    category: text('category').notNull().default('grocery'),
+    unit: text('unit').notNull().default('unit'),
+    lotNo: text('lot_no'),
+    expiryDate: text('expiry_date'),
+    stockQty: numeric('stock_qty', { precision: 12, scale: 3 }).notNull().default('0'),
+    minStockAlert: numeric('min_stock_alert', { precision: 12, scale: 3 }).notNull().default('5'),
+    costPriceDzd: numeric('cost_price_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    sellPriceDzd: numeric('sell_price_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    meta: jsonb('meta').notNull().default({}),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_market_batches_org').on(t.organizationId, t.category, t.expiryDate),
+    uniqueIndex('uq_market_batches_org_sku_lot').on(t.organizationId, t.sku, t.lotNo),
+  ]
+);
+
+export const marketPromotions = pgTable(
+  'market_promotions',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    promoCode: text('promo_code').notNull(),
+    nameAr: text('name_ar').notNull(),
+    sku: text('sku'),
+    discountPct: numeric('discount_pct', { precision: 5, scale: 2 }).notNull().default('10'),
+    promoPriceDzd: numeric('promo_price_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    startDate: text('start_date').notNull(),
+    endDate: text('end_date').notNull(),
+    active: boolean('active').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('uq_market_promos_org_code').on(t.organizationId, t.promoCode)]
+);
+
+export const marketSuppliers = pgTable(
+  'market_suppliers',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    supplierCode: text('supplier_code').notNull(),
+    nameAr: text('name_ar').notNull(),
+    phone: text('phone').notNull(),
+    category: text('category').notNull().default('grocery'),
+    wilayaCode: text('wilaya_code').notNull().default('47'),
+    balanceDzd: numeric('balance_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    leadDays: integer('lead_days').notNull().default(2),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('uq_market_suppliers_org_code').on(t.organizationId, t.supplierCode)]
+);
+
+// Phase 6 Wave 6E — School SaaS Pro + Safe CSV/Excel Import + AI Supplier Invoice Scanner (4 tables -> 41 tables / 38 RLS policies)
+export const schoolImportBatches = pgTable(
+  'school_import_batches',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    batchCode: text('batch_code').notNull(),
+    dataset: text('dataset').notNull(),
+    fileName: text('file_name').notNull(),
+    mode: text('mode').notNull().default('preview'),
+    totalRows: integer('total_rows').notNull().default(0),
+    validRows: integer('valid_rows').notNull().default(0),
+    invalidRows: integer('invalid_rows').notNull().default(0),
+    formulaInjectionBlocked: integer('formula_injection_blocked').notNull().default(0),
+    rowsPreview: jsonb('rows_preview').notNull().default([]),
+    errors: jsonb('errors').notNull().default([]),
+    committedBy: text('committed_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('uq_school_import_org_code').on(t.organizationId, t.batchCode)]
+);
+
+export const schoolTuitionFees = pgTable(
+  'school_tuition_fees',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    receiptNo: text('receipt_no').notNull(),
+    studentName: text('student_name').notNull(),
+    classNameAr: text('class_name_ar').notNull(),
+    termAr: text('term_ar').notNull(),
+    amountDzd: numeric('amount_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    paidDzd: numeric('paid_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    remainingDzd: numeric('remaining_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    status: text('status').notNull().default('paid'),
+    paymentMethod: text('payment_method').notNull().default('cash'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('uq_school_tuition_org_no').on(t.organizationId, t.receiptNo)]
+);
+
+export const aiSupplierInvoices = pgTable(
+  'ai_supplier_invoices',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    scanCode: text('scan_code').notNull(),
+    supplierName: text('supplier_name').notNull(),
+    invoiceNo: text('invoice_no').notNull(),
+    invoiceDate: text('invoice_date').notNull(),
+    supplierNif: text('supplier_nif'),
+    sha256Hash: text('sha256_hash').notNull(),
+    subtotalHtDzd: numeric('subtotal_ht_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    tvaDzd: numeric('tva_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    totalTtcDzd: numeric('total_ttc_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    parsedItems: jsonb('parsed_items').notNull().default([]),
+    status: text('status').notNull().default('scanned'),
+    appliedPurchaseNo: text('applied_purchase_no'),
+    rawTextPreview: text('raw_text_preview'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_ai_invoices_org').on(t.organizationId, t.status, t.createdAt),
+    uniqueIndex('uq_ai_invoices_org_code').on(t.organizationId, t.scanCode),
+    uniqueIndex('uq_ai_invoices_org_sha').on(t.organizationId, t.sha256Hash),
+  ]
+);
+
+export const supplierProductAliases = pgTable(
+  'supplier_product_aliases',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    supplierName: text('supplier_name').notNull(),
+    rawLabel: text('raw_label').notNull(),
+    rawLabelNorm: text('raw_label_norm').notNull(),
+    mappedSku: text('mapped_sku').notNull(),
+    mappedProductNameAr: text('mapped_product_name_ar').notNull(),
+    timesUsed: integer('times_used').notNull().default(1),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('uq_supplier_aliases_org_key').on(t.organizationId, t.supplierName, t.rawLabelNorm)]
+);

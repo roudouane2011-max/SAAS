@@ -12,7 +12,9 @@ import { AiBuilderStudioView } from './components/AiBuilderStudioView';
 import { OrganizationAdminView } from './components/OrganizationAdminView';
 import { MultiSectorHubView } from './components/MultiSectorHubView';
 import { SchoolsSuiteView } from './components/SchoolsSuiteView';
+import { SchoolSaaSProView } from './components/SchoolSaaSProView';
 import { RetailPosSuiteView } from './components/RetailPosSuiteView';
+import { BookstoreSupermarketProView } from './components/BookstoreSupermarketProView';
 import { CommerceProHubView } from './components/CommerceProHubView';
 import { AccountingSuiteView } from './components/AccountingSuiteView';
 import { ClinicsSuiteView } from './components/ClinicsSuiteView';
@@ -312,8 +314,24 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'school_saas_pro' && (
+              <SchoolSaaSProView
+                state={state}
+                onFullState={handleFullState}
+                onToast={showToast}
+              />
+            )}
+
             {activeTab === 'retail' && (
               <RetailPosSuiteView
+                state={state}
+                onFullState={handleFullState}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'bookstore_market' && (
+              <BookstoreSupermarketProView
                 state={state}
                 onFullState={handleFullState}
                 onToast={showToast}

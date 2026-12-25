@@ -9,7 +9,9 @@ export type NavTab =
   | 'hub'
   | 'commerce_pro'
   | 'schools'
+  | 'school_saas_pro'
   | 'retail'
+  | 'bookstore_market'
   | 'accounting'
   | 'clinics'
   | 'delivery_wassalni'
@@ -521,8 +523,10 @@ export interface RetailSale {
   tvaPct?: number;
   tvaAmountUsd?: number;
   totalUsd: number;
-  profitUsd: number;
+  profitUsd?: number;
   customerName: string;
+  clientName?: string;
+  date?: string;
   clientId?: string;
   paymentMethod: PosPaymentMethod;
   verticalType?: CommerceVerticalId;
@@ -1340,6 +1344,125 @@ export interface DeliveryPromoRecord {
   createdAt: string;
 }
 
+export interface MarketBatchRecord {
+  id: string;
+  tenantId: string;
+  sku: string;
+  barcode: string;
+  nameAr: string;
+  category: 'books' | 'stationery' | 'grocery' | 'produce' | 'dairy';
+  unit: 'unit' | 'kg' | 'g' | 'pack';
+  lotNo: string;
+  expiryDate?: string | null;
+  stockQty: number;
+  minStockAlert: number;
+  costPriceDzd: number;
+  sellPriceDzd: number;
+  dlcStatus?: 'SAFE' | 'EXPIRING_SOON' | 'EXPIRED' | 'NON_PERISHABLE';
+  daysLeft?: number | null;
+  meta?: { isbn?: string; author?: string; publisher?: string; weightGrams?: number };
+  createdAt: string;
+}
+
+export interface MarketPromotionRecord {
+  id: string;
+  tenantId: string;
+  promoCode: string;
+  nameAr: string;
+  sku?: string | null;
+  discountPct: number;
+  promoPriceDzd: number;
+  startDate: string;
+  endDate: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface MarketSupplierRecord {
+  id: string;
+  tenantId: string;
+  supplierCode: string;
+  nameAr: string;
+  phone: string;
+  category: 'publisher' | 'grocery' | 'stationery' | 'dairy';
+  wilayaCode: string;
+  balanceDzd: number;
+  leadDays: number;
+  createdAt: string;
+}
+
+export interface SchoolImportBatchRecord {
+  id: string;
+  tenantId: string;
+  batchCode: string;
+  dataset: 'students' | 'products' | 'invoices';
+  fileName: string;
+  mode: 'preview' | 'committed';
+  totalRows: number;
+  validRows: number;
+  invalidRows: number;
+  formulaInjectionBlocked: number;
+  rowsPreview: Record<string, unknown>[];
+  errors: { row: number; reason: string }[];
+  committedBy?: string | null;
+  createdAt: string;
+}
+
+export interface SchoolTuitionFeeRecord {
+  id: string;
+  tenantId: string;
+  receiptNo: string;
+  studentName: string;
+  classNameAr: string;
+  termAr: string;
+  amountDzd: number;
+  paidDzd: number;
+  remainingDzd: number;
+  status: 'paid' | 'partial' | 'unpaid';
+  paymentMethod: string;
+  createdAt: string;
+}
+
+export interface AiSupplierInvoiceRecord {
+  id: string;
+  tenantId: string;
+  scanCode: string;
+  supplierName: string;
+  invoiceNo: string;
+  invoiceDate: string;
+  supplierNif?: string | null;
+  sha256Hash: string;
+  subtotalHtDzd: number;
+  tvaDzd: number;
+  totalTtcDzd: number;
+  tafqeetAr?: string;
+  parsedItems: {
+    rawLabel: string;
+    mappedSku: string;
+    mappedProductNameAr: string;
+    aliasMatched: boolean;
+    qty: number;
+    unitCostDzd: number;
+    lineTotalDzd: number;
+  }[];
+  status: 'scanned' | 'applied' | 'rejected';
+  appliedPurchaseNo?: string | null;
+  rawTextPreview?: string | null;
+  createdAt: string;
+}
+
+export interface SupplierProductAliasRecord {
+  id: string;
+  tenantId: string;
+  supplierName: string;
+  rawLabel: string;
+  rawLabelNorm: string;
+  mappedSku: string;
+  mappedProductNameAr: string;
+  timesUsed: number;
+  updatedAt: string;
+}
+
 export interface AppState {
   auth: AuthInfo;
   tenants: Tenant[];
@@ -1387,6 +1510,13 @@ export interface AppState {
   deliveryDrivers?: DeliveryDriverRecord[];
   deliveryOrders?: DeliveryOrderRecord[];
   deliveryPromos?: DeliveryPromoRecord[];
+  marketBatches?: MarketBatchRecord[];
+  marketPromotions?: MarketPromotionRecord[];
+  marketSuppliers?: MarketSupplierRecord[];
+  schoolImportBatches?: SchoolImportBatchRecord[];
+  schoolTuitionFees?: SchoolTuitionFeeRecord[];
+  aiSupplierInvoices?: AiSupplierInvoiceRecord[];
+  supplierProductAliases?: SupplierProductAliasRecord[];
   commerceAnalytics: CommerceAnalytics;
   accountingEntries: AccountingEntry[];
   accountantFilings: AccountantFiling[];

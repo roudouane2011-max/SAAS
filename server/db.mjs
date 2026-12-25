@@ -75,6 +75,13 @@ function migrateAndHydrate(raw) {
     'deliveryDrivers',
     'deliveryOrders',
     'deliveryPromos',
+    'marketBatches',
+    'marketPromotions',
+    'marketSuppliers',
+    'schoolImportBatches',
+    'schoolTuitionFees',
+    'aiSupplierInvoices',
+    'supplierProductAliases',
   ];
   for (const key of arrayKeys) {
     if (!Array.isArray(raw[key])) {
