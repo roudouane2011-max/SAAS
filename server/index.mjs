@@ -158,6 +158,13 @@ import {
   updateSupportTicket,
   ensureSupportStore,
 } from './supportAi.mjs';
+import {
+  ensureAiAgents,
+  runAgentCycle,
+  listAiFindings,
+  updateAiFinding,
+  ensureAiCompanyStore,
+} from './aiCompany.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -2907,6 +2914,91 @@ app.patch('/api/support/tickets/:id', (req, res) => {
   });
   writeStore(store);
   res.json({ ok: true, ticket });
+});
+
+// Phase 8H — Local AI Company control plane (HQ-only): specialist agents
+// watch health/errors/tickets/sync/growth/improvements and file findings.
+// Deterministic skills run today; an LLM provider plugs in later (8G hook).
+function requireAiCompanyHq(req, res) {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return null;
+  if (!authCtx.token) {
+    res.status(401).json({ error: 'AI Company requires an authenticated session (401).' });
+    return null;
+  }
+  if (authCtx.tenant.id !== 'tnt-founder') {
+    res.status(403).json({ error: 'غرفة عمليات الشركة الذكية لفريق EL GOLEA فقط (403)' });
+    return null;
+  }
+  return { store, authCtx };
+}
+
+app.get('/api/ai-company/agents', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store } = ctx;
+  ensureAiAgents(store);
+  writeStore(store);
+  const findingsNew = store.aiFindings.filter((f) => f.status === 'new').length;
+  const findingsCritical = store.aiFindings.filter((f) => f.status === 'new' && f.severity === 'critical').length;
+  res.json({ ok: true, agents: store.aiAgents, findingsSummary: { total: store.aiFindings.length, new: findingsNew, criticalNew: findingsCritical } });
+});
+
+app.post('/api/ai-company/run', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  const agentId = req.body?.agentId ? String(req.body.agentId) : null;
+  const result = runAgentCycle(store, { agentId });
+  if (result.error === 'agent_not_found') {
+    return res.status(404).json({ error: 'الوكيل غير موجود (404)' });
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'ai_company.cycle_run',
+    entity: 'ai_agent',
+    entityId: agentId || 'all',
+    summaryAr: `تشغيل دورة وكلاء الشركة الذكية (${result.agentsRun} وكيل) — نتائج جديدة: ${result.findingsCreated}`,
+    summaryFr: `Cycle agents IA (${result.agentsRun}) — nouvelles découvertes : ${result.findingsCreated}`,
+    summaryEn: `AI company agent cycle (${result.agentsRun} agent(s)) — new findings: ${result.findingsCreated}`,
+    details: { agentsRun: result.agentsRun, findingsCreated: result.findingsCreated, agentId },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.status(201).json({ ok: true, agentsRun: result.agentsRun, findingsCreated: result.findingsCreated, findings: result.findings, agents: store.aiAgents });
+});
+
+app.get('/api/ai-company/findings', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store } = ctx;
+  ensureAiCompanyStore(store);
+  const findings = listAiFindings(store, { status: req.query.status ? String(req.query.status) : null, limit: req.query.limit });
+  res.json({ ok: true, findings });
+});
+
+app.patch('/api/ai-company/findings/:id', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  const item = updateAiFinding(store, req.params.id, { status: String(req.body?.status || '') });
+  if (!item) return res.status(404).json({ error: 'النتيجة غير موجودة (404)' });
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'ai_company.finding_updated',
+    entity: 'ai_finding',
+    entityId: item.id,
+    summaryAr: `تحديث نتيجة الوكيل ${item.agentId} ← ${item.status}`,
+    summaryFr: `Découverte agent ${item.agentId} ← ${item.status}`,
+    summaryEn: `AI finding ${item.agentId} ← ${item.status}`,
+    details: { findingId: item.id, status: item.status, agentId: item.agentId },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, finding: item });
 });
 
 app.post('/api/platform/launch-preflight', (req, res) => {

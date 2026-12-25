@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Terminal,
   Activity,
+  Bot,
   ClipboardCheck,
   MessageCircle,
   Send,
@@ -23,7 +24,7 @@ import {
   RefreshCw as RefreshCwIcon,
   Eye,
 } from 'lucide-react';
-import type { AppState, Language, LaunchCenterResult, LaunchPilotRecord, LaunchPreflightResult, PilotOpsResult, NotificationChannelsStatus, NotificationOutboxRecord, NotificationTemplateInfo, SyncStatusInfo, SupportTicket, SupportTicketStatus } from '../types';
+import type { AppState, Language, LaunchCenterResult, LaunchPilotRecord, LaunchPreflightResult, PilotOpsResult, NotificationChannelsStatus, NotificationOutboxRecord, NotificationTemplateInfo, SyncStatusInfo, SupportTicket, SupportTicketStatus, AiAgent, AiFinding, AiFindingStatus } from '../types';
 import { t } from '../lib/i18n';
 import { api } from '../lib/api';
 import { pendingOfflineOperations, flushOfflineQueue } from '../lib/offlineQueue';
@@ -85,6 +86,8 @@ export const LaunchCenterView: React.FC<Props> = ({ state, onFullState, onToast 
   const [licState, setLicState] = useState<LicenseState | null>(null);
   const [supportTickets, setSupportTickets] = useState<SupportTicket[]>([]);
   const [supportFilter, setSupportFilter] = useState<'all' | SupportTicketStatus>('all');
+  const [aiAgents, setAiAgents] = useState<AiAgent[]>([]);
+  const [aiFindings, setAiFindings] = useState<AiFinding[]>([]);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [isHq, setIsHq] = useState(false);
 
@@ -121,6 +124,15 @@ export const LaunchCenterView: React.FC<Props> = ({ state, onFullState, onToast 
       setLicState(getLicenseState());
     } catch {
       setSyncStatus(null);
+    }
+    try {
+      const aiRes = await api.getAiAgents();
+      setAiAgents(aiRes.agents);
+      const findingsRes = await api.getAiFindings();
+      setAiFindings(findingsRes.findings);
+    } catch {
+      setAiAgents([]);
+      setAiFindings([]);
     }
     try {
       const ticketsRes = await api.getSupportTickets();
@@ -187,6 +199,42 @@ export const LaunchCenterView: React.FC<Props> = ({ state, onFullState, onToast 
       const ticketsRes = await api.getSupportTickets();
       setSupportTickets(ticketsRes.tickets);
     }, t(lang, 'تم تحديث حالة التذكرة', 'Ticket status updated', 'Statut du ticket mis à jour'));
+
+  const reloadAiCompany = async () => {
+    const aiRes = await api.getAiAgents();
+    setAiAgents(aiRes.agents);
+    const findingsRes = await api.getAiFindings();
+    setAiFindings(findingsRes.findings);
+  };
+
+  const handleRunAgent = (agentId?: string) =>
+    runAction(async () => {
+      const r = await api.runAiCompanyCycle(agentId);
+      await reloadAiCompany();
+      onToast(
+        agentId
+          ? t(lang, `أكمل الوكيل دورته: ${r.findingsCreated} نتيجة جديدة`, `Agent cycle done: ${r.findingsCreated} new findings`, `Agent termine : ${r.findingsCreated} découvertes`)
+          : t(lang, `أكملت الشركة دورة كاملة: ${r.findingsCreated} نتيجة جديدة`, `Full company cycle done: ${r.findingsCreated} new findings`, `Cycle complet : ${r.findingsCreated} découvertes`)
+      );
+    }, t(lang, 'تم تشغيل وكلاء الشركة الذكية', 'AI company agents executed', 'Agents IA exécutés'));
+
+  const handleFindingStatus = (id: string, status: AiFindingStatus) =>
+    runAction(async () => {
+      await api.updateAiFinding(id, status);
+      await reloadAiCompany();
+    }, t(lang, 'تم تحديث النتيجة', 'Finding updated', 'Découverte mise à jour'));
+
+  const handleFindingToTicket = (f: AiFinding) =>
+    runAction(async () => {
+      await api.createSupportTicket({
+        category: 'problem',
+        message: `[${f.agentId}] ${f.titleAr} — ${f.detailAr}`,
+        transcript: [],
+        context: { screen: 'ai-company', lang, lastError: f.entityRef || '' },
+      });
+      const ticketsRes = await api.getSupportTickets();
+      setSupportTickets(ticketsRes.tickets);
+    }, t(lang, 'فُتحت تذكرة دعم من نتيجة الوكيل', 'Support ticket opened from agent finding', 'Ticket créé depuis la découverte agent'));
 
   const handleInstallPwa = async () => {
     if (!installPrompt) return;
@@ -987,6 +1035,111 @@ export const LaunchCenterView: React.FC<Props> = ({ state, onFullState, onToast 
             ))}
           </div>
         ) : null}
+      </div>
+
+      {/* Phase 8H — Local AI Company ops room (HQ only) */}
+      <div className={boxCls}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-1">
+          <h3 className="font-black flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
+            <Bot className="w-5 h-5 text-violet-300" />
+            {t(lang, 'شركة الذكاء المحلية — غرفة العمليات', 'Local AI Company — Ops Room', 'Entreprise IA Locale — Salle des Opérations')}
+          </h3>
+          {isHq && (
+            <button onClick={() => void handleRunAgent()} disabled={busy} className="vip-btn-primary px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 disabled:opacity-60">
+              <RefreshCwIcon className={`w-4 h-4 ${busy ? 'animate-spin' : ''}`} />
+              {t(lang, 'تشغيل دورة كاملة للوكلاء', 'Run Full Agent Cycle', 'Cycle complet des agents')}
+            </button>
+          )}
+        </div>
+        <p className="text-[11px] mb-4" style={{ color: 'var(--text-muted)' }}>
+          {t(lang, 'وكلاء متخصصون يسهرون على صحة المنصة: مراقبة الصحة، صيد الأخطاء، فرز التذاكر، حراسة المزامنة، تحليل النمو، واستخراج التحسينات. كل دورة تنتج «نتائج» قابلة للتصرف — حوّل أي نتيجة لتذكرة دعم بضغطة.', 'Specialist agents watch over the platform: health, errors, tickets, sync, growth, improvements. Each cycle files actionable findings — turn any finding into a support ticket in one click.', 'Des agents spécialisés veillent sur la plateforme : santé, erreurs, tickets, synchro, croissance, améliorations.')}
+        </p>
+        {!isHq ? (
+          <p className="text-[12px] py-3 text-center" style={{ color: 'var(--text-muted)' }}>
+            {t(lang, 'غرفة عمليات الشركة الذكية متاحة لفريق EL GOLEA (HQ) فقط — تذاكر دعمك تظهر في القسم أسفله.', 'The AI Company ops room is EL GOLEA HQ-only — your support tickets appear in the section below.', 'Salle réservée à l\'équipe EL GOLEA — vos tickets sont ci-dessous.')}
+          </p>
+        ) : (
+          <>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5 mb-4">
+              {aiAgents.map((a) => (
+                <div key={a.id} className="rounded-2xl border p-3.5 space-y-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <div className="flex items-center gap-2">
+                    <span className="font-black text-[13px]" style={{ color: 'var(--text-primary)' }}>{lang === 'ar' ? a.nameAr : a.nameEn}</span>
+                    <span className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-300 border border-violet-400/30" dir="ltr">{a.id}</span>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleRunAgent(a.id)}
+                      className="ms-auto vip-btn-secondary px-2.5 py-1 rounded-lg text-[11px] font-bold disabled:opacity-60"
+                    >
+                      {t(lang, 'تشغيل', 'Run', 'Lancer')}
+                    </button>
+                  </div>
+                  <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>{lang === 'ar' ? a.roleAr : a.roleEn}</p>
+                  <div className="flex flex-wrap gap-1">
+                    {a.skills.map((sk) => (
+                      <span key={sk} className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-slate-500/10 border border-slate-400/20" dir="ltr">{sk}</span>
+                    ))}
+                  </div>
+                  <p className="text-[10px] font-mono" dir="ltr" style={{ color: 'var(--text-muted)' }}>
+                    {a.lastRunAt ? a.lastRunAt.slice(0, 16).replace('T', ' ') : '—'} · {a.findingsTotal} {t(lang, 'نتيجة', 'findings', 'résultats')}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <h4 className="font-black text-[13px] mb-2" style={{ color: 'var(--text-primary)' }}>
+              {t(lang, 'نتائج الوكلاء', 'Agent Findings', 'Découvertes des agents')}
+              <span className="ms-2 text-[10px] font-mono px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-400/30">
+                {aiFindings.filter((f) => f.status === 'new').length} {t(lang, 'جديدة', 'new', 'nouvelles')}
+              </span>
+            </h4>
+            <div className="space-y-2 max-h-[460px] overflow-y-auto pe-1">
+              {aiFindings.length === 0 ? (
+                <p className="text-[12px] py-4 text-center" style={{ color: 'var(--text-muted)' }}>
+                  {t(lang, 'لا نتائج بعد — شغّل دورة للوكلاء', 'No findings yet — run an agent cycle', 'Aucune découverte — lancez un cycle')}
+                </p>
+              ) : (
+                aiFindings.slice(0, 30).map((f) => (
+                  <div key={f.id} className="px-3.5 py-3 rounded-2xl border space-y-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-extrabold">
+                      <span className={`px-2 py-0.5 rounded-full border ${f.severity === 'critical' ? 'bg-rose-500/15 text-rose-300 border-rose-400/30' : f.severity === 'warning' ? 'bg-amber-500/15 text-amber-300 border-amber-400/30' : 'bg-slate-500/15 text-slate-300 border-slate-400/30'}`}>
+                        {f.severity}
+                      </span>
+                      <span className="font-mono font-bold text-violet-300" dir="ltr">{f.agentId}</span>
+                      <span className="font-mono font-bold" dir="ltr">{f.status}</span>
+                      <span className="ms-auto font-mono" dir="ltr">{f.createdAt?.slice(0, 16).replace('T', ' ')}</span>
+                    </div>
+                    <p className="font-black text-[12.5px]" style={{ color: 'var(--text-primary)' }}>{lang === 'ar' ? f.titleAr : f.titleEn}</p>
+                    <p className="text-[11.5px] whitespace-pre-wrap leading-relaxed" style={{ color: 'var(--text-secondary)' }}>{lang === 'ar' ? f.detailAr : f.detailEn}</p>
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <select
+                        value={f.status}
+                        disabled={busy}
+                        onChange={(e) => void handleFindingStatus(f.id, e.target.value as AiFindingStatus)}
+                        className="vip-input px-2 py-1 text-[11px] font-bold"
+                      >
+                        <option value="new">new</option>
+                        <option value="acknowledged">acknowledged</option>
+                        <option value="resolved">resolved</option>
+                        <option value="dismissed">dismissed</option>
+                      </select>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleFindingToTicket(f)}
+                        className="vip-btn-secondary px-2.5 py-1 rounded-lg text-[11px] font-bold disabled:opacity-60"
+                      >
+                        {t(lang, 'فتح تذكرة دعم', 'Open support ticket', 'Ouvrir un ticket')}
+                      </button>
+                      {f.entityRef && <span className="font-mono text-[10px] truncate max-w-[220px]" dir="ltr" style={{ color: 'var(--text-muted)' }}>{f.entityRef}</span>}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </>
+        )}
       </div>
 
       {/* Phase 8G — Support Tickets: AI escalations landing in HQ */}

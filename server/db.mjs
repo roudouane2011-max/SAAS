@@ -87,6 +87,8 @@ function migrateAndHydrate(raw) {
     'notificationSuppressions',
     'syncReceipts',
   'supportTickets',
+  'aiAgents',
+  'aiFindings',
   ];
   for (const key of arrayKeys) {
     if (!Array.isArray(raw[key])) {
