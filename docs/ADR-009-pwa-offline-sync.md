@@ -39,7 +39,9 @@ delivers "download to device" with one codebase.
    `(tenantId, clientOpId)` in `syncReceipts`; a retry returns the original receipt
    with `status: duplicate, deduped: true` — **stock is deducted exactly once**
    however many times the device retries. Tenant is bound from the session token,
-   never from the payload. Every batch is audited (`sync.push_applied`).
+   never from the payload. Every batch is audited with an outcome-specific
+   action/status (`sync.push_applied`/success, `sync.push_partial`/partial,
+   `sync.push_failed`/failed — refined in Wave 8U, ADR-029).
    `GET /api/sync/status` exposes per-tenant counts + recent receipts.
 
 ## Consequences / follow-ups

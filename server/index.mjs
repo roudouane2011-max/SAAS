@@ -818,7 +818,13 @@ app.get('/api/health', (_req, res) => {
 });
 
 // PostgreSQL / Supabase SQL schema viewer endpoint
-app.get('/api/cloud/schema-sql', (_req, res) => {
+app.get('/api/cloud/schema-sql', (req, res) => {
+  // Wave 8U: the full DDL map is reconnaissance material — founder session only.
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'Schema viewer requires a signed-in founder session (401)' });
+  if (authCtx.tenant.id !== 'tnt-founder') return res.status(403).json({ error: 'Schema viewer is restricted to the founder HQ tenant (403)' });
   try {
     const sql = fs.readFileSync(path.join(ROOT_DIR, 'database/schema.sql'), 'utf-8');
     res.json({ ok: true, sql });
@@ -2793,16 +2799,19 @@ app.post('/api/sync/push', (req, res) => {
   const applied = receipts.filter((r) => r.status === 'applied').length;
   const duplicates = receipts.filter((r) => r.deduped).length;
   const failed = receipts.filter((r) => r.status === 'failed').length;
+  const auditAction = failed > 0 && applied === 0 ? 'sync.push_failed' : failed > 0 ? 'sync.push_partial' : 'sync.push_applied';
+  const auditStatus = failed > 0 && applied === 0 ? 'failed' : failed > 0 ? 'partial' : 'success';
   recordAudit(store, {
     organizationId: authCtx.tenant.id,
     user: authCtx.user,
-    action: 'sync.push_applied',
+    action: auditAction,
     entity: 'sync_batch',
     entityId: `syncbatch-${Date.now()}`,
     summaryAr: `مزامنة دون اتصال: ${applied} طُبّقت، ${duplicates} مكررة (تجاهلت)، ${failed} فشلت`,
     summaryFr: `Synchro offline : ${applied} appliquées, ${duplicates} doublons ignorés, ${failed} échecs`,
     summaryEn: `Offline sync push: ${applied} applied, ${duplicates} duplicates skipped, ${failed} failed`,
     details: { total: operations.length, applied, duplicates, failed },
+    status: auditStatus,
     ip: getClientIp(req),
   });
   writeStore(store);
