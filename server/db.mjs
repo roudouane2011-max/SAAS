@@ -90,6 +90,7 @@ function migrateAndHydrate(raw) {
   'aiAgents',
   'aiFindings',
   'platformPromos',
+  'checkoutIntents',
   ];
   for (const key of arrayKeys) {
     if (!Array.isArray(raw[key])) {

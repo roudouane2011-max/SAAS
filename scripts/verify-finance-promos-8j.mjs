@@ -52,7 +52,7 @@ async function main() {
   const norm = normalizeAddonKeys(['zakat', 'nope', 'zakat']);
   assert(norm.valid.length === 1 && norm.valid[0] === 'zakat' && norm.unknown.includes('nope'), 'Addon normalization dedupes + flags unknown');
   const qPlan = quoteForPlan('VIP_RETAIL', []);
-  assert(qPlan.monthlyDzd === 12500 && qPlan.yearlyDzd === 150000, `VIP_RETAIL base 12500/mo, 150000/yr (got ${qPlan.monthlyDzd}/${qPlan.yearlyDzd})`);
+  assert(qPlan.monthlyDzd === 12500 && qPlan.yearlyDzd === 125000, `VIP_RETAIL base 12500/mo, 125000/yr billed annually (×10) (got ${qPlan.monthlyDzd}/${qPlan.yearlyDzd})`);
   const catalogUnit = pricingCatalog();
   const inst = catalogUnit.addons.find((a) => a.key === 'installment_sales');
   assert(inst && inst.percent === 10 && catalogUnit.plans.find((p) => p.planCode === 'VIP_DIAMOND_ALL')?.monthlyDzd === 35000,
@@ -82,14 +82,14 @@ async function main() {
   console.log('\n4. Catalog + Quote (HQ)');
   const cat = await req('/api/platform/pricing/catalog', { token: ft });
   const retailPlan = cat.data?.catalog?.plans?.find((p) => p.planCode === 'VIP_RETAIL');
-  assert(cat.status === 200 && retailPlan?.monthlyDzd === 12500 && retailPlan?.yearlyDzd === 150000,
-    `Catalog VIP_RETAIL 12500/mo · 150000/yr (got ${cat.status})`);
+  assert(cat.status === 200 && retailPlan?.monthlyDzd === 12500 && retailPlan?.yearlyDzd === 125000,
+    `Catalog VIP_RETAIL 12500/mo · 125000/yr (got ${cat.status})`);
   const addonsByKey = Object.fromEntries((cat.data?.catalog?.addons || []).map((a) => [a.key, a.percent]));
   assert(addonsByKey.installment_sales === 10 && addonsByKey.zakat === 5 && addonsByKey.multi_warehouse === 5,
     'Owner add-on percents: installments 10 · zakat 5 · warehouses 5');
   const quote1 = await req('/api/platform/pricing/quote', { method: 'POST', token: ft, body: { planCode: 'VIP_RETAIL', addonKeys: ['installment_sales', 'zakat', 'multi_warehouse'] } });
-  assert(quote1.status === 200 && quote1.data?.quote?.monthlyDzd === 15000 && quote1.data?.quote?.yearlyDzd === 180000,
-    `Quote VIP_RETAIL +20% add-ons = 15000/mo · 180000/yr (got ${quote1.data?.quote?.monthlyDzd})`);
+  assert(quote1.status === 200 && quote1.data?.quote?.monthlyDzd === 15000 && quote1.data?.quote?.yearlyDzd === 150000,
+    `Quote VIP_RETAIL +20% add-ons = 15000/mo · 150000/yr (annual ×10) (got ${quote1.data?.quote?.monthlyDzd})`);
   const quote2 = await req('/api/platform/pricing/quote', { method: 'POST', token: ft, body: { baseDzdMonthly: 10000, addonKeys: ['installment_sales', 'zakat', 'multi_warehouse'] } });
   assert(quote2.status === 200 && quote2.data?.quote?.monthlyDzd === 12000, `Custom base 10000 example = 12000 (got ${quote2.data?.quote?.monthlyDzd})`);
   const quoteBad = await req('/api/platform/pricing/quote', { method: 'POST', token: ft, body: { planCode: 'VIP_RETAIL', addonKeys: ['teleportation'] } });

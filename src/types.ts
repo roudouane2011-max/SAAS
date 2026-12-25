@@ -1806,6 +1806,8 @@ export interface PricingQuote {
   discountDzd: number;
   monthlyDzd: number;
   yearlyDzd: number;
+  yearlyGrossDzd: number;
+  annualSavingsDzd: number;
 }
 
 export interface PlatformPromo {
@@ -1874,6 +1876,8 @@ export interface PricingTierInfo {
   planCode: string;
   monthlyDzd: number;
   yearlyDzd: number;
+  yearlyGrossDzd: number;
+  annualSavingsDzd: number;
   priceUsd: number;
   limits: { maxUsers: number; maxBranches: number; maxInvoicesMonthly: number };
 }
@@ -1924,6 +1928,37 @@ export interface PlanRecommendation {
   yearlyDzd: number;
   limitsFit: boolean;
   reasons: { ar: string; en: string }[];
+}
+
+export interface CheckoutIntent {
+  id: string;
+  tenantId: string;
+  productKey: string;
+  productNameAr: string;
+  productNameEn: string;
+  tierKey: string;
+  tierNameAr: string;
+  tierNameEn: string;
+  planCode: string;
+  planNameAr: string;
+  planNameEn: string;
+  addonKeys: string[];
+  addons: PricingQuoteAddon[];
+  promoCode: string | null;
+  promoPercent: number;
+  period: string;
+  gateway: string;
+  monthlyDzd: number;
+  yearlyDzd: number;
+  yearlyGrossDzd: number;
+  annualSavingsDzd: number;
+  amountDzd: number;
+  status: string;
+  invoiceNo: string | null;
+  transactionId: string | null;
+  paidAt: string | null;
+  createdAt: string;
+  expiresAt: string;
 }
 
 export interface LaunchPreflightResult {

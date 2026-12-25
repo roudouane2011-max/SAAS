@@ -1501,6 +1501,9 @@ export const LaunchCenterView: React.FC<Props> = ({ state, onFullState, onToast 
                     <b dir="ltr">{fmtDzd(quoteResult.monthlyDzd)} {t(lang, 'دج', 'DZD', 'DA')}</b>
                   </p>
                   <p className="flex justify-between"><span>{t(lang, 'الإجمالي السنوي', 'Yearly total', 'Total annuel')}</span><b dir="ltr">{fmtDzd(quoteResult.yearlyDzd)} {t(lang, 'دج', 'DZD', 'DA')}</b></p>
+                  {quoteResult.annualSavingsDzd > 0 && (
+                    <p className="flex justify-between text-emerald-300 font-bold"><span>{t(lang, 'توفير سنوي (شهران مجاناً)', 'Annual savings (2 months free)', 'Économies annuelles (2 mois offerts)')}</span><b dir="ltr">−{fmtDzd(quoteResult.annualSavingsDzd)} {t(lang, 'دج', 'DZD', 'DA')}</b></p>
+                  )}
                 </div>
               )}
             </div>

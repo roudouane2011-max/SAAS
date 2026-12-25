@@ -155,6 +155,29 @@ export function PricingView({ lang, onToast, onNavigate }: Props) {
     }
   };
 
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleStartSubscription = async () => {
+    if (!quote || submitting) return;
+    setSubmitting(true);
+    try {
+      await api.createCheckoutIntent({
+        productKey: selectedKey,
+        tierKey: chosenTier,
+        addonKeys: selectedAddons,
+        promoCode: promoCode.trim() || undefined,
+        period,
+        gateway: 'chargily',
+      });
+      onToast(tr('تم تجهيز طلب اشتراكك — أكمل الدفع الآن في صفحة الباقات', 'Your subscription request is ready — complete payment in Billing', 'Votre demande est prête — finalisez le paiement dans Facturation'));
+      onNavigate?.('billing');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'خطأ');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const applyRecommendation = () => {
     if (!recommendation) return;
     setChosenTier(recommendation.tierKey);
@@ -298,6 +321,14 @@ export function PricingView({ lang, onToast, onNavigate }: Props) {
                       {periodSuffix}
                     </span>
                   </p>
+                  {period === 'yearly' && tier.annualSavingsDzd > 0 && (
+                    <p className="text-[11px] font-bold text-emerald-300 -mt-1">
+                      <span dir="ltr" className="line-through opacity-70">
+                        {fmtDzd(tier.yearlyGrossDzd)} {cur}
+                      </span>{' '}
+                      {tr('وفّر', 'Save', 'Économisez')} <span dir="ltr">{fmtDzd(tier.annualSavingsDzd)} {cur}</span> — {tr('شهران مجاناً', '2 months free', '2 mois offerts')}
+                    </p>
+                  )}
                   <div className="flex flex-wrap gap-1.5 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
                     <span className="px-2 py-1 rounded-full border" style={{ borderColor: 'var(--border-subtle)' }}>
                       {fmtDzd(tier.limits.maxUsers)} {tr('مستخدم', 'users', 'utilisateurs')}
@@ -449,6 +480,12 @@ export function PricingView({ lang, onToast, onNavigate }: Props) {
                     {fmtDzd(quote.yearlyDzd)} {cur}
                   </b>
                 </p>
+                {quote.annualSavingsDzd > 0 && (
+                  <p className="flex justify-between text-emerald-300 font-bold">
+                    <span>{tr('توفير الفوترة السنوية (شهران مجاناً)', 'Annual billing savings (2 months free)', 'Économies annuelles (2 mois offerts)')}</span>
+                    <b dir="ltr">−{fmtDzd(quote.annualSavingsDzd)} {cur}</b>
+                  </p>
+                )}
               </div>
             ) : (
               chosenTierInfo && (
@@ -463,15 +500,9 @@ export function PricingView({ lang, onToast, onNavigate }: Props) {
             )}
             <button
               type="button"
-              onClick={() => {
-                onToast(
-                  quote
-                    ? `${tr('خطتك', 'Your plan', 'Votre plan')} (${tr(chosenTierInfo?.nameAr || '', chosenTierInfo?.nameEn || '', chosenTierInfo?.nameEn || '')}): ${fmtDzd(quote.monthlyDzd)} ${cur}/${tr('شهر', 'mo', 'mois')} — ${tr('أكمل الاشتراك من المتجر', 'finish subscribing in the store', 'finalisez dans la boutique')}`
-                    : tr('اختر خطة أولاً', 'Choose a plan first', 'Choisissez un plan')
-                );
-                if (quote) onNavigate?.('marketplace');
-              }}
-              className="vip-btn-primary w-full py-3 rounded-2xl text-[14px] font-black"
+              disabled={!quote || submitting}
+              onClick={() => void handleStartSubscription()}
+              className="vip-btn-primary w-full py-3 rounded-2xl text-[14px] font-black disabled:opacity-60"
             >
               {tr('ابدأ الاشتراك الآن', 'Start your subscription now', 'Commencer maintenant')}
             </button>
