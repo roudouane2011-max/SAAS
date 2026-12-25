@@ -74,7 +74,7 @@ async function run() {
   // 1. Health, 19 Drizzle/PG16 Tables & 16 RLS Policies + Hydration
   console.log('1. Platform Health, 19 Drizzle/PG16 Tables & Phase 4 State Hydration');
   const health = await req('/api/health');
-  assert(health.status === 200 && health.data.ok === true && /Phase 4/.test(health.data.phase || ''), 'GET /api/health reports Phase 4 readiness');
+  assert(health.status === 200 && health.data.ok === true && /Phase [456]/.test(health.data.phase || ''), 'GET /api/health reports Phase 4+ platform readiness');
 
   const dbStatus = await req('/api/platform/db-status', { token: hqToken, orgId: 'tnt-founder' });
   assert(

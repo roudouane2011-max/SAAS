@@ -20,6 +20,7 @@ import {
   ShieldCheck,
   Repeat,
   Wand2,
+  Zap,
 } from 'lucide-react';
 import type { AppState, NavTab } from '../types';
 import { t, getLocalizedOrgName } from '../lib/i18n';
@@ -127,6 +128,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           labelEn: 'Commerce & Shops POS',
           icon: <Store className="w-[17px] h-[17px]" />,
           badge: metrics.retailLowStockCount > 0 ? `!${metrics.retailLowStockCount}` : `${state.retailProducts?.length || 0}`,
+        },
+        {
+          id: 'commerce_pro',
+          labelAr: 'التجارة Pro (تراث 6A+6B)',
+          labelFr: 'Commerce Pro (6A+6B)',
+          labelEn: 'Commerce Pro (6A+6B)',
+          icon: <Zap className="w-[17px] h-[17px]" />,
+          badge: `${(state.bizflowApprovals || []).filter((a) => a.status === 'pending').length + (state.bizflowParkedSales || []).filter((p) => p.status === 'parked').length || 'PRO'}`,
         },
         {
           id: 'accounting',

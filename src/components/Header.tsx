@@ -41,6 +41,7 @@ const TAB_TITLES: Record<NavTab, { ar: string; fr: string; en: string }> = {
   hub: { ar: 'مركز القطاعات والمنظومات (وغيرها)', fr: 'Centre Multi-Secteurs & Modules', en: 'Multi-Industry Suites Hub' },
   schools: { ar: 'المدارس الخاصة وكشوف النقاط A4', fr: 'Écoles Privées & Bulletins Scolaires A4', en: 'Private Schools & A4 Report Cards' },
   retail: { ar: 'المحلات التجارية و POS (حراري و A4)', fr: 'Commerce, POS & Factures (80mm / A4)', en: 'Retail POS (Thermal 80mm & A4)' },
+  commerce_pro: { ar: 'مركز التجارة والمحلات Pro — تراث EL GOLEA DEV (الموجة 6A+6B)', fr: 'Centre Commerce Pro — Héritage EL GOLEA DEV (6A+6B)', en: 'Commerce & POS Pro Hub — EL GOLEA DEV Heritage (6A+6B)' },
   accounting: { ar: 'المحاسبة والميزانية وجدول الاهتلاكات', fr: 'Comptabilité, Budgets & Amortissements', en: 'Accounting, Budgets & Depreciation' },
   clinics: { ar: 'برنامج العيادات والحجوزات VIP', fr: 'Cliniques & Rendez-vous VIP', en: 'Clinics & Bookings Suite' },
   clients: { ar: 'العملاء والكونسيرج VIP', fr: 'Clients CRM & Concierge VIP', en: 'VIP Clients & Concierge CRM' },

@@ -13,6 +13,7 @@ import { OrganizationAdminView } from './components/OrganizationAdminView';
 import { MultiSectorHubView } from './components/MultiSectorHubView';
 import { SchoolsSuiteView } from './components/SchoolsSuiteView';
 import { RetailPosSuiteView } from './components/RetailPosSuiteView';
+import { CommerceProHubView } from './components/CommerceProHubView';
 import { AccountingSuiteView } from './components/AccountingSuiteView';
 import { ClinicsSuiteView } from './components/ClinicsSuiteView';
 import { VipClientsView } from './components/VipClientsView';
@@ -312,6 +313,14 @@ export default function App() {
 
             {activeTab === 'retail' && (
               <RetailPosSuiteView
+                state={state}
+                onFullState={handleFullState}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'commerce_pro' && (
+              <CommerceProHubView
                 state={state}
                 onFullState={handleFullState}
                 onToast={showToast}
