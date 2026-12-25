@@ -1008,4 +1008,145 @@ export const api = {
       '/api/commerce-pro/zakat/calculate',
       payload
     ),
+
+  // Phase 6 Wave 6C: ClinicPro Heritage (Public Self-Booking, FDI Odontogram, Dental Lab, Prescriptions, WhatsApp/SMS Reminders)
+  getClinicProOverview: () =>
+    fetch('/api/clinic-pro/overview', { headers: buildHeaders() }).then((r) =>
+      handleJson<Record<string, unknown> & { ok: boolean }>(r)
+    ),
+
+  submitPublicClinicBooking: (
+    slug: string,
+    payload: {
+      patientName: string;
+      phone: string;
+      birthDate?: string;
+      visitDate: string;
+      visitTime: string;
+      reason?: string;
+      website?: string;
+    }
+  ) => reqJson<Record<string, unknown> & { ok: boolean }>(`/api/public/clinic/${encodeURIComponent(slug)}/book`, payload),
+
+  updatePublicBookingStatus: (id: string, payload: { status: string }) =>
+    reqJson<{ ok: boolean; booking: unknown; state: AppState }>(
+      `/api/clinic-pro/bookings/${encodeURIComponent(id)}/status`,
+      payload,
+      'PATCH'
+    ),
+
+  updateDentalTooth: (payload: {
+    patientName: string;
+    dentition: 'ADULT' | 'CHILD';
+    toothNumber: number;
+    condition: string;
+    note?: string;
+  }) => reqJson<{ ok: boolean; record: unknown; state: AppState }>('/api/clinic-pro/dental/tooth', payload),
+
+  createDentalLabOrder: (payload: {
+    patientName: string;
+    toothNumber: number;
+    prosthesisType: string;
+    shade: string;
+    labName: string;
+    dueDate: string;
+    costDzd: number;
+  }) => reqJson<{ ok: boolean; labOrder: unknown; state: AppState }>('/api/clinic-pro/dental/lab-orders', payload),
+
+  updateDentalLabStatus: (id: string, payload: { status: string }) =>
+    reqJson<{ ok: boolean; labOrder: unknown; state: AppState }>(
+      `/api/clinic-pro/dental/lab-orders/${encodeURIComponent(id)}/status`,
+      payload,
+      'PATCH'
+    ),
+
+  createClinicPrescription: (payload: {
+    patientName: string;
+    patientPhone?: string;
+    doctorName: string;
+    items: { medication: string; dosage: string; duration: string; instructions: string }[];
+    notes?: string;
+  }) => reqJson<{ ok: boolean; prescription: unknown; state: AppState }>('/api/clinic-pro/prescriptions', payload),
+
+  sendClinicReminder: (payload: {
+    patientName: string;
+    phone: string;
+    channel: 'whatsapp' | 'sms';
+    bookingCode?: string;
+    visitDate?: string;
+    visitTime?: string;
+    customMessage?: string;
+  }) => reqJson<{ ok: boolean; reminder: Record<string, unknown>; state: AppState }>('/api/clinic-pro/reminders/send', payload),
+
+  // Phase 6 Wave 6D: Wassalni 58 Heritage Delivery & Drivers Engine
+  getDeliveryOverview: () =>
+    fetch('/api/delivery/overview', { headers: buildHeaders() }).then((r) =>
+      handleJson<Record<string, unknown> & { ok: boolean }>(r)
+    ),
+
+  quoteDeliveryFare: (payload: {
+    pickupWilaya: string;
+    dropoffWilaya: string;
+    vehicleType?: string;
+    pickupLat?: number;
+    pickupLng?: number;
+    dropoffLat?: number;
+    dropoffLng?: number;
+    manualDistanceKm?: number;
+    promoCode?: string;
+  }) => reqJson<{ ok: boolean; quote: Record<string, unknown> }>('/api/delivery/quote', payload),
+
+  createDeliveryDriver: (payload: {
+    fullName: string;
+    phone: string;
+    vehicleType: 'bike' | 'moto' | 'car' | 'van';
+    wilayaCode: string;
+    commune: string;
+  }) => reqJson<{ ok: boolean; driver: unknown; state: AppState }>('/api/delivery/drivers', payload),
+
+  createDeliveryOrder: (payload: {
+    senderName: string;
+    senderPhone: string;
+    pickupWilaya: string;
+    pickupCommune: string;
+    receiverName: string;
+    receiverPhone: string;
+    dropoffWilaya: string;
+    dropoffCommune: string;
+    packageDesc: string;
+    vehicleType: 'bike' | 'moto' | 'car' | 'van';
+    paymentMethod?: string;
+    promoCode?: string;
+    manualDistanceKm?: number;
+  }) => reqJson<{ ok: boolean; order: unknown; quote?: Record<string, unknown>; state: AppState }>('/api/delivery/orders', payload),
+
+  assignDeliveryDriver: (orderId: string, payload: { driverId: string }) =>
+    reqJson<{ ok: boolean; order: unknown; driver: unknown; state: AppState }>(
+      `/api/delivery/orders/${encodeURIComponent(orderId)}/assign`,
+      payload,
+      'PATCH'
+    ),
+
+  updateDeliveryOrderStatus: (orderId: string, payload: { status: string; currentLat?: number; currentLng?: number }) =>
+    reqJson<{ ok: boolean; order: unknown; routeCheck?: Record<string, unknown>; state: AppState }>(
+      `/api/delivery/orders/${encodeURIComponent(orderId)}/status`,
+      payload,
+      'PATCH'
+    ),
+
+  createDeliveryPromo: (payload: {
+    code: string;
+    discountType: 'percent' | 'flat';
+    value: number;
+    maxDiscountDzd?: number;
+    usageLimit?: number;
+  }) => reqJson<{ ok: boolean; promo: unknown; state: AppState }>('/api/delivery/promos', payload),
+
+  updateDeliveryPricing: (payload: {
+    baseFareDzd?: number;
+    perKmRateDzd?: number;
+    minFareDzd?: number;
+    intercityBaseDzd?: number;
+    driverSharePct?: number;
+  }) => reqJson<{ ok: boolean; pricing: Record<string, unknown> }>('/api/delivery/pricing', payload, 'PUT'),
 };

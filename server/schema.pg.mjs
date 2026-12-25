@@ -680,3 +680,176 @@ export const bizflowProRecords = pgTable(
     uniqueIndex('uq_pro_records_org_code').on(t.organizationId, t.recordType, t.code),
   ]
 );
+
+// Phase 6 Wave 6C — ClinicPro Heritage Suite (4 tables)
+export const clinicPublicBookings = pgTable(
+  'clinic_public_bookings',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    bookingCode: text('booking_code').notNull(),
+    patientName: text('patient_name').notNull(),
+    phoneNormalized: text('phone_normalized').notNull(),
+    birthDate: text('birth_date'),
+    visitDate: text('visit_date').notNull(),
+    visitTime: text('visit_time').notNull(),
+    reason: text('reason'),
+    matchedExistingPatient: boolean('matched_existing_patient').notNull().default(false),
+    bookingSource: text('booking_source').notNull().default('PUBLIC_ONLINE'),
+    status: text('status').notNull().default('BOOKED'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_clinic_bookings_org').on(t.organizationId, t.visitDate, t.status),
+    uniqueIndex('uq_clinic_bookings_org_code').on(t.organizationId, t.bookingCode),
+  ]
+);
+
+export const clinicDentalRecords = pgTable(
+  'clinic_dental_records',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    patientName: text('patient_name').notNull(),
+    dentition: text('dentition').notNull().default('ADULT'),
+    toothNumber: integer('tooth_number').notNull(),
+    condition: text('condition').notNull().default('HEALTHY'),
+    note: text('note'),
+    labOrder: jsonb('lab_order'),
+    updatedBy: text('updated_by'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('idx_clinic_dental_org').on(t.organizationId, t.patientName, t.toothNumber)]
+);
+
+export const clinicPrescriptions = pgTable(
+  'clinic_prescriptions',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    rxNo: text('rx_no').notNull(),
+    patientName: text('patient_name').notNull(),
+    patientPhone: text('patient_phone'),
+    doctorName: text('doctor_name').notNull(),
+    items: jsonb('items').notNull().default([]),
+    notes: text('notes'),
+    createdBy: text('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_clinic_rx_org').on(t.organizationId, t.createdAt),
+    uniqueIndex('uq_clinic_rx_org_no').on(t.organizationId, t.rxNo),
+  ]
+);
+
+export const clinicRemindersLog = pgTable(
+  'clinic_reminders_log',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    bookingCode: text('booking_code'),
+    patientName: text('patient_name').notNull(),
+    phoneNormalized: text('phone_normalized').notNull(),
+    channel: text('channel').notNull(),
+    messageText: text('message_text').notNull(),
+    waLink: text('wa_link'),
+    status: text('status').notNull().default('sent'),
+    dedupeKey: text('dedupe_key').notNull(),
+    sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('idx_clinic_rem_org').on(t.organizationId, t.dedupeKey, t.sentAt)]
+);
+
+// Phase 6 Wave 6D — Wassalni 58 Heritage Delivery & Drivers Engine (3 tables)
+export const deliveryDrivers = pgTable(
+  'delivery_drivers',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    driverCode: text('driver_code').notNull(),
+    fullName: text('full_name').notNull(),
+    phoneNormalized: text('phone_normalized').notNull(),
+    vehicleType: text('vehicle_type').notNull().default('moto'),
+    wilayaCode: text('wilaya_code').notNull().default('47'),
+    commune: text('commune').notNull(),
+    status: text('status').notNull().default('available'),
+    rating: numeric('rating', { precision: 3, scale: 2 }).notNull().default('4.90'),
+    completedDeliveries: integer('completed_deliveries').notNull().default(0),
+    walletBalanceDzd: numeric('wallet_balance_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    totalEarningsDzd: numeric('total_earnings_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_delivery_drivers_org').on(t.organizationId, t.status, t.wilayaCode),
+    uniqueIndex('uq_delivery_drivers_org_code').on(t.organizationId, t.driverCode),
+  ]
+);
+
+export const deliveryOrders = pgTable(
+  'delivery_orders',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    orderNo: text('order_no').notNull(),
+    orderType: text('order_type').notNull().default('local'),
+    senderName: text('sender_name').notNull(),
+    senderPhone: text('sender_phone').notNull(),
+    pickupWilaya: text('pickup_wilaya').notNull(),
+    pickupCommune: text('pickup_commune').notNull(),
+    receiverName: text('receiver_name').notNull(),
+    receiverPhone: text('receiver_phone').notNull(),
+    dropoffWilaya: text('dropoff_wilaya').notNull(),
+    dropoffCommune: text('dropoff_commune').notNull(),
+    packageDesc: text('package_desc').notNull(),
+    vehicleType: text('vehicle_type').notNull().default('moto'),
+    distanceKm: numeric('distance_km', { precision: 10, scale: 2 }).notNull().default('0'),
+    baseFareDzd: numeric('base_fare_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    perKmRateDzd: numeric('per_km_rate_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    intercitySurchargeDzd: numeric('intercity_surcharge_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    promoCode: text('promo_code'),
+    discountDzd: numeric('discount_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    totalPriceDzd: numeric('total_price_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    driverShareDzd: numeric('driver_share_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    etaMinutes: integer('eta_minutes').notNull().default(30),
+    assignedDriverId: text('assigned_driver_id'),
+    status: text('status').notNull().default('pending'),
+    paymentMethod: text('payment_method').notNull().default('cash_on_delivery'),
+    routeWaypoints: jsonb('route_waypoints').notNull().default([]),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_delivery_orders_org').on(t.organizationId, t.status, t.createdAt),
+    uniqueIndex('uq_delivery_orders_org_no').on(t.organizationId, t.orderNo),
+  ]
+);
+
+export const deliveryPromos = pgTable(
+  'delivery_promos',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    code: text('code').notNull(),
+    discountType: text('discount_type').notNull().default('percent'),
+    value: numeric('value', { precision: 10, scale: 2 }).notNull(),
+    maxDiscountDzd: numeric('max_discount_dzd', { precision: 14, scale: 2 }).notNull().default('0'),
+    usageLimit: integer('usage_limit').notNull().default(100),
+    usedCount: integer('used_count').notNull().default(0),
+    active: boolean('active').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('uq_delivery_promos_org_code').on(t.organizationId, t.code)]
+);
