@@ -34,6 +34,8 @@
 
 **EL GOLEA CLOUD** is a multi-tenant SaaS platform built around a central control plane and an application marketplace. Organizations (tenants) subscribe to apps, trial them in isolation, and run daily operations — point of sale, schools, clinics, accounting, delivery, auto parts, and more — from one trilingual (Arabic RTL / French / English), multi-currency (DZD / EUR / USD) workspace with a premium VIP identity.
 
+> قاعدة البيانات المرآة PostgreSQL 16 تضم 41 جدولاً و38 سياسة RLS، بينما يبقى مخزن JSON هو قاعدة التشغيل الافتراضية.
+
 The platform ships as a **web app (PWA)**, an optional **Windows desktop shell (Tauri)**, and a self-contained **local-server ZIP** for field deployment on a shop PC or a small on-premise server.
 
 ---
