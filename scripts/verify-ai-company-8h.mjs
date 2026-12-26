@@ -5,7 +5,7 @@
  * (health/errors/tickets/sync/growth/improvements) + HQ findings queue
  */
 import { readFileSync, existsSync } from 'node:fs';
-import { ensureAiAgents, runAgentCycle, AI_AGENT_SEEDS } from '../server/aiCompany.mjs';
+import { ensureAiAgents, runAgentCycle, AI_AGENT_SEEDS } from '../server/services/aiCompany.mjs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 

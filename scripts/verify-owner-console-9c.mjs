@@ -42,7 +42,7 @@ assert(indexSrc.includes("app.post('/api/storefront/owner/licenses/issue'"), 'ow
 
 /* ---------------- 2. Unit — aggregation + edit + issuance ---------------- */
 console.log('\n2. Unit — KPIs, program edit, manual issuance');
-const sf = await import('../server/storefront.mjs');
+const sf = await import('../server/services/storefront.mjs');
 const store = { tenants: [{ id: 'tnt-a', orgNameAr: 'محل النور' }, { id: 'tnt-b', orgNameAr: 'عيادة الأمل' }] };
 sf.ensureStorefrontStore(store);
 const code = (fn) => { try { fn(); return ''; } catch (e) { return e.code || ''; } };

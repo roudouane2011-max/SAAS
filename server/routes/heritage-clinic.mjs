@@ -1,9 +1,9 @@
 // Wave 11 — heritage-clinic routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
-import { readStore, writeStore, filterByTenant, getTenantSettings } from '../db.mjs';
-import { recordAudit } from '../audit.mjs';
-import { BOOKING_WINDOW_DAYS, MAX_ACTIVE_BOOKINGS_PER_DAY, FDI_ADULT_TEETH, FDI_CHILD_TEETH, VALID_TOOTH_CONDITIONS, normalizeAlgerianMobile, algerianWaMeLink, isValidFdiTooth, dateWithinBookingWindow, ensureClinicProStore, getOrCreateClinicSlug, randomClinicId, genClinicCode } from '../clinicProSuite.mjs';
-import { pushTenantNotification } from '../opsLaunch.mjs';
+import { readStore, writeStore, filterByTenant, getTenantSettings } from '../core/db.mjs';
+import { recordAudit } from '../core/audit.mjs';
+import { BOOKING_WINDOW_DAYS, MAX_ACTIVE_BOOKINGS_PER_DAY, FDI_ADULT_TEETH, FDI_CHILD_TEETH, VALID_TOOTH_CONDITIONS, normalizeAlgerianMobile, algerianWaMeLink, isValidFdiTooth, dateWithinBookingWindow, ensureClinicProStore, getOrCreateClinicSlug, randomClinicId, genClinicCode } from '../domain/clinicProSuite.mjs';
+import { pushTenantNotification } from '../services/opsLaunch.mjs';
 
 export function registerHeritageClinicRoutes(app, ctx) {
   const { getClientIp, authorizeRequest, assertSameTenantOrHq, buildHydratedResponse } = ctx;

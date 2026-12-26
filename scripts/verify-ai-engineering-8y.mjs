@@ -48,8 +48,8 @@ assert(read('.env.example').includes('AI_COMPANY_SCHEDULE_MINUTES'), '.env.examp
 
 /* ---------------- 2. Unit — registry logic + scheduler config ---------------- */
 console.log('\n2. Unit — agent enablement, skip logic, schedule config');
-const company = await import('../server/aiCompany.mjs');
-const support = await import('../server/supportAi.mjs');
+const company = await import('../server/services/aiCompany.mjs');
+const support = await import('../server/services/supportAi.mjs');
 
 const unitStore = {
   aiAgents: [], aiFindings: [], supportTickets: [], auditLogs: [],

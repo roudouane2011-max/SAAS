@@ -10,7 +10,7 @@ import {
   verifyOfflineLicense,
   licenseDaysLeft,
   OFFLINE_GRACE_DAYS,
-} from '../server/offlineLicense.mjs';
+} from '../server/sync/offlineLicense.mjs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const DAY = 86400000;

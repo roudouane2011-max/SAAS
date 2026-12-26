@@ -1,6 +1,6 @@
 // Wave 11 — clinics-extra routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
-import { readStore, writeStore, computeSummaryMetrics, filterByTenant } from '../db.mjs';
+import { readStore, writeStore, computeSummaryMetrics, filterByTenant } from '../core/db.mjs';
 
 export function registerClinicsExtraRoutes(app, ctx) {
   const { pushActivity, authorizeRequest, assertSameTenantOrHq, assertAppProvisioned } = ctx;

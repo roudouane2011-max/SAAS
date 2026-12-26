@@ -1,8 +1,8 @@
 // Wave 11 — owner-console routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
-import { writeStore } from '../db.mjs';
-import { recordAudit } from '../audit.mjs';
-import { ensureStorefrontStore, updateStoreProgram, issueManualLicense, summarizeOwnerLicensing, StorefrontError } from '../storefront.mjs';
+import { writeStore } from '../core/db.mjs';
+import { recordAudit } from '../core/audit.mjs';
+import { ensureStorefrontStore, updateStoreProgram, issueManualLicense, summarizeOwnerLicensing, StorefrontError } from '../services/storefront.mjs';
 
 export function registerOwnerConsoleRoutes(app, ctx) {
   const { getClientIp, requireAiCompanyHq } = ctx;

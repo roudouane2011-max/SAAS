@@ -11,7 +11,7 @@ import { getGatewayConfig } from './billing.mjs';
 import { ensureAiProviderStore, getPublicAiProviderConfig } from './aiProvider.mjs';
 import { ensureNotifyStore, getPublicNotifyConfig } from './notifyProvider.mjs';
 import { ensureNotificationsStore } from './notifications.mjs';
-import { SYNC_SOURCES, ensureSyncStore } from './offlineSync.mjs';
+import { SYNC_SOURCES, ensureSyncStore } from '../sync/offlineSync.mjs';
 
 const COUNTED_COLLECTIONS = [
   'tenants', 'users', 'auditLogs', 'paymentTransactions', 'checkoutIntents',

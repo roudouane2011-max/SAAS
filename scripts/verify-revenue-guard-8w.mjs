@@ -76,9 +76,9 @@ async function stopServer(child) {
 
 // ---------- 1. Static ----------
 console.log('\n1. Static — prod sandbox gate, mutation queue, seed scrub, dev warning');
-const billingSrc = read('server/billing.mjs');
+const billingSrc = read('server/services/billing.mjs');
 const idxSrc = (['server/index.mjs','server/routes/auth-orgs.mjs','server/routes/marketplace.mjs','server/routes/notify-gateway.mjs','server/routes/sync-mobile.mjs','server/routes/ai-platform.mjs','server/routes/storefront.mjs','server/routes/entitlement-admin.mjs','server/routes/owner-console.mjs','server/routes/ai-provider.mjs','server/routes/notify-provider.mjs','server/routes/dev-center.mjs','server/routes/auto-parts.mjs','server/routes/pricing.mjs','server/routes/heritage-commerce.mjs','server/routes/heritage-clinic.mjs','server/routes/heritage-delivery.mjs','server/routes/heritage-bookstore.mjs','server/routes/heritage-school.mjs','server/routes/billing.mjs','server/routes/verticals.mjs','server/routes/bizflow-erp.mjs','server/routes/accountants.mjs','server/routes/clinics-extra.mjs','server/routes/ops.mjs'].map(p=>read(p)).join('\n'));
-const dbSrc = read('server/db.mjs');
+const dbSrc = read('server/core/db.mjs');
 assert(billingSrc.includes('GatewayNotConfiguredError') && (billingSrc.match(/throw new GatewayNotConfiguredError/g) || []).length === 2,
   'Both gateway sandbox fallbacks throw in production');
 assert(idxSrc.includes('err instanceof GatewayNotConfiguredError ? 503'), 'Checkout route maps unconfigured gateway to 503');

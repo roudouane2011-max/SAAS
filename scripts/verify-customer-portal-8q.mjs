@@ -6,9 +6,9 @@
  * tenant isolation, and the visitor pricing funnel (sign-in guidance).
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { getPlanLimits } from '../server/rbac.mjs';
-import { quoteForPlan } from '../server/pricing.mjs';
-import { getMySubscription } from '../server/customerPortal.mjs';
+import { getPlanLimits } from '../server/core/rbac.mjs';
+import { quoteForPlan } from '../server/services/pricing.mjs';
+import { getMySubscription } from '../server/services/customerPortal.mjs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 

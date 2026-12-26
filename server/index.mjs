@@ -12,7 +12,7 @@ import {
   filterByTenant,
   getTenantSettings,
   saveTenantSettings,
-} from './db.mjs';
+} from './core/db.mjs';
 import {
   hashPassword,
   verifyPassword,
@@ -25,14 +25,14 @@ import {
   clearLoginFailures,
   LOGIN_EMAIL_FAILURE_LIMIT,
   bumpTokenVersion,
-} from './auth.mjs';
+} from './core/auth.mjs';
 import {
   EntitlementError,
   classifyTenantEntitlement,
   summarizeEntitlementInventory,
   recordOwnerGrant,
   setEntitlementEnforcement,
-} from './entitlement.mjs';
+} from './core/entitlement.mjs';
 import {
   ROLE_META,
   ROLE_PERMISSIONS,
@@ -41,9 +41,9 @@ import {
   hasPermission,
   requirePermission,
   computeSubscriptionLifecycle,
-} from './rbac.mjs';
-import { recordAudit, getOrgAuditLogs } from './audit.mjs';
-import { getDatabaseStatus, initPostgresConnection, syncStoreToPostgres } from './pg-store.mjs';
+} from './core/rbac.mjs';
+import { recordAudit, getOrgAuditLogs } from './core/audit.mjs';
+import { getDatabaseStatus, initPostgresConnection, syncStoreToPostgres } from './core/pg-store.mjs';
 import {
   ensurePhase6Store,
   formatArabicTafqeet,
@@ -52,7 +52,7 @@ import {
   getSupermarketRadar,
   generateCode,
   randomId,
-} from './phase6Suite.mjs';
+} from './domain/phase6Suite.mjs';
 import {
   BOOKING_WINDOW_DAYS,
   MAX_ACTIVE_BOOKINGS_PER_DAY,
@@ -67,7 +67,7 @@ import {
   getOrCreateClinicSlug,
   randomClinicId,
   genClinicCode,
-} from './clinicProSuite.mjs';
+} from './domain/clinicProSuite.mjs';
 import {
   ALGERIA_WILAYAS_58,
   findWilaya,
@@ -77,7 +77,7 @@ import {
   computeDeliveryQuote,
   randomDeliveryId,
   genDeliveryCode,
-} from './deliveryWassalni.mjs';
+} from './domain/deliveryWassalni.mjs';
 import {
   ensureMarketProStore,
   buildMarketOverview,
@@ -85,7 +85,7 @@ import {
   computeDlcStatus,
   randomMarketId,
   genMarketCode,
-} from './bookstoreMarketSuite.mjs';
+} from './domain/bookstoreMarketSuite.mjs';
 import {
   ensureSchoolAndAiStore,
   sanitizeCsvCell,
@@ -96,7 +96,7 @@ import {
   parseAlgerianSupplierInvoiceText,
   randomSchoolAiId,
   genSchoolAiCode,
-} from './schoolAndAiInvoiceSuite.mjs';
+} from './domain/schoolAndAiInvoiceSuite.mjs';
 import {
   VALID_SHOP_VERTICALS,
   SHOP_VERTICAL_META,
@@ -104,7 +104,7 @@ import {
   computeCommerceAnalytics,
   recordStockMovement,
   createInstallmentPlan,
-} from './commerce.mjs';
+} from './domain/commerce.mjs';
 import {
   getGatewayConfig,
   verifyHmacSignature,
@@ -112,7 +112,7 @@ import {
   createChargilyCheckout,
   createStripeCheckout,
   GatewayNotConfiguredError,
-} from './billing.mjs';
+} from './services/billing.mjs';
 import {
   VALID_REPORT_DATASETS,
   VALID_REPORT_GROUPS,
@@ -124,7 +124,7 @@ import {
   executeCustomReport,
   executeWorkflowRule,
   buildSandboxProposal,
-} from './aiBuilder.mjs';
+} from './services/aiBuilder.mjs';
 import {
   syncTenantOperationalNotifications,
   pushTenantNotification,
@@ -132,7 +132,7 @@ import {
   computeOnboardingChecklistScore,
   buildAcerDiagnostics,
   buildTenantBackupSnapshot,
-} from './opsLaunch.mjs';
+} from './services/opsLaunch.mjs';
 import {
   ensureLaunchStore,
   buildLaunchReadiness,
@@ -145,7 +145,7 @@ import {
   buildPilotOps,
   getPilotOpsForView,
   VALID_PILOT_SECTORS,
-} from './launchCenter.mjs';
+} from './services/launchCenter.mjs';
 import {
   getChannelsConfig,
   NOTIFICATION_TEMPLATES,
@@ -156,7 +156,7 @@ import {
   addSuppression,
   dispatchNotification,
   listOutboxForTenant,
-} from './notifications.mjs';
+} from './services/notifications.mjs';
 import {
   NOTIFY_CHANNELS,
   ensureNotifyStore,
@@ -164,13 +164,13 @@ import {
   saveNotifyChannelConfig,
   clearNotifyChannel,
   testNotifyChannel,
-} from './notifyProvider.mjs';
+} from './services/notifyProvider.mjs';
 import {
   getDevCenterOverview,
   listDevAudit,
   buildDevBackup,
-} from './devCenter.mjs';
-import { getMySubscription } from './customerPortal.mjs';
+} from './services/devCenter.mjs';
+import { getMySubscription } from './services/customerPortal.mjs';
 import {
   AutoPartsError,
   buildAutoPartsOverview,
@@ -180,7 +180,7 @@ import {
   patchAutoPart,
   recordCoreReturn,
   searchAutoParts,
-} from './autoPartsSuite.mjs';
+} from './domain/autoPartsSuite.mjs';
 import {
   applyMarketQuickSale,
   applySchoolTuition,
@@ -188,8 +188,8 @@ import {
   pushSyncOperations,
   getSyncStatus,
   SYNC_OPERATION_KINDS,
-} from './offlineSync.mjs';
-import { issueOfflineLicense, OFFLINE_GRACE_DAYS } from './offlineLicense.mjs';
+} from './sync/offlineSync.mjs';
+import { issueOfflineLicense, OFFLINE_GRACE_DAYS } from './sync/offlineLicense.mjs';
 import {
   answerSupportQuestion,
   createSupportTicket,
@@ -197,7 +197,7 @@ import {
   updateSupportTicket,
   ensureSupportStore,
   getKnowledgeBaseSize,
-} from './supportAi.mjs';
+} from './services/supportAi.mjs';
 import {
   ensureAiAgents,
   runAgentCycle,
@@ -209,7 +209,7 @@ import {
   summarizeAgents,
   getAgentScheduleConfig,
   runScheduledCycle,
-} from './aiCompany.mjs';
+} from './services/aiCompany.mjs';
 import {
   ensureStorefrontStore,
   listStorefrontPrograms,
@@ -235,7 +235,7 @@ import {
   StorefrontError,
   STORE_CATEGORIES,
   TRIAL_DAYS,
-} from './storefront.mjs';
+} from './services/storefront.mjs';
 import {
   AI_PROVIDERS,
   PROVIDER_DEFAULTS,
@@ -245,7 +245,7 @@ import {
   saveAiProviderConfig,
   clearAiProviderConfig,
   callAiProvider,
-} from './aiProvider.mjs';
+} from './services/aiProvider.mjs';
 import {
   PricingError,
   applyPromoToTenant,
@@ -272,7 +272,7 @@ import {
   listCheckoutIntents,
   planBasePriceDzdMonthly,
   planBasePriceUsdMonthly,
-} from './pricing.mjs';
+} from './services/pricing.mjs';
 
 // Wave 11 — route modules (extracted verbatim; mounted below in original order).
 import { registerAuthOrgRoutes } from './routes/auth-orgs.mjs';

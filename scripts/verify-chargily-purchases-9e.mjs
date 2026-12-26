@@ -33,7 +33,7 @@ assert(indexSrc.includes("app.get('/api/storefront/my-invoices'"), 'my-invoices 
 assert(indexSrc.includes("tx.kind === 'program_purchase'"), 'activation branch dispatches program purchases');
 assert(indexSrc.includes('storefront.license_purchased'), 'purchase activation audit wired');
 assert(indexSrc.includes('GatewayNotConfiguredError ? 503'), 'keyless-prod 503 mapping on purchase route');
-assert(read('server/storefront.mjs').includes('activateProgramPurchase'), 'activateProgramPurchase in storefront.mjs');
+assert(read('server/services/storefront.mjs').includes('activateProgramPurchase'), 'activateProgramPurchase in storefront.mjs');
 assert(read('src/lib/api.ts').includes('purchaseProgram'), 'api.purchaseProgram present');
 assert(read('src/lib/api.ts').includes('getMyInvoices'), 'api.getMyInvoices present');
 const store9a = read('src/components/DevStoreView.tsx');
@@ -46,7 +46,7 @@ assert(!mpv.includes("licenses.filter((l) => l.effectiveStatus === 'active')"), 
 
 /* ---------------- 2. Unit — pricing + activation + invoices ---------------- */
 console.log('\n2. Unit — purchase pricing, activation modes, invoice listing');
-const sf = await import('../server/storefront.mjs');
+const sf = await import('../server/services/storefront.mjs');
 const code = (fn) => { try { fn(); return ''; } catch (e) { return e.code || ''; } };
 const store = { tenants: [{ id: 'tnt-a', orgNameAr: 'محل النور' }, { id: 'tnt-b', orgNameAr: 'عيادة الأمل' }] };
 sf.ensureStorefrontStore(store);

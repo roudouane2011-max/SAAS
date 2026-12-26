@@ -1,12 +1,12 @@
 // Wave 11 — pricing routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
-import { readStore, writeStore, filterByTenant } from '../db.mjs';
-import { recordAudit } from '../audit.mjs';
-import { buildSandboxProposal } from '../aiBuilder.mjs';
-import { pushTenantNotification } from '../opsLaunch.mjs';
-import { ensureLaunchStore, runLaunchPreflight } from '../launchCenter.mjs';
-import { getMySubscription } from '../customerPortal.mjs';
-import { PricingError, applyPromoToTenant, computeQuote, createPlatformPromo, ensurePricingStore, findPromo, listPlatformPromos, normalizeAddonKeys, promoUsable, pricingCatalog, quoteForPlan, setPromoActive, setTenantAddons, summarizeFinance, getProductComparison, listProducts, recommendPlan, createCheckoutIntent, getCheckoutIntent, listCheckoutIntents } from '../pricing.mjs';
+import { readStore, writeStore, filterByTenant } from '../core/db.mjs';
+import { recordAudit } from '../core/audit.mjs';
+import { buildSandboxProposal } from '../services/aiBuilder.mjs';
+import { pushTenantNotification } from '../services/opsLaunch.mjs';
+import { ensureLaunchStore, runLaunchPreflight } from '../services/launchCenter.mjs';
+import { getMySubscription } from '../services/customerPortal.mjs';
+import { PricingError, applyPromoToTenant, computeQuote, createPlatformPromo, ensurePricingStore, findPromo, listPlatformPromos, normalizeAddonKeys, promoUsable, pricingCatalog, quoteForPlan, setPromoActive, setTenantAddons, summarizeFinance, getProductComparison, listProducts, recommendPlan, createCheckoutIntent, getCheckoutIntent, listCheckoutIntents } from '../services/pricing.mjs';
 
 export function registerPricingRoutes(app, ctx) {
   const { getClientIp, authorizeRequest, assertSameTenantOrHq, assertAppProvisioned, buildHydratedResponse, requireAiCompanyHq } = ctx;

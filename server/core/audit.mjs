@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 const AUDIT_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
-  : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../data');
+  : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../data');
 const AUDIT_LOG_PATH = path.join(AUDIT_DIR, 'audit-log.jsonl');
 const AUDIT_MEMORY_CAP = 5000;
 const AUDIT_JSONL_MAX_BYTES = 25 * 1024 * 1024;

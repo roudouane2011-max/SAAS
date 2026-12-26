@@ -16,8 +16,8 @@
  * audited, and senders NEVER throw ({ ok, ref | error } normalized results).
  */
 import { normalizeAlgerianPhone } from './launchCenter.mjs';
-import { assertSafeProviderUrl, assertSafeProviderUrlSyntax } from './providerUrl.mjs';
-import { decryptSecret, encryptSecret, secretsEncryptionEnabled } from './secretsCrypto.mjs';
+import { assertSafeProviderUrl, assertSafeProviderUrlSyntax } from '../security/providerUrl.mjs';
+import { decryptSecret, encryptSecret, secretsEncryptionEnabled } from '../security/secretsCrypto.mjs';
 
 export const NOTIFY_CHANNELS = ['email', 'sms', 'whatsapp'];
 export const EMAIL_PROVIDERS = ['smtp', 'http-api'];

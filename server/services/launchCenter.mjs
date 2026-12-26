@@ -19,7 +19,7 @@ import { computeOnboardingChecklistScore } from './opsLaunch.mjs';
  */
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ROOT_DIR = path.resolve(__dirname, '..');
+const ROOT_DIR = path.resolve(__dirname, '../..');
 
 export const LAUNCH_PILOT_TARGET = 15;
 export const VALID_PILOT_SECTORS = ['bookstore_supermarket', 'school', 'clinic', 'delivery', 'retail', 'wholesale'];
@@ -184,7 +184,7 @@ export function buildLaunchReadiness(store, tenantId) {
       status: 'ready',
       titleAr: 'مخطط PostgreSQL 16 جاهز (41 جدولاً / 38 سياسة RLS)',
       titleEn: 'PostgreSQL 16 schema ready (41 tables / 38 RLS policies)',
-      detailAr: 'Schema v11 موثّق في database/schema.sql و server/schema.pg.mjs — عزل RLS متعدد المستأجرين.',
+      detailAr: 'Schema v11 موثّق في database/schema.sql و server/core/schema.pg.mjs — عزل RLS متعدد المستأجرين.',
       detailEn: 'Schema v11 documented in database/schema.sql & schema.pg.mjs — multi-tenant RLS isolation.',
       actionAr: 'على خادم Acer: ارفع النسخة عبر docker-compose (db يبادر تلقائياً بـ 01-schema.sql).',
       actionEn: 'On Acer: docker-compose brings PostgreSQL up with 01-schema.sql automatically.',

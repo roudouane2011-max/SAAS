@@ -1,9 +1,9 @@
 // Wave 11 — heritage-delivery routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
-import { readStore, writeStore, filterByTenant } from '../db.mjs';
-import { recordAudit } from '../audit.mjs';
-import { normalizeAlgerianMobile } from '../clinicProSuite.mjs';
-import { ALGERIA_WILAYAS_58, findWilaya, projectOnRoute, ensureDeliveryStore, getDeliveryPricing, computeDeliveryQuote, randomDeliveryId, genDeliveryCode } from '../deliveryWassalni.mjs';
+import { readStore, writeStore, filterByTenant } from '../core/db.mjs';
+import { recordAudit } from '../core/audit.mjs';
+import { normalizeAlgerianMobile } from '../domain/clinicProSuite.mjs';
+import { ALGERIA_WILAYAS_58, findWilaya, projectOnRoute, ensureDeliveryStore, getDeliveryPricing, computeDeliveryQuote, randomDeliveryId, genDeliveryCode } from '../domain/deliveryWassalni.mjs';
 
 export function registerHeritageDeliveryRoutes(app, ctx) {
   const { getClientIp, authorizeRequest, assertSameTenantOrHq, buildHydratedResponse } = ctx;

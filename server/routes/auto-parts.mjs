@@ -1,8 +1,8 @@
 // Wave 11 — auto-parts routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
-import { readStore, writeStore } from '../db.mjs';
-import { recordAudit } from '../audit.mjs';
-import { AutoPartsError, buildAutoPartsOverview, createAutoPart, createAutoPartSale, createAutoVehicle, patchAutoPart, recordCoreReturn, searchAutoParts } from '../autoPartsSuite.mjs';
+import { readStore, writeStore } from '../core/db.mjs';
+import { recordAudit } from '../core/audit.mjs';
+import { AutoPartsError, buildAutoPartsOverview, createAutoPart, createAutoPartSale, createAutoVehicle, patchAutoPart, recordCoreReturn, searchAutoParts } from '../domain/autoPartsSuite.mjs';
 
 export function registerAutoPartsRoutes(app, ctx) {
   const { getClientIp, authorizeRequest } = ctx;

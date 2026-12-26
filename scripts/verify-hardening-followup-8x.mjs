@@ -45,25 +45,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ---------- 1. Static wiring ----------
 console.log('\n1. Static — SSRF guard, encryption, Stripe scheme, TLS, license secret, revocation, audit, configs');
 const idxSrc = (['server/index.mjs','server/routes/auth-orgs.mjs','server/routes/marketplace.mjs','server/routes/notify-gateway.mjs','server/routes/sync-mobile.mjs','server/routes/ai-platform.mjs','server/routes/storefront.mjs','server/routes/entitlement-admin.mjs','server/routes/owner-console.mjs','server/routes/ai-provider.mjs','server/routes/notify-provider.mjs','server/routes/dev-center.mjs','server/routes/auto-parts.mjs','server/routes/pricing.mjs','server/routes/heritage-commerce.mjs','server/routes/heritage-clinic.mjs','server/routes/heritage-delivery.mjs','server/routes/heritage-bookstore.mjs','server/routes/heritage-school.mjs','server/routes/billing.mjs','server/routes/verticals.mjs','server/routes/bizflow-erp.mjs','server/routes/accountants.mjs','server/routes/clinics-extra.mjs','server/routes/ops.mjs'].map(p=>read(p)).join('\n'));
-const authSrc = read('server/auth.mjs');
-assert(read('server/providerUrl.mjs').includes('assertSafeProviderUrl'), 'Shared provider-URL SSRF guard exists');
-assert(read('server/aiProvider.mjs').includes('assertSafeProviderUrl') && read('server/notifyProvider.mjs').includes('assertSafeProviderUrl'), 'Both provider modules use the SSRF guard');
-assert((read('server/aiProvider.mjs').match(/redirect: 'error'/g) || []).length >= 1 && (read('server/notifyProvider.mjs').match(/redirect: 'error'/g) || []).length >= 2, 'Provider fetches refuse redirects');
-assert(read('server/secretsCrypto.mjs').includes('aes-256-gcm') && read('server/secretsCrypto.mjs').includes('enc1.'), 'AES-256-GCM secret encryption module present');
-assert(read('server/aiProvider.mjs').includes('encryptSecret(nextKey)') && read('server/notifyProvider.mjs').includes('encryptSecret(decryptSecret(mergeSecret'), 'Provider secrets encrypted on save');
+const authSrc = read('server/core/auth.mjs');
+assert(read('server/security/providerUrl.mjs').includes('assertSafeProviderUrl'), 'Shared provider-URL SSRF guard exists');
+assert(read('server/services/aiProvider.mjs').includes('assertSafeProviderUrl') && read('server/services/notifyProvider.mjs').includes('assertSafeProviderUrl'), 'Both provider modules use the SSRF guard');
+assert((read('server/services/aiProvider.mjs').match(/redirect: 'error'/g) || []).length >= 1 && (read('server/services/notifyProvider.mjs').match(/redirect: 'error'/g) || []).length >= 2, 'Provider fetches refuse redirects');
+assert(read('server/security/secretsCrypto.mjs').includes('aes-256-gcm') && read('server/security/secretsCrypto.mjs').includes('enc1.'), 'AES-256-GCM secret encryption module present');
+assert(read('server/services/aiProvider.mjs').includes('encryptSecret(nextKey)') && read('server/services/notifyProvider.mjs').includes('encryptSecret(decryptSecret(mergeSecret'), 'Provider secrets encrypted on save');
 assert(idxSrc.includes('verifyStripeSignature') && idxSrc.includes("includes('v1=')"), 'Stripe handler prefers real t/v1 scheme');
 assert(idxSrc.includes("!IS_PROD && verifyHmacSignature(raw, String(sig), secret)"), 'Wave 10.1: Stripe legacy plain-HMAC fallback is dev-only (no prod scheme downgrade)');
 const baseUrlBody = idxSrc.slice(idxSrc.indexOf('function getBaseUrl'), idxSrc.indexOf('function getBaseUrl') + 900);
 assert(baseUrlBody.includes('TRUST_PROXY_HOPS > 0') && baseUrlBody.includes('x-forwarded-proto'), 'Wave 10.1: getBaseUrl honors forwarded headers only behind TRUST_PROXY hops');
-assert(read('server/billing.mjs').includes('export function verifyStripeSignature'), 'verifyStripeSignature exported from billing.mjs');
-const pgSrc = read('server/pg-store.mjs');
+assert(read('server/services/billing.mjs').includes('export function verifyStripeSignature'), 'verifyStripeSignature exported from billing.mjs');
+const pgSrc = read('server/core/pg-store.mjs');
 assert(pgSrc.includes("PG_SSL_REJECT_UNAUTHORIZED !== 'false'") && pgSrc.includes('PG_SSL_CA') && !pgSrc.includes('{ rejectUnauthorized: false }'), 'PG TLS verifies by default (CA hook, no blanket opt-out)');
-assert(!read('server/offlineLicense.mjs').includes(OLD_SECRET) && read('server/offlineLicense.mjs').includes('randomBytes'), 'Offline-license hardcoded fallback secret removed (ephemeral dev)');
+assert(!read('server/sync/offlineLicense.mjs').includes(OLD_SECRET) && read('server/sync/offlineLicense.mjs').includes('randomBytes'), 'Offline-license hardcoded fallback secret removed (ephemeral dev)');
 assert(idxSrc.includes("app.set('trust proxy'") && idxSrc.includes('TRUST_PROXY_HOPS > 0 && req.ip'), 'XFF honored only with explicit TRUST_PROXY hops');
 assert(authSrc.includes('LOGIN_EMAIL_FAILURE_LIMIT') && idxSrc.includes("loginRateLimitKey('email-only'"), 'Email-only throttling dimension wired');
 assert(authSrc.includes('export function bumpTokenVersion') && idxSrc.includes("app.post('/api/auth/change-password'"), 'tokenVersion revocation + change-password route present');
 assert((idxSrc.match(/tv: Number\(/g) || []).length >= 2, 'Issued tokens carry tv claim (login + switch)');
-assert(read('server/audit.mjs').includes('audit-log.jsonl') && read('server/audit.mjs').includes('AUDIT_MEMORY_CAP = 5000') && !read('server/audit.mjs').includes('slice(0, 400)'), 'Audit JSONL sidecar + cap raised (no 400 truncation)');
+assert(read('server/core/audit.mjs').includes('audit-log.jsonl') && read('server/core/audit.mjs').includes('AUDIT_MEMORY_CAP = 5000') && !read('server/core/audit.mjs').includes('slice(0, 400)'), 'Audit JSONL sidecar + cap raised (no 400 truncation)');
 const tauriConf = JSON.parse(read('src-tauri/tauri.conf.json'));
 assert(tauriConf.app.security.csp !== null && String(tauriConf.app.security.csp).includes("'sha256-"), 'Tauri CSP enabled with hashed inline script');
 assert(read('Caddyfile').includes('Content-Security-Policy') && read('Caddyfile').includes('Strict-Transport-Security'), 'Caddy CSP + HSTS headers present');
@@ -78,7 +78,7 @@ assert(read('docker-compose.yml').includes('TRUST_PROXY'), 'Docker compose trust
 // ---------- 2. Unit: secrets crypto ----------
 console.log('\n2. Unit — secrets encryption + SSRF classification + Stripe scheme');
 process.env.SECRETS_ENCRYPTION_KEY = '8x-unit-secrets-key';
-const cryptoMod = await import('../server/secretsCrypto.mjs');
+const cryptoMod = await import('../server/security/secretsCrypto.mjs');
 const enc1 = cryptoMod.encryptSecret('sk-unit-secret-value');
 const enc2 = cryptoMod.encryptSecret('sk-unit-secret-value');
 assert(enc1.startsWith('enc1.') && !enc1.includes('sk-unit'), 'Ciphertext hides plaintext (enc1 format)');
@@ -88,7 +88,7 @@ process.env.SECRETS_ENCRYPTION_KEY = '8x-unit-wrong-key';
 assert(cryptoMod.decryptSecret(enc1) === '', 'Wrong key cannot decrypt (fail-closed empty)');
 process.env.SECRETS_ENCRYPTION_KEY = '8x-unit-secrets-key';
 
-const urlMod = await import('../server/providerUrl.mjs');
+const urlMod = await import('../server/security/providerUrl.mjs');
 const savedNodeEnv = process.env.NODE_ENV;
 process.env.NODE_ENV = 'production';
 delete process.env.ALLOW_PRIVATE_PROVIDER_URLS;
@@ -112,7 +112,7 @@ catch { assert(false, 'SSRF: explicit ALLOW_PRIVATE_PROVIDER_URLS opt-in works')
 delete process.env.ALLOW_PRIVATE_PROVIDER_URLS;
 if (savedNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = savedNodeEnv;
 
-const billingMod = await import('../server/billing.mjs');
+const billingMod = await import('../server/services/billing.mjs');
 const stripeRaw = '{"id":"evt_8x","type":"checkout.session.completed"}';
 const stripeSecret = 'whsec_8x_test';
 const nowSec = Math.floor(Date.now() / 1000);
@@ -124,7 +124,7 @@ const v1Old = createHmac('sha256', stripeSecret).update(`${oldT}.${stripeRaw}`).
 assert(billingMod.verifyStripeSignature(stripeRaw, `t=${oldT},v1=${v1Old}`, stripeSecret) === false, 'Stripe: stale timestamp rejected (replay window)');
 
 // Offline-license secret behavior in child processes (prod fail-closed / dev ephemeral).
-const licScript = "const m=await import('file://'+process.cwd()+'/server/offlineLicense.mjs'); const x=m.issueOfflineLicense({tenantId:'t1',userEmail:'a@b.c'}); console.log(m.verifyOfflineLicense(x.token).valid);";
+const licScript = "const m=await import('file://'+process.cwd()+'/server/sync/offlineLicense.mjs'); const x=m.issueOfflineLicense({tenantId:'t1',userEmail:'a@b.c'}); console.log(m.verifyOfflineLicense(x.token).valid);";
 function licChild(env) {
   const e = { ...process.env };
   delete e.OFFLINE_LICENSE_SECRET;

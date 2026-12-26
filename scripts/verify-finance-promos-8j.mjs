@@ -5,8 +5,8 @@
  * (plan base + % add-ons − promo %), promo lifecycle, tenant add-ons,
  * finance summary (MRR/ARPU), agent findings, audits.
  */
-import { computeQuote, quoteForPlan, normalizeAddonKeys, pricingCatalog } from '../server/pricing.mjs';
-import { AI_AGENT_SEEDS } from '../server/aiCompany.mjs';
+import { computeQuote, quoteForPlan, normalizeAddonKeys, pricingCatalog } from '../server/services/pricing.mjs';
+import { AI_AGENT_SEEDS } from '../server/services/aiCompany.mjs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 

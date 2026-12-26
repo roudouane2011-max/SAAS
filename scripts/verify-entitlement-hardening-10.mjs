@@ -28,8 +28,8 @@ function assert(cond, label) {
 
 /* ---------------- 1. Static wiring ---------------- */
 console.log('\n1. Static — entitlement module, middleware, founder endpoints, CI');
-assert(existsSync(path.join(ROOT, 'server/entitlement.mjs')), 'entitlement.mjs exists (single source)');
-const ent = read('server/entitlement.mjs');
+assert(existsSync(path.join(ROOT, 'server/core/entitlement.mjs')), 'entitlement.mjs exists (single source)');
+const ent = read('server/core/entitlement.mjs');
 assert(ent.includes('deriveEntitlement') && ent.includes('classifyTenantEntitlement'), 'Derivation + classification exported');
 assert(ent.includes('grant_reason_required'), 'Owner grant requires written reason');
 const indexSrc = (['server/index.mjs','server/routes/auth-orgs.mjs','server/routes/marketplace.mjs','server/routes/notify-gateway.mjs','server/routes/sync-mobile.mjs','server/routes/ai-platform.mjs','server/routes/storefront.mjs','server/routes/entitlement-admin.mjs','server/routes/owner-console.mjs','server/routes/ai-provider.mjs','server/routes/notify-provider.mjs','server/routes/dev-center.mjs','server/routes/auto-parts.mjs','server/routes/pricing.mjs','server/routes/heritage-commerce.mjs','server/routes/heritage-clinic.mjs','server/routes/heritage-delivery.mjs','server/routes/heritage-bookstore.mjs','server/routes/heritage-school.mjs','server/routes/billing.mjs','server/routes/verticals.mjs','server/routes/bizflow-erp.mjs','server/routes/accountants.mjs','server/routes/clinics-extra.mjs','server/routes/ops.mjs'].map(p=>read(p)).join('\n'));
@@ -42,14 +42,14 @@ assert(indexSrc.includes("app.post('/api/admin/entitlement/grants'"), 'Owner-gra
 assert(indexSrc.includes("app.post('/api/admin/entitlement/enforce'"), 'Enforcement endpoint present');
 assert(indexSrc.includes("app.post('/api/storefront/owner/trial-grants/regrant'"), 'Trial regrant endpoint present');
 assert(indexSrc.includes('trial_already_used'), 'Trial registry refusal mapped at route');
-assert(read('server/storefront.mjs').includes('evaluateTrialGrant'), 'Trial registry verdict in storefront.mjs');
+assert(read('server/services/storefront.mjs').includes('evaluateTrialGrant'), 'Trial registry verdict in storefront.mjs');
 const wf = read('.github/workflows/verify.yml');
 assert(wf.includes('pull_request') && wf.includes('scripts/verify-*.mjs'), 'CI workflow runs all verify suites on PRs');
 
 /* ---------------- 2. Unit — derivation + classification + registry ---------------- */
 console.log('\n2. Unit — deriveEntitlement matrix, classification, trial registry');
-const E = await import('../server/entitlement.mjs');
-const sf = await import('../server/storefront.mjs');
+const E = await import('../server/core/entitlement.mjs');
+const sf = await import('../server/services/storefront.mjs');
 const code = (fn) => { try { fn(); return ''; } catch (e) { return e.code || ''; } };
 const DAY = 86400000;
 const now = Date.now();

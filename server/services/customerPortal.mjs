@@ -7,7 +7,7 @@
  * Everything is derived from the caller's OWN tenant record — no cross-tenant
  * data can appear. Read-only; payments still flow through /api/billing.
  */
-import { computeSubscriptionLifecycle } from './rbac.mjs';
+import { computeSubscriptionLifecycle } from '../core/rbac.mjs';
 import { quoteForPlan, listCheckoutIntents, ensureCheckoutStore } from './pricing.mjs';
 
 function slimInvoice(tx) {

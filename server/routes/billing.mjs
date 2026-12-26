@@ -1,9 +1,9 @@
 // Wave 11 — billing routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
-import { readStore, writeStore, computeSummaryMetrics, filterByTenant } from '../db.mjs';
-import { hasPermission } from '../rbac.mjs';
-import { getGatewayConfig, verifyHmacSignature, verifyStripeSignature, createChargilyCheckout, createStripeCheckout, GatewayNotConfiguredError } from '../billing.mjs';
-import { ANNUAL_BILLING_MONTHS, ensureCheckoutStore, planBasePriceDzdMonthly, planBasePriceUsdMonthly } from '../pricing.mjs';
+import { readStore, writeStore, computeSummaryMetrics, filterByTenant } from '../core/db.mjs';
+import { hasPermission } from '../core/rbac.mjs';
+import { getGatewayConfig, verifyHmacSignature, verifyStripeSignature, createChargilyCheckout, createStripeCheckout, GatewayNotConfiguredError } from '../services/billing.mjs';
+import { ANNUAL_BILLING_MONTHS, ensureCheckoutStore, planBasePriceDzdMonthly, planBasePriceUsdMonthly } from '../services/pricing.mjs';
 
 export function registerBillingRoutes(app, ctx) {
   const { IS_PROD, getBaseUrl, getClientIp, authorizeRequest, activatePaidTransaction } = ctx;

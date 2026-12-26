@@ -3,9 +3,9 @@ import {
   computeMarketLinePrice,
   randomMarketId,
   genMarketCode,
-} from './bookstoreMarketSuite.mjs';
-import { ensureSchoolAndAiStore, randomSchoolAiId, genSchoolAiCode } from './schoolAndAiInvoiceSuite.mjs';
-import { ensurePhase6Store, formatArabicTafqeet, randomId } from './phase6Suite.mjs';
+} from '../domain/bookstoreMarketSuite.mjs';
+import { ensureSchoolAndAiStore, randomSchoolAiId, genSchoolAiCode } from '../domain/schoolAndAiInvoiceSuite.mjs';
+import { ensurePhase6Store, formatArabicTafqeet, randomId } from '../domain/phase6Suite.mjs';
 
 /**
  * EL GOLEA CLOUD — Phase 8A: Offline-First Sync Engine

@@ -1,9 +1,9 @@
 // Wave 11 — entitlement-admin routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
-import { writeStore } from '../db.mjs';
-import { EntitlementError, summarizeEntitlementInventory, recordOwnerGrant, setEntitlementEnforcement } from '../entitlement.mjs';
-import { recordAudit } from '../audit.mjs';
-import { ensureStorefrontStore, grantTrialException, StorefrontError } from '../storefront.mjs';
+import { writeStore } from '../core/db.mjs';
+import { EntitlementError, summarizeEntitlementInventory, recordOwnerGrant, setEntitlementEnforcement } from '../core/entitlement.mjs';
+import { recordAudit } from '../core/audit.mjs';
+import { ensureStorefrontStore, grantTrialException, StorefrontError } from '../services/storefront.mjs';
 
 export function registerEntitlementAdminRoutes(app, ctx) {
   const { getClientIp, requireAiCompanyHq } = ctx;

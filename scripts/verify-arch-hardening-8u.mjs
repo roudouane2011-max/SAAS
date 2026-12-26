@@ -2,7 +2,7 @@
 /**
  * EL GOLEA CLOUD — Verification Suite:
  * Phase 8U — Architecture Hardening follow-up:
- *  1. database/schema.sql is the single source of truth; server/schema.pg.mjs
+ *  1. database/schema.sql is the single source of truth; server/core/schema.pg.mjs
  *     must be an exact regeneration of it (41 tables, 38 RLS policies today)
  *  2. /api/cloud/schema-sql is no longer public (founder session only)
  *  3. Frontend route views are code-split: lean entry chunk + lazy view chunks
@@ -73,22 +73,22 @@ async function latestSyncAudit(token, orgId) {
 // ---------- 1. Schema single-source-of-truth (static) ----------
 console.log('\n1. Schema drift guard — schema.sql ⇄ generated schema.pg.mjs');
 const sqlText = read('database/schema.sql');
-const pgSrc = read('server/schema.pg.mjs');
+const pgSrc = read('server/core/schema.pg.mjs');
 const sqlTables = [...sqlText.matchAll(/CREATE TABLE\s+(?:IF NOT EXISTS\s+)?"?(\w+)"?\s*\(/gi)].map((m) => m[1]);
 const sqlPolicies = [...sqlText.matchAll(/CREATE POLICY/gi)].length;
 assert(sqlTables.length === 41, `database/schema.sql defines 41 tables (found ${sqlTables.length})`);
 assert(sqlPolicies === 38, `database/schema.sql defines 38 RLS policies (found ${sqlPolicies})`);
-assert(generatePgSchema(sqlText) === pgSrc, 'server/schema.pg.mjs is EXACTLY the regeneration of database/schema.sql (zero drift)');
+assert(generatePgSchema(sqlText) === pgSrc, 'server/core/schema.pg.mjs is EXACTLY the regeneration of database/schema.sql (zero drift)');
 assert(!pgSrc.includes('TODO: unmapped'), 'No unmapped SQL types in generated Drizzle schema');
 
-const pgSchema = await import(new URL('../server/schema.pg.mjs', import.meta.url));
+const pgSchema = await import(new URL('../server/core/schema.pg.mjs', import.meta.url));
 const pgExports = Object.values(pgSchema).filter((v) => v && typeof v === 'object');
 assert(pgExports.length === sqlTables.length, `Drizzle exports match SQL tables (${pgExports.length}/${sqlTables.length})`);
 assert(sqlTables.every((t) => pgSrc.includes(`pgTable('${t}'`)), 'Every SQL table has a Drizzle pgTable mirror');
 assert(Boolean(pgSchema.organizations && pgSchema.users && pgSchema.appsCatalog), 'Core tables organizations/users/apps_catalog mirrored');
 assert(Boolean(pgSchema.paymentTransactions?.invoiceNo && pgSchema.paymentTransactions?.organizationId && pgSchema.paymentTransactions?.amountDzd), 'paymentTransactions columns present (invoiceNo/organizationId/amountDzd)');
 assert(Boolean(pgSchema.users?.email && pgSchema.users?.passwordHash && pgSchema.users?.isSuperAdmin), 'users columns present (email/passwordHash/isSuperAdmin)');
-assert(read('server/pg-store.mjs').includes("from './schema.pg.mjs'"), 'pg-store imports the generated Drizzle schema');
+assert(read('server/core/pg-store.mjs').includes("from './schema.pg.mjs'"), 'pg-store imports the generated Drizzle schema');
 assert((['server/index.mjs','server/routes/auth-orgs.mjs','server/routes/marketplace.mjs','server/routes/notify-gateway.mjs','server/routes/sync-mobile.mjs','server/routes/ai-platform.mjs','server/routes/storefront.mjs','server/routes/entitlement-admin.mjs','server/routes/owner-console.mjs','server/routes/ai-provider.mjs','server/routes/notify-provider.mjs','server/routes/dev-center.mjs','server/routes/auto-parts.mjs','server/routes/pricing.mjs','server/routes/heritage-commerce.mjs','server/routes/heritage-clinic.mjs','server/routes/heritage-delivery.mjs','server/routes/heritage-bookstore.mjs','server/routes/heritage-school.mjs','server/routes/billing.mjs','server/routes/verticals.mjs','server/routes/bizflow-erp.mjs','server/routes/accountants.mjs','server/routes/clinics-extra.mjs','server/routes/ops.mjs'].map(p=>read(p)).join('\n')).includes('Schema viewer requires a signed-in founder session'), 'schema-sql route requires a founder session in code');
 
 // ---------- 2. Bundle splitting (static + built assets) ----------

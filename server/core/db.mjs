@@ -8,7 +8,7 @@ import { normalizeRole } from './rbac.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const IS_PROD = process.env.NODE_ENV === 'production';
-const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.resolve(__dirname, '../data');
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.resolve(__dirname, '../../data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
 
 function cloneSeed() {

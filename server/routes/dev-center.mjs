@@ -1,8 +1,8 @@
 // Wave 11 — dev-center routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
-import { readStore, writeStore } from '../db.mjs';
-import { recordAudit } from '../audit.mjs';
-import { getDevCenterOverview, listDevAudit, buildDevBackup } from '../devCenter.mjs';
+import { readStore, writeStore } from '../core/db.mjs';
+import { recordAudit } from '../core/audit.mjs';
+import { getDevCenterOverview, listDevAudit, buildDevBackup } from '../services/devCenter.mjs';
 
 export function registerDevCenterRoutes(app, ctx) {
   const { getClientIp, authorizeRequest } = ctx;

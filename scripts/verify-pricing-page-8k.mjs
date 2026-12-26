@@ -10,7 +10,7 @@ import {
   getProductComparison,
   listProducts,
   recommendPlan,
-} from '../server/pricing.mjs';
+} from '../server/services/pricing.mjs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 

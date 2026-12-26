@@ -1,11 +1,11 @@
 // Wave 11 — heritage-school routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
-import { readStore, writeStore, computeSummaryMetrics, filterByTenant, saveTenantSettings } from '../db.mjs';
-import { hasPermission } from '../rbac.mjs';
-import { recordAudit } from '../audit.mjs';
-import { ensureMarketProStore, randomMarketId, genMarketCode } from '../bookstoreMarketSuite.mjs';
-import { ensureSchoolAndAiStore, escapeCsvExportCell, validateAndStageCsvImport, computeInvoiceSha256, normalizeLabelKey, parseAlgerianSupplierInvoiceText, randomSchoolAiId, genSchoolAiCode } from '../schoolAndAiInvoiceSuite.mjs';
-import { applySchoolTuition } from '../offlineSync.mjs';
+import { readStore, writeStore, computeSummaryMetrics, filterByTenant, saveTenantSettings } from '../core/db.mjs';
+import { hasPermission } from '../core/rbac.mjs';
+import { recordAudit } from '../core/audit.mjs';
+import { ensureMarketProStore, randomMarketId, genMarketCode } from '../domain/bookstoreMarketSuite.mjs';
+import { ensureSchoolAndAiStore, escapeCsvExportCell, validateAndStageCsvImport, computeInvoiceSha256, normalizeLabelKey, parseAlgerianSupplierInvoiceText, randomSchoolAiId, genSchoolAiCode } from '../domain/schoolAndAiInvoiceSuite.mjs';
+import { applySchoolTuition } from '../sync/offlineSync.mjs';
 
 export function registerHeritageSchoolRoutes(app, ctx) {
   const { getClientIp, authorizeRequest, assertSameTenantOrHq, buildHydratedResponse } = ctx;
