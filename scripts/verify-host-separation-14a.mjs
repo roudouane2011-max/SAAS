@@ -12,12 +12,12 @@ function assert(condition, message) {
   else { failed += 1; console.error(`  ✗ FAIL: ${message}`); }
 }
 import http from 'node:http';
-function status(path, host) {
+function status(path, host, extraHeaders = {}) {
   // Raw http: fetch forbids overriding the Host header.
   const url = new URL(path, BASE_URL);
   return new Promise((resolve) => {
     const req = http.request(
-      { hostname: url.hostname, port: url.port, path: url.pathname, method: 'GET', headers: host ? { host } : {} },
+      { hostname: url.hostname, port: url.port, path: url.pathname, method: 'GET', headers: { ...(host ? { host } : {}), ...extraHeaders } },
       (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); },
     );
     req.on('error', () => resolve(0));
@@ -39,6 +39,19 @@ for (const path of [
   assert((await status(path, 'elgoleadevl.com')) === 404, `apex 404 ${path}`);
   assert((await status(path, 'www.elgoleadevl.com')) === 404, `www 404 ${path}`);
 }
+
+console.log('\n1b. Case/encoding bypass + forwarded-host spoof stay blocked');
+for (const path of ['/API/state', '/Api/State', '/api/STATE', '/API/ADMIN/entitlement/inventory', '/api/%73tate']) {
+  assert((await status(path, 'elgoleadevl.com')) === 404, `apex 404 ${path}`);
+}
+assert(
+  (await status('/api/state', 'elgoleadevl.com', { 'x-forwarded-host': 'cloud.elgoleadevl.com' })) === 404,
+  'spoofed X-Forwarded-Host on apex stays 404',
+);
+assert(
+  (await status('/api/storefront/owner/settings', 'www.elgoleadevl.com', { 'x-forwarded-host': 'cloud.elgoleadevl.com' })) === 404,
+  'spoofed X-Forwarded-Host on www owner route stays 404',
+);
 
 console.log('\n2. Storefront host: public + customer paths reachable');
 assert((await status('/api/health', 'elgoleadevl.com')) === 200, 'apex health 200');
