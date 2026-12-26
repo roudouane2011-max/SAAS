@@ -10,9 +10,22 @@
 //   • day overview: live stations, active sessions, today's revenue
 // Tenant isolation: every record carries tenantId and every function is
 // scoped by it (mirrors the Auto Parts suite, Phase 8R).
+// Wave 16 (ADR-051): station agents — a local program on the station PC (or a
+// bridge box next to the TV/console) pairs with a per-station token, polls by
+// heartbeat, and executes queued commands (lock/unlock, power on/off, launch)
+// that the platform emits automatically on session start/stop or manually.
+// Consoles expose no official lock API, so TV/console "control" is power via
+// the agent's driver (Tasmota smart plug / HDMI-CEC / webhook); PCs get a
+// lock overlay + app launch/kill from the agent.
+
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
 export const GAMING_STATION_TYPES = ['pc', 'ps5', 'ps4', 'xbox', 'vr', 'sim', 'other'];
 export const GAMING_ROUNDING_STEPS = [1, 5, 10, 15, 30, 60];
+export const GAMING_CONTROL_KINDS = ['pc', 'bridge'];
+export const GAMING_DRIVERS = ['tasmota', 'cec', 'webhook'];
+export const GAMING_COMMAND_TYPES = ['lock', 'unlock', 'power_on', 'power_off', 'launch'];
+export const GAMING_AGENT_ONLINE_WINDOW_MS = 30000;
 const DEFAULT_MAX_PLAYERS = { pc: 1, ps5: 2, ps4: 2, xbox: 2, vr: 1, sim: 1, other: 1 };
 
 export class GamingError extends Error {
@@ -28,6 +41,7 @@ export function ensureGamingStore(store) {
   store.gamingMembers = Array.isArray(store.gamingMembers) ? store.gamingMembers : [];
   store.gamingPackages = Array.isArray(store.gamingPackages) ? store.gamingPackages : [];
   store.gamingSettings = Array.isArray(store.gamingSettings) ? store.gamingSettings : [];
+  store.gamingCommands = Array.isArray(store.gamingCommands) ? store.gamingCommands : [];
   return store;
 }
 
@@ -126,6 +140,19 @@ function validateStationInput(input, { partial = false } = {}) {
   }
   if (input.notes !== undefined) out.notes = String(input.notes || '').trim().slice(0, 200);
   if (input.maintenance !== undefined) out.maintenance = Boolean(input.maintenance);
+  if (input.controlEnabled !== undefined) out.controlEnabled = Boolean(input.controlEnabled);
+  if (input.controlKind !== undefined) {
+    if (!GAMING_CONTROL_KINDS.includes(input.controlKind)) throw new GamingError('نوع تحكم المحطة يجب أن يكون pc أو bridge (400)');
+    out.controlKind = input.controlKind;
+  }
+  if (input.driver !== undefined) {
+    if (!GAMING_DRIVERS.includes(input.driver)) throw new GamingError('مشغّل التحكم يجب أن يكون tasmota أو cec أو webhook (400)');
+    out.driver = input.driver;
+  }
+  if (input.driverTarget !== undefined) out.driverTarget = String(input.driverTarget || '').trim().slice(0, 200);
+  if (input.powerOnStart !== undefined) out.powerOnStart = Boolean(input.powerOnStart);
+  if (input.powerOffOnStop !== undefined) out.powerOffOnStop = Boolean(input.powerOffOnStop);
+  if (input.lockOnStop !== undefined) out.lockOnStop = Boolean(input.lockOnStop);
   return out;
 }
 
@@ -141,6 +168,18 @@ export function createGamingStation(store, tenantId, input = {}) {
     maxPlayers: v.maxPlayers ?? DEFAULT_MAX_PLAYERS[v.type] ?? 1,
     notes: v.notes ?? '',
     maintenance: v.maintenance ?? false,
+    controlEnabled: v.controlEnabled ?? false,
+    controlKind: v.controlKind ?? (v.type === 'pc' ? 'pc' : 'bridge'),
+    driver: v.driver ?? 'tasmota',
+    driverTarget: v.driverTarget ?? '',
+    powerOnStart: v.powerOnStart ?? true,
+    powerOffOnStop: v.powerOffOnStop ?? true,
+    lockOnStop: v.lockOnStop ?? true,
+    agentTokenHash: null,
+    agentTokenHint: '',
+    agentLastSeenAt: null,
+    agentVersion: '',
+    agentStatus: '',
     createdAt: nowIso(),
     updatedAt: nowIso(),
   };
@@ -356,6 +395,7 @@ export function startGamingSession(store, tenantId, input = {}) {
     updatedAt: nowIso(),
   };
   store.gamingSessions.push(session);
+  enqueueSessionControl(store, session, 'start');
   return session;
 }
 
@@ -448,7 +488,177 @@ export function stopGamingSession(store, tenantId, sessionId, { paymentMethod = 
     paymentMethod: method,
     updatedAt: nowIso(),
   });
+  enqueueSessionControl(store, session, 'stop');
   return session;
+}
+
+
+// ── Wave 16 — Station agents & remote control (ADR-051) ─────────────────────
+// A station may pair a local agent (gaming_agent.py) with a per-station token.
+// Only the SHA-256 hash is stored; the plaintext token is returned once at
+// pairing. The agent polls via heartbeat (works behind NAT — the server never
+// dials out) and executes queued commands: lock/unlock (PC overlay), launch
+// (PC app), power_on/power_off (TV/console via the agent driver).
+
+export function hashAgentToken(token) {
+  return createHash('sha256').update(String(token || ''), 'utf8').digest('hex');
+}
+
+export function scrubGamingStation(station) {
+  if (!station) return station;
+  const { agentTokenHash, ...pub } = station;
+  return pub;
+}
+
+function enqueueGamingCommandInternal(store, tenantId, stationId, type, payload, source) {
+  const command = {
+    id: uid('gm-cmd'),
+    tenantId,
+    stationId,
+    type,
+    payload: payload || {},
+    status: 'pending',
+    source,
+    createdAt: nowIso(),
+    deliveredAt: null,
+    ackedAt: null,
+    ackNote: '',
+  };
+  store.gamingCommands.push(command);
+  return command;
+}
+
+/** Automatic control emitted by the session lifecycle (respect station policy). */
+function enqueueSessionControl(store, session, phase) {
+  const station = stationOf(store, session.tenantId, session.stationId);
+  if (!station || !station.controlEnabled) return;
+  if (phase === 'start') {
+    if (station.controlKind === 'pc') {
+      enqueueGamingCommandInternal(store, session.tenantId, station.id, 'unlock', {}, 'session_start');
+      // driverTarget doubles as the game/app path for PC stations: auto-launch it.
+      if (station.driverTarget) {
+        enqueueGamingCommandInternal(store, session.tenantId, station.id, 'launch', { app: station.driverTarget }, 'session_start');
+      }
+    }
+    else if (station.powerOnStart) enqueueGamingCommandInternal(store, session.tenantId, station.id, 'power_on', {}, 'session_start');
+  } else {
+    if (station.controlKind === 'pc') {
+      if (station.lockOnStop) enqueueGamingCommandInternal(store, session.tenantId, station.id, 'lock', {}, 'session_stop');
+    } else if (station.powerOffOnStop) {
+      enqueueGamingCommandInternal(store, session.tenantId, station.id, 'power_off', {}, 'session_stop');
+    }
+  }
+}
+
+export function pairGamingAgent(store, tenantId, stationId, controlInput = {}) {
+  ensureGamingStore(store);
+  const station = stationOf(store, tenantId, stationId);
+  if (!station) throw new GamingError('المحطة غير موجودة (404)', 404);
+  const v = validateStationInput(controlInput, { partial: true });
+  const token = randomBytes(24).toString('hex');
+  Object.assign(station, v, {
+    agentTokenHash: hashAgentToken(token),
+    agentTokenHint: `••••${token.slice(-4)}`,
+    agentLastSeenAt: null,
+    agentVersion: '',
+    agentStatus: '',
+    updatedAt: nowIso(),
+  });
+  return { station: scrubGamingStation(station), token };
+}
+
+export function revokeGamingAgent(store, tenantId, stationId) {
+  ensureGamingStore(store);
+  const station = stationOf(store, tenantId, stationId);
+  if (!station) throw new GamingError('المحطة غير موجودة (404)', 404);
+  Object.assign(station, {
+    agentTokenHash: null,
+    agentTokenHint: '',
+    agentLastSeenAt: null,
+    agentVersion: '',
+    agentStatus: '',
+    updatedAt: nowIso(),
+  });
+  return scrubGamingStation(station);
+}
+
+/** Agent-token auth (no user JWT): resolves the station or throws 401. */
+export function authenticateGamingAgent(store, stationId, token) {
+  ensureGamingStore(store);
+  const station = store.gamingStations.find((s) => s.id === stationId);
+  const provided = String(token || '');
+  if (!station || !station.agentTokenHash || !provided) {
+    throw new GamingError('رمز عامل المحطة غير صالح (401)', 401);
+  }
+  const a = Buffer.from(hashAgentToken(provided), 'hex');
+  const b = Buffer.from(station.agentTokenHash, 'hex');
+  if (a.length !== b.length || !timingSafeEqual(a, b)) {
+    throw new GamingError('رمز عامل المحطة غير صالح (401)', 401);
+  }
+  return station;
+}
+
+/**
+ * Heartbeat: refreshes presence, marks pending commands delivered and returns
+ * them (oldest first) plus the live session summary for the agent overlay.
+ */
+export function agentHeartbeat(store, station, input = {}) {
+  ensureGamingStore(store);
+  station.agentLastSeenAt = nowIso();
+  station.agentVersion = String(input.version || station.agentVersion || '').slice(0, 32);
+  station.agentStatus = String(input.status || '').slice(0, 64);
+  station.updatedAt = nowIso();
+  const pending = store.gamingCommands
+    .filter((c) => c.tenantId === station.tenantId && c.stationId === station.id && c.status === 'pending')
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+  pending.forEach((c) => {
+    c.status = 'delivered';
+    c.deliveredAt = nowIso();
+  });
+  const active = activeSessionForStation(store, station.tenantId, station.id);
+  return {
+    stationId: station.id,
+    stationLabel: station.label,
+    controlKind: station.controlKind || (station.type === 'pc' ? 'pc' : 'bridge'),
+    driver: station.driver || 'tasmota',
+    driverTarget: station.driverTarget || '',
+    activeSession: active
+      ? {
+          id: active.id,
+          playerName: active.playerName || '',
+          mode: active.mode,
+          status: active.status,
+          startedAt: active.startedAt,
+        }
+      : null,
+    commands: pending,
+  };
+}
+
+export function agentAckCommand(store, station, commandId, { ok = true, note = '' } = {}) {
+  ensureGamingStore(store);
+  const command = store.gamingCommands.find(
+    (c) => c.id === commandId && c.tenantId === station.tenantId && c.stationId === station.id
+  );
+  if (!command) throw new GamingError('الأمر غير موجود لهذه المحطة (404)', 404);
+  command.status = ok ? 'acked' : 'failed';
+  command.ackedAt = nowIso();
+  command.ackNote = String(note || '').slice(0, 200);
+  return command;
+}
+
+/** Manual command from the counter UI (operator override / testing). */
+export function sendGamingCommand(store, tenantId, stationId, input = {}) {
+  ensureGamingStore(store);
+  const station = stationOf(store, tenantId, stationId);
+  if (!station) throw new GamingError('المحطة غير موجودة (404)', 404);
+  const type = String(input.type || '');
+  if (!GAMING_COMMAND_TYPES.includes(type)) {
+    throw new GamingError(`نوع الأمر غير صالح — المسموح: ${GAMING_COMMAND_TYPES.join(', ')} (400)`);
+  }
+  const payload = {};
+  if (type === 'launch') payload.app = String(input.app || '').trim().slice(0, 200);
+  return enqueueGamingCommandInternal(store, tenantId, station.id, type, payload, 'manual');
 }
 
 export function buildGamingOverview(store, tenantId) {
@@ -459,10 +669,15 @@ export function buildGamingOverview(store, tenantId) {
     .filter((s) => s.tenantId === tenantId)
     .map((s) => {
       const active = activeSessionForStation(store, tenantId, s.id);
+      const { agentTokenHash, ...pub } = s;
       return {
-        ...s,
+        ...pub,
         status: s.maintenance ? 'maintenance' : active ? 'in_session' : 'available',
         activeSessionId: active ? active.id : null,
+        agentOnline: Boolean(s.agentLastSeenAt && atMs - Date.parse(s.agentLastSeenAt) < GAMING_AGENT_ONLINE_WINDOW_MS),
+        pendingCommands: store.gamingCommands.filter(
+          (c) => c.tenantId === tenantId && c.stationId === s.id && c.status === 'pending'
+        ).length,
       };
     });
   const live = (s) => {

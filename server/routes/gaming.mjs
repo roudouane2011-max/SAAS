@@ -7,18 +7,25 @@ import { recordAudit } from '../core/audit.mjs';
 import {
   GamingError,
   addGamingExtra,
+  agentAckCommand,
+  agentHeartbeat,
+  authenticateGamingAgent,
   buildGamingOverview,
   createGamingMember,
   createGamingPackage,
   createGamingStation,
   deleteGamingPackage,
   deleteGamingStation,
+  pairGamingAgent,
   pauseGamingSession,
   patchGamingMember,
   patchGamingPackage,
   patchGamingStation,
   removeGamingExtra,
   resumeGamingSession,
+  revokeGamingAgent,
+  scrubGamingStation,
+  sendGamingCommand,
   startGamingSession,
   stopGamingSession,
   topUpGamingMember,
@@ -82,7 +89,7 @@ export function registerGamingRoutes(app, ctx) {
       `Station ${station.label} ajoutée`, `Gaming station ${station.label} created`,
       { type: station.type, hourlyRateDzd: station.hourlyRateDzd });
     writeStore(store);
-    res.status(201).json({ ok: true, data: station });
+    res.status(201).json({ ok: true, data: scrubGamingStation(station) });
   });
 
   app.patch('/api/gaming/stations/:stationId', (req, res) => {
@@ -97,7 +104,7 @@ export function registerGamingRoutes(app, ctx) {
     audit(store, authCtx, req, 'gaming.station_updated', 'gaming_station', station.id,
       `تحديث المحطة ${station.label}`, `Station ${station.label} mise à jour`, `Gaming station ${station.label} updated`, {});
     writeStore(store);
-    res.json({ ok: true, data: station });
+    res.json({ ok: true, data: scrubGamingStation(station) });
   });
 
   app.delete('/api/gaming/stations/:stationId', (req, res) => {
@@ -325,5 +332,90 @@ export function registerGamingRoutes(app, ctx) {
       `حذف إضافة من جلسة ${session.stationLabel}`, `Extra retiré de la session ${session.stationLabel}`, `Gaming extra removed from session on ${session.stationLabel}`, {});
     writeStore(store);
     res.json({ ok: true, data: session });
+  });
+  // ── Wave 16 — Station agent pairing, heartbeat & manual commands (ADR-051) ──
+  function agentGate(req, res) {
+    const store = readStore();
+    let station = null;
+    try {
+      const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+      station = authenticateGamingAgent(store, String(req.params.stationId || ''), token);
+    } catch (err) {
+      handleGamingError(res, err);
+      return { store, station: null };
+    }
+    return { store, station };
+  }
+
+  app.post('/api/gaming/stations/:stationId/agent/pair', (req, res) => {
+    const { store, authCtx } = writeGate(req, res);
+    if (!authCtx) return;
+    let paired;
+    try {
+      paired = pairGamingAgent(store, authCtx.tenant.id, String(req.params.stationId || ''), req.body || {});
+    } catch (err) {
+      return handleGamingError(res, err);
+    }
+    audit(store, authCtx, req, 'gaming.agent_paired', 'gaming_station', paired.station.id,
+      `ربط عامل محلي للمحطة ${paired.station.label} (الرمز يُعرض مرة واحدة)`,
+      `Agent local appairé à la station ${paired.station.label}`, `Local agent paired to station ${paired.station.label}`,
+      { controlKind: paired.station.controlKind, driver: paired.station.driver });
+    writeStore(store);
+    res.status(201).json({ ok: true, data: paired });
+  });
+
+  app.post('/api/gaming/stations/:stationId/agent/revoke', (req, res) => {
+    const { store, authCtx } = writeGate(req, res);
+    if (!authCtx) return;
+    let station;
+    try {
+      station = revokeGamingAgent(store, authCtx.tenant.id, String(req.params.stationId || ''));
+    } catch (err) {
+      return handleGamingError(res, err);
+    }
+    audit(store, authCtx, req, 'gaming.agent_revoked', 'gaming_station', station.id,
+      `إلغاء ربط عامل المحطة ${station.label}`, `Agent de la station ${station.label} révoqué`, `Agent revoked for station ${station.label}`, {});
+    writeStore(store);
+    res.json({ ok: true, data: station });
+  });
+
+  app.post('/api/gaming/stations/:stationId/commands', (req, res) => {
+    const { store, authCtx } = writeGate(req, res);
+    if (!authCtx) return;
+    let command;
+    try {
+      command = sendGamingCommand(store, authCtx.tenant.id, String(req.params.stationId || ''), req.body || {});
+    } catch (err) {
+      return handleGamingError(res, err);
+    }
+    audit(store, authCtx, req, 'gaming.command_sent', 'gaming_station', command.stationId,
+      `إرسال أمر «${command.type}» إلى المحطة`, `Commande « ${command.type} » envoyée à la station`, `Command "${command.type}" sent to station`,
+      { type: command.type, source: 'manual' });
+    writeStore(store);
+    res.status(201).json({ ok: true, data: command });
+  });
+
+  app.post('/api/gaming/agent/:stationId/heartbeat', (req, res) => {
+    const { store, station } = agentGate(req, res);
+    if (!station) return;
+    const result = agentHeartbeat(store, station, req.body || {});
+    writeStore(store);
+    res.json({ ok: true, data: result });
+  });
+
+  app.post('/api/gaming/agent/:stationId/ack', (req, res) => {
+    const { store, station } = agentGate(req, res);
+    if (!station) return;
+    let command;
+    try {
+      command = agentAckCommand(store, station, String(req.body?.commandId || ''), {
+        ok: req.body?.ok !== false,
+        note: req.body?.note,
+      });
+    } catch (err) {
+      return handleGamingError(res, err);
+    }
+    writeStore(store);
+    res.json({ ok: true, data: command });
   });
 }

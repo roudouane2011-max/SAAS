@@ -6,6 +6,9 @@
 // extras on the tab, prepaid hour packages, and a day-close overview.
 
 export type GamingStationType = 'pc' | 'ps5' | 'ps4' | 'xbox' | 'vr' | 'sim' | 'other';
+export type GamingControlKind = 'pc' | 'bridge';
+export type GamingDriver = 'tasmota' | 'cec' | 'webhook';
+export type GamingCommandType = 'lock' | 'unlock' | 'power_on' | 'power_off' | 'launch';
 export type GamingStationStatus = 'available' | 'in_session' | 'maintenance';
 export type GamingSessionMode = 'open' | 'package' | 'member';
 export type GamingSessionStatus = 'active' | 'paused' | 'closed';
@@ -19,13 +22,40 @@ export interface GamingStation {
   maxPlayers: number;
   notes: string;
   maintenance: boolean;
+  controlEnabled: boolean;
+  controlKind: GamingControlKind;
+  driver: GamingDriver;
+  driverTarget: string;
+  powerOnStart: boolean;
+  powerOffOnStop: boolean;
+  lockOnStop: boolean;
+  agentTokenHint: string;
+  agentLastSeenAt: string | null;
+  agentVersion: string;
+  agentStatus: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface GamingCommand {
+  id: string;
+  tenantId: string;
+  stationId: string;
+  type: GamingCommandType;
+  payload: { app?: string };
+  status: 'pending' | 'delivered' | 'acked' | 'failed';
+  source: string;
+  createdAt: string;
+  deliveredAt: string | null;
+  ackedAt: string | null;
+  ackNote: string;
 }
 
 export interface GamingStationView extends GamingStation {
   status: GamingStationStatus;
   activeSessionId: string | null;
+  agentOnline: boolean;
+  pendingCommands: number;
 }
 
 export interface GamingMember {
