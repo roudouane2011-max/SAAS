@@ -299,6 +299,7 @@ import { registerBizflowErpRoutes } from './routes/bizflow-erp.mjs';
 import { registerAccountantsRoutes } from './routes/accountants.mjs';
 import { registerClinicsExtraRoutes } from './routes/clinics-extra.mjs';
 import { registerOpsRoutes } from './routes/ops.mjs';
+import { hostSeparationMiddleware } from './security/hostSeparation.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -338,6 +339,10 @@ app.use(express.json({
     if (req.path.startsWith('/api/billing/webhooks/')) req.rawBody = buf.toString('utf-8');
   },
 }));
+// Wave 14A-hardening: server-side host separation. Storefront hosts
+// (apex/www) expose only the public/customer API allowlist; control-plane
+// routes answer 404 there as if unregistered. See security/hostSeparation.mjs.
+app.use(hostSeparationMiddleware);
 // Wave 8V: baseline security headers on every API response.
 app.use('/api', (req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
