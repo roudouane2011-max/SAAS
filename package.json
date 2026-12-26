@@ -9,6 +9,9 @@
     "build": "vite build",
     "start": "NODE_ENV=production node server/index.mjs",
     "preview": "npm run build && npm start",
+    "verify": "node scripts/run-verifications.mjs",
+    "package:local": "node scripts/package-local.mjs",
+    "check": "tsc --noEmit && npm run build && npm run verify",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build"
   },

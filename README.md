@@ -1,6 +1,6 @@
 # EL GOLEA CLOUD — Multi-Application SaaS Platform (BizFlow VIP)
 
-> 🗺️ **خارطة طريق المشروع الكاملة**: راجع [`ROADMAP.md`](./ROADMAP.md) | 📐 **المراجع المعمارية (ADRs)**: `docs/ADR-001` إلى `docs/ADR-006`
+> 🗺️ **خارطة طريق المشروع الكاملة**: راجع [`ROADMAP.md`](./ROADMAP.md) | 📐 **المراجع المعمارية (ADRs)**: فهرس كامل في [`docs/README.md`](./docs/README.md)
 
 منصة SaaS متعددة التطبيقات والمستأجرين بهوية **VIP فاخرة** مطابقة لوثيقة **EL GOLEA CLOUD — Project Charter V1.0**، تجمع بين **البوابة المركزية ومتجر البرامج (Marketplace)** و **BizFlow** كأول منتج تجاري قابل للبيع + **School SaaS** (مع إبقاء خادم `EL NAJAH SCHOOL` الحالي مستقلاً تماماً) + **POS SaaS** + **Booking SaaS** + **AI Builder (No-Code)**، بدعم **3 لغات** (`العربية RTL` / `Français LTR` / `English LTR`) و **3 عملات** (`DZD` / `EUR` / `USD`) — **الجزائر أولاً، جاهزية عالمية**.
 
@@ -38,7 +38,7 @@
 - **الفاتورة الرسمية القابلة للطباعة A4 لاشتراكات السحابة (`SaasInvoiceModal`)**: إصدار فواتير ضريبية رسمية ببيانات البائع والمشتري (`NIF / RC / NIS / AI`) ونسبة الضريبة المناسبة لكل دولة (`TVA 19%` للجزائر، `VAT / Tax` عالمياً) مع زر طباعة A4 مباشر وعزل صارم بين المؤسسات.
 - **تشخيص خادم Acer الحي، قائمة جاهزية الإطلاق الميداني، والنسخ الاحتياطي المعزول (`SHA-256`)**: قراءة حية لذاكرة Node RSS/heap MB وعدد الجداول وسياسات RLS، قائمة تفاعلية من 6 خطوات لقياس جاهزية الإطلاق الميداني (`0–100%`)، وتصدير فوري لأرشيف JSON معزول لكل مؤسسة مع بصمة تحقق `SHA-256` (أو أرشيف المنصة الكاملة للمؤسس العام فقط).
 - **حوكمة المسار الثاني (`AI Builder Track 2 — Sandbox Review Queue`)**: تقديم مقترحات تطوير جديدة إلى بيئة Sandbox معزولة (`touchesProductionDbDirectly: false`) مع فحوصات أمان تلقائية (`schemaSafe / tenantIsolated / rbacVerified / sandboxDryRunPassed`) وبوابة موافقة بشرية إلزامية موثّقة في سجل التدقيق.
-- **المرجع المعماري**: `docs/ADR-006-phase5-ops-billing-notifications-track2-sandbox.md`.
+- **المرجع المعماري**: `docs/adr/ADR-006-phase5-ops-billing-notifications-track2-sandbox.md`.
 
 ## 👥 حسابات الاختبار التجريبية (كلمة المرور للجميع: `vip2026`)
 
