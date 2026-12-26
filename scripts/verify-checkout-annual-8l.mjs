@@ -13,6 +13,7 @@ import {
   createCheckoutIntent,
   quoteForPlan,
 } from '../server/services/pricing.mjs';
+import { readWithDir } from './_src-aggregate.mjs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 
@@ -168,7 +169,7 @@ async function main() {
   const billingView = read('src/components/organization/VipBillingView.tsx');
   assert(billingView.includes('handlePayIntent') && billingView.includes('getCheckoutIntents') && billingView.includes('طلب اشتراك جاهز للدفع'),
     'VipBillingView: pending intent card + pay action');
-  assert(read('src/components/platform/LaunchCenterView.tsx').includes('توفير سنوي'), 'Launch Center quote shows annual savings');
+  assert(readWithDir('src/components/platform/LaunchCenterView.tsx', 'src/components/platform/launch').includes('توفير سنوي'), 'Launch Center quote shows annual savings');
 
   console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===\n`);
   process.exit(failed ? 1 : 0);

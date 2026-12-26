@@ -11,6 +11,7 @@ import {
   licenseDaysLeft,
   OFFLINE_GRACE_DAYS,
 } from '../server/sync/offlineLicense.mjs';
+import { readWithDir } from './_src-aggregate.mjs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const DAY = 86400000;
@@ -76,7 +77,7 @@ async function main() {
   assert(licTs.includes('elgolea-offline-license-v1'), 'License persisted in device storage');
   assert(licTs.includes('OFFLINE_LICENSE_EXPIRED'), 'Expiry error contract present');
   assert(read('src/lib/offlineQueue.ts').includes('assertOfflineQueueAllowed()'), 'Queue enqueue is license-guarded');
-  assert(read('src/components/platform/LaunchCenterView.tsx').includes('handleRenewLicense'), 'Launch Center exposes license renewal');
+  assert(readWithDir('src/components/platform/LaunchCenterView.tsx', 'src/components/platform/launch').includes('handleRenewLicense'), 'Launch Center exposes license renewal');
   assert(read('.env.example').includes('OFFLINE_LICENSE_SECRET'), '.env.example documents OFFLINE_LICENSE_SECRET');
 
   console.log('\n3. Health, Logins & Reset');

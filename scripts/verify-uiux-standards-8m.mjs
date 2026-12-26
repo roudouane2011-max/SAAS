@@ -7,6 +7,7 @@
  * not-color-alone semantics, touch targets.
  */
 import { existsSync, readFileSync } from 'node:fs';
+import { readWithDir } from './_src-aggregate.mjs';
 
 let passed = 0;
 let failed = 0;
@@ -107,7 +108,7 @@ function main() {
   assert(!/[\u{1F000}-\u{1FAFF}]/u.test(pv), 'No emoji pictographs in PricingView');
 
   console.log('\n4. LaunchCenter — Dense Tables at Small Widths');
-  const lc = read('src/components/platform/LaunchCenterView.tsx');
+  const lc = readWithDir('src/components/platform/LaunchCenterView.tsx', 'src/components/platform/launch');
   assert(lc.includes('min-w-[640px]') && lc.includes('overflow-x-auto'), 'Finance table scrolls horizontally at 375px');
   assert(lc.includes('title={lang === \'ar\' ? r.orgNameAr'), 'Truncated tenant names expose full value via title (accessible truncation)');
 
