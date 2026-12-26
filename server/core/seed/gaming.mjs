@@ -36,4 +36,5 @@ export const gamingSeed = {
     },
   ],
   gamingSettings: [],
+  gamingCommands: [],
 };

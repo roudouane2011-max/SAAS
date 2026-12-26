@@ -21,9 +21,18 @@ import {
   Coffee,
   Clock3,
   Banknote,
+  Power,
+  Lock,
+  LockOpen,
+  Link2,
+  Unlink,
+  Copy,
+  Check,
 } from 'lucide-react';
 import type {
   AppState,
+  GamingControlKind,
+  GamingDriver,
   GamingLiveSession,
   GamingOverview,
   GamingSessionMode,
@@ -86,6 +95,8 @@ export const GamingView: React.FC<Props> = ({ state, onToast }) => {
   const [topupAmount, setTopupAmount] = useState<Record<string, string>>({});
   const [packageForm, setPackageForm] = useState({ labelAr: '', minutes: '', priceDzd: '', types: [] as GamingStationType[] });
   const [settingsForm, setSettingsForm] = useState({ roundingMinutes: '', minimumMinutes: '', memberDiscountPct: '' });
+  const [pairedToken, setPairedToken] = useState<{ stationId: string; label: string; token: string; kind: GamingControlKind } | null>(null);
+  const [tokenCopied, setTokenCopied] = useState(false);
 
   const refresh = async () => {
     try {
@@ -237,6 +248,21 @@ export const GamingView: React.FC<Props> = ({ state, onToast }) => {
                     {typeLabel(station.type, lang)} · {fmtDzd(station.hourlyRateDzd)}/{t(lang, 'ساعة', 'hour', 'heure')} · {station.maxPlayers} {t(lang, 'لاعب(ين)', 'player(s)', 'joueur(s)')}
                   </div>
                   {station.notes ? <div className="mt-1 text-xs opacity-70">{station.notes}</div> : null}
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                    {station.agentTokenHint ? (
+                      <span className="rounded-full bg-white/80 px-2 py-0.5 dark:bg-slate-900/60">
+                        <span className={`inline-block h-2 w-2 rounded-full ${station.agentOnline ? 'bg-emerald-500' : 'bg-slate-400'}`} />{' '}
+                        {station.agentOnline ? t(lang, 'العامل متصل', 'Agent online', 'Agent connecté') : t(lang, 'العامل غير متصل', 'Agent offline', 'Agent hors ligne')}
+                        {' '}<span dir="ltr">{station.agentTokenHint}</span>
+                        {station.agentVersion ? ` · v${station.agentVersion}` : ''}
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-white/60 px-2 py-0.5 opacity-70 dark:bg-slate-900/50">{t(lang, 'بدون عامل مرتبط', 'No agent linked', 'Aucun agent lié')}</span>
+                    )}
+                    {station.pendingCommands > 0 ? (
+                      <span className="rounded-full bg-amber-200 px-2 py-0.5 text-amber-800">{station.pendingCommands} {t(lang, 'أمر معلّق', 'pending cmd(s)', 'cmd(s) en attente')}</span>
+                    ) : null}
+                  </div>
                 </div>
                 <span className="rounded-full bg-white/80 px-2.5 py-1 text-xs font-black dark:bg-slate-900/60">{meta.label}</span>
               </div>
@@ -342,6 +368,29 @@ export const GamingView: React.FC<Props> = ({ state, onToast }) => {
                     <Play className="h-3.5 w-3.5" />{t(lang, 'بدء جلسة', 'Start session', 'Démarrer une session')}
                   </button>
                 )
+              ) : null}
+              {station.controlEnabled ? (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {(station.controlKind || 'bridge') === 'pc' ? (
+                    <>
+                      <button type="button" onClick={() => void run(() => api.sendGamingCommand(station.id, { type: 'unlock' }), t(lang, 'أُرسل أمر الفتح — سيُنفَّذ عند اتصال العامل', 'Unlock sent — executed when the agent polls', 'Déverrouillage envoyé — exécuté au prochain poll'))} className={`${btnCls} bg-emerald-600`}>
+                        <LockOpen className="h-3.5 w-3.5" />{t(lang, 'فتح الشاشة', 'Unlock screen', 'Déverrouiller')}
+                      </button>
+                      <button type="button" onClick={() => void run(() => api.sendGamingCommand(station.id, { type: 'lock' }), t(lang, 'أُرسل أمر القفل', 'Lock sent', 'Verrouillage envoyé'))} className={`${btnCls} bg-slate-600`}>
+                        <Lock className="h-3.5 w-3.5" />{t(lang, 'قفل الشاشة', 'Lock screen', 'Verrouiller')}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button type="button" onClick={() => void run(() => api.sendGamingCommand(station.id, { type: 'power_on' }), t(lang, 'أُرسل أمر التشغيل', 'Power-on sent', 'Marche envoyée'))} className={`${btnCls} bg-emerald-600`}>
+                        <Power className="h-3.5 w-3.5" />{t(lang, 'تشغيل التلفاز/الكونصول', 'Power on TV/console', 'Allumer TV/console')}
+                      </button>
+                      <button type="button" onClick={() => void run(() => api.sendGamingCommand(station.id, { type: 'power_off' }), t(lang, 'أُرسل أمر الإطفاء', 'Power-off sent', 'Arrêt envoyé'))} className={`${btnCls} bg-red-600`}>
+                        <Power className="h-3.5 w-3.5" />{t(lang, 'إطفاء التلفاز/الكونصول', 'Power off TV/console', 'Éteindre TV/console')}
+                      </button>
+                    </>
+                  )}
+                </div>
               ) : null}
             </div>
           );
@@ -485,21 +534,49 @@ export const GamingView: React.FC<Props> = ({ state, onToast }) => {
               <Plus className="h-3.5 w-3.5" />{t(lang, 'إضافة محطة', 'Add station', 'Ajouter une station')}
             </button>
           </div>
+          {pairedToken ? (
+            <div className="mb-3 rounded-xl border-2 border-emerald-300 bg-emerald-50 p-3 text-sm dark:border-emerald-800 dark:bg-emerald-950/30">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-black text-emerald-800 dark:text-emerald-200">
+                  {t(lang, `تم ربط عامل المحطة ${pairedToken.label} — انسخ الرمز الآن (يظهر مرة واحدة فقط)`, `Agent paired to ${pairedToken.label} — copy the token now (shown once)`, `Agent appairé à ${pairedToken.label} — copiez le jeton (affiché une fois)`)}
+                </span>
+                <button type="button" onClick={() => { setPairedToken(null); setTokenCopied(false); }} className={`${btnCls} bg-slate-500`}>{t(lang, 'إغلاق', 'Close', 'Fermer')}</button>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <code dir="ltr" className="rounded bg-white px-3 py-1.5 font-mono text-xs dark:bg-slate-900">{pairedToken.token}</code>
+                <button type="button" onClick={() => { void navigator.clipboard?.writeText(pairedToken.token); setTokenCopied(true); }} className={`${btnCls} bg-emerald-600`}>
+                  {tokenCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}{tokenCopied ? t(lang, 'نُسخ', 'Copied', 'Copié') : t(lang, 'نسخ الرمز', 'Copy token', 'Copier le jeton')}
+                </button>
+              </div>
+              <pre dir="ltr" className="mt-2 overflow-x-auto rounded bg-slate-900 p-3 text-left font-mono text-[11px] leading-5 text-slate-100">{`SERVER_URL=${typeof window !== 'undefined' ? window.location.origin : 'http://SERVER:3000'}\nSTATION_ID=${pairedToken.stationId}\nTOKEN=${pairedToken.token}\nMODE=${pairedToken.kind}`}</pre>
+              <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-300">{t(lang, 'ضع هذه القيم في ملف إعدادات برنامج العامل (gaming_agent.py) على جهاز المحطة، ثم شغّله.', 'Put these values in the agent config (gaming_agent.py) on the station machine, then run it.', 'Mettez ces valeurs dans la config de l’agent (gaming_agent.py) sur la station, puis lancez-le.')}</p>
+            </div>
+          ) : null}
           <div className="space-y-2">
             {stations.map((s) => (
-              <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-sm dark:bg-slate-800">
-                <div>
-                  <span className="font-bold">{s.label}</span>
-                  <span className="text-xs text-slate-500"> · {typeLabel(s.type, lang)} · {fmtDzd(s.hourlyRateDzd)}/{t(lang, 'ساعة', 'hour', 'heure')}</span>
+              <div key={s.id} className="rounded-xl bg-slate-50 px-3 py-2 dark:bg-slate-800">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <div>
+                    <span className="font-bold">{s.label}</span>
+                    <span className="text-xs text-slate-500"> · {typeLabel(s.type, lang)} · {fmtDzd(s.hourlyRateDzd)}/{t(lang, 'ساعة', 'hour', 'heure')}</span>
+                    {s.agentTokenHint ? <span className="text-xs font-bold text-emerald-600"> · <span dir="ltr">{s.agentTokenHint}</span> {s.agentOnline ? '' : `(${t(lang, 'غير متصل', 'offline', 'hors ligne')})`}</span> : null}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button type="button" disabled={s.status === 'in_session'} onClick={() => void run(() => api.patchGamingStation(s.id, { maintenance: !s.maintenance }), t(lang, 'حُدّثت المحطة', 'Station updated', 'Station mise à jour'))} className={`${btnCls} ${s.maintenance ? 'bg-amber-600' : 'bg-slate-500'} disabled:opacity-40`}>
+                      <Wrench className="h-3.5 w-3.5" />{s.maintenance ? t(lang, 'إنهاء الصيانة', 'End maintenance', 'Fin maintenance') : t(lang, 'صيانة', 'Maintenance', 'Maintenance')}
+                    </button>
+                    <button type="button" disabled={s.status === 'in_session'} onClick={() => void run(() => api.deleteGamingStation(s.id), t(lang, 'حُذفت المحطة', 'Station deleted', 'Station supprimée'))} className="text-red-600 hover:text-red-800 disabled:opacity-40" aria-label="delete station">
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <button type="button" disabled={s.status === 'in_session'} onClick={() => void run(() => api.patchGamingStation(s.id, { maintenance: !s.maintenance }), t(lang, 'حُدّثت المحطة', 'Station updated', 'Station mise à jour'))} className={`${btnCls} ${s.maintenance ? 'bg-amber-600' : 'bg-slate-500'} disabled:opacity-40`}>
-                    <Wrench className="h-3.5 w-3.5" />{s.maintenance ? t(lang, 'إنهاء الصيانة', 'End maintenance', 'Fin maintenance') : t(lang, 'صيانة', 'Maintenance', 'Maintenance')}
-                  </button>
-                  <button type="button" disabled={s.status === 'in_session'} onClick={() => void run(() => api.deleteGamingStation(s.id), t(lang, 'حُذفت المحطة', 'Station deleted', 'Station supprimée'))} className="text-red-600 hover:text-red-800 disabled:opacity-40" aria-label="delete station">
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
+                <StationAgentPanel
+                  key={`${s.id}-${s.updatedAt}`}
+                  station={s}
+                  lang={lang}
+                  run={run}
+                  onPaired={(label, token, kind) => { setPairedToken({ stationId: s.id, label, token, kind }); setTokenCopied(false); }}
+                />
               </div>
             ))}
           </div>
@@ -542,5 +619,143 @@ export const GamingView: React.FC<Props> = ({ state, onToast }) => {
         </div>
       </div>
     </div>
+  );
+};
+
+// Wave 16 — per-station agent pairing + remote-control policy (ADR-051).
+// Collapsible panel inside the stations admin list. The pairing token is shown
+// once by the parent (pairedToken panel); only its hint ever persists here.
+interface StationAgentPanelProps {
+  station: GamingStationView;
+  lang: AppState['settings']['language'];
+  run: (fn: () => Promise<unknown>, okMsg?: string) => Promise<void>;
+  onPaired: (label: string, token: string, kind: GamingControlKind) => void;
+}
+
+const StationAgentPanel: React.FC<StationAgentPanelProps> = ({ station, lang, run, onPaired }) => {
+  const [enabled, setEnabled] = useState<boolean>(station.controlEnabled ?? false);
+  const [kind, setKind] = useState<GamingControlKind>(station.controlKind ?? (station.type === 'pc' ? 'pc' : 'bridge'));
+  const [driver, setDriver] = useState<GamingDriver>(station.driver ?? 'tasmota');
+  const [target, setTarget] = useState<string>(station.driverTarget ?? '');
+  const [powerOnStart, setPowerOnStart] = useState<boolean>(station.powerOnStart ?? true);
+  const [powerOffOnStop, setPowerOffOnStop] = useState<boolean>(station.powerOffOnStop ?? true);
+  const [lockOnStop, setLockOnStop] = useState<boolean>(station.lockOnStop ?? true);
+
+  const payload = () => ({
+    controlEnabled: enabled,
+    controlKind: kind,
+    driver,
+    driverTarget: target.trim(),
+    powerOnStart,
+    powerOffOnStop,
+    lockOnStop,
+  });
+
+  const checkCls = 'flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300';
+
+  return (
+    <details className="mt-1.5">
+      <summary className="cursor-pointer text-xs font-black text-indigo-600 dark:text-indigo-300">
+        {t(lang, 'ربط العامل والتحكم عن بُعد (تشغيل/إطفاء وقفل)', 'Agent pairing & remote control (power & lock)', 'Appairage agent & contrôle à distance (marche/arrêt, verrouillage)')}
+        {station.agentTokenHint ? (
+          <span className={`mr-2 rounded-full px-2 py-0.5 text-[10px] ${station.agentOnline ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-200' : 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300'}`}>
+            {station.agentOnline ? t(lang, 'متصل', 'online', 'connecté') : t(lang, 'غير متصل', 'offline', 'hors ligne')} <span dir="ltr">{station.agentTokenHint}</span>
+          </span>
+        ) : null}
+      </summary>
+      <div className="mt-2 space-y-2.5 rounded-xl bg-white/70 p-3 dark:bg-slate-900/60">
+        <label className={checkCls}>
+          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} className="h-4 w-4" />
+          {t(lang, 'تفعيل التحكم في هذه المحطة من البرنامج', 'Enable control of this station from the program', 'Activer le contrôle de cette station depuis le programme')}
+        </label>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <select value={kind} onChange={(e) => setKind(e.target.value as GamingControlKind)} className={inputCls}>
+            <option value="pc">{t(lang, 'عامل كمبيوتر PC (قفل شاشة + تشغيل لعبة)', 'PC agent (screen lock + game launch)', 'Agent PC (verrouillage + lancement jeu)')}</option>
+            <option value="bridge">{t(lang, 'جسر تلفاز/كونصول (طاقة عبر مأخذ ذكي)', 'TV/console bridge (power via smart plug)', 'Pont TV/console (alimentation via prise connectée)')}</option>
+          </select>
+          {kind === 'bridge' ? (
+            <>
+              <select value={driver} onChange={(e) => setDriver(e.target.value as GamingDriver)} className={inputCls}>
+                <option value="tasmota">Tasmota</option>
+                <option value="cec">HDMI-CEC</option>
+                <option value="webhook">Webhook</option>
+              </select>
+              <input
+                value={target}
+                onChange={(e) => setTarget(e.target.value)}
+                dir="ltr"
+                placeholder={driver === 'tasmota' ? '192.168.1.50' : driver === 'cec' ? '0 (cec-client)' : 'http://192.168.1.60/power'}
+                className={`${inputCls} w-52 text-left`}
+              />
+            </>
+          ) : (
+            <input
+              value={target}
+              onChange={(e) => setTarget(e.target.value)}
+              dir="ltr"
+              placeholder={t(lang, 'مسار لعبة/تطبيق (اختياري): C:\\Games\\FC26.exe', 'Game/app path (optional): C:\\Games\\FC26.exe', 'Chemin du jeu (optionnel) : C:\\Games\\FC26.exe')}
+              className={`${inputCls} w-64 text-left`}
+            />
+          )}
+        </div>
+        {kind === 'bridge' ? (
+          <div className="flex flex-wrap gap-3">
+            <label className={checkCls}>
+              <input type="checkbox" checked={powerOnStart} onChange={(e) => setPowerOnStart(e.target.checked)} className="h-4 w-4" />
+              {t(lang, 'تشغيل الطاقة تلقائيًّا عند بدء الجلسة', 'Power on automatically at session start', 'Allumer automatiquement au début de session')}
+            </label>
+            <label className={checkCls}>
+              <input type="checkbox" checked={powerOffOnStop} onChange={(e) => setPowerOffOnStop(e.target.checked)} className="h-4 w-4" />
+              {t(lang, 'إطفاء الطاقة تلقائيًّا عند إنهاء الجلسة', 'Power off automatically at session end', 'Éteindre automatiquement à la fin')}
+            </label>
+          </div>
+        ) : (
+          <label className={checkCls}>
+            <input type="checkbox" checked={lockOnStop} onChange={(e) => setLockOnStop(e.target.checked)} className="h-4 w-4" />
+            {t(lang, 'قفل شاشة اللعبة تلقائيًّا عند إنهاء الجلسة', 'Lock the game screen automatically at session end', 'Verrouiller l’écran automatiquement à la fin')}
+          </label>
+        )}
+        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+          <button
+            type="button"
+            onClick={() => void run(() => api.patchGamingStation(station.id, payload()), t(lang, 'حُفظت إعدادات التحكم', 'Control settings saved', 'Contrôle enregistré'))}
+            className={`${btnCls} bg-indigo-600`}
+          >
+            {t(lang, 'حفظ الإعدادات', 'Save settings', 'Enregistrer')}
+          </button>
+          <button
+            type="button"
+            onClick={() => void run(async () => {
+              const res = await api.pairGamingAgent(station.id, payload());
+              onPaired(station.label, res.data.token, kind);
+            }, t(lang, 'أُنشئ رمز الربط — انسخه من اللوحة أعلاه', 'Pairing token created — copy it from the panel above', 'Jeton créé — copiez-le dans le panneau ci-dessus'))}
+            className={`${btnCls} bg-emerald-600`}
+          >
+            <Link2 className="h-3.5 w-3.5" />{station.agentTokenHint ? t(lang, 'تجديد رمز الربط', 'Renew pairing token', 'Renouveler le jeton') : t(lang, 'ربط عامل محلي جديد', 'Pair a new local agent', 'Appairer un nouvel agent')}
+          </button>
+          {station.agentTokenHint ? (
+            <button
+              type="button"
+              onClick={() => void run(() => api.revokeGamingAgent(station.id), t(lang, 'أُلغي ربط العامل', 'Agent unlinked', 'Agent dissocié'))}
+              className={`${btnCls} bg-red-600`}
+            >
+              <Unlink className="h-3.5 w-3.5" />{t(lang, 'إلغاء الربط', 'Unlink agent', 'Dissocier')}
+            </button>
+          ) : null}
+          {station.agentLastSeenAt ? (
+            <span className="text-[11px] text-slate-500">
+              {t(lang, 'آخر اتصال', 'Last seen', 'Dernier contact')} {new Date(station.agentLastSeenAt).toLocaleTimeString(lang === 'ar' ? 'ar-DZ' : 'fr-FR')}
+              {station.agentStatus ? ` · ${station.agentStatus}` : ''}
+            </span>
+          ) : null}
+        </div>
+        <p className="text-[11px] leading-5 text-slate-500">
+          {t(lang,
+            'برنامج العامل (agent/gaming_agent.py) يعمل على جهاز المحطة أو جهاز الجسر بجانب التلفاز/الكونصول، ويتصل بالخادم كل 5 ثوانٍ لتنفيذ الأوامر. بدء الجلسة من البرنامج يفتح الشاشة/يُشغّل اللعبة ويُشغّل الطاقة، وإنهاؤها يقفل ويُطفئ تلقائيًّا حسب الإعدادات أعلاه.',
+            'The agent program (agent/gaming_agent.py) runs on the station machine or the bridge box next to the TV/console and polls the server every 5 seconds to execute commands. Starting a session from the program unlocks/launches and powers on; ending it locks and powers off per the settings above.',
+            'Le programme agent (agent/gaming_agent.py) tourne sur la station ou le boîtier pont près de la TV/console et interroge le serveur toutes les 5 s. Démarrer une session déverrouille/lance et allume ; la terminer verrouille et éteint selon les réglages ci-dessus.')}
+        </p>
+      </div>
+    </details>
   );
 };

@@ -63,6 +63,7 @@ Contributor conventions: [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 | [ADR-048-mega-view-split-13b](./adr/ADR-048-mega-view-split-13b.md) | Mega-View Internal Splits, Wave 13B | 2026-12-26 | Accepted |
 | [ADR-049-dual-interface-storefront](./adr/ADR-049-dual-interface-storefront.md) | Dual Interface: Public Storefront + Control Plane (Wave 14A) | 2026-12-26 | Accepted |
 | [ADR-050-video-game-lounge](./adr/ADR-050-video-game-lounge.md) | Video Game Lounge Vertical — stations, live sessions, per-minute billing (Wave 15) | 2026-12-26 | Accepted |
+| [ADR-051-gaming-agent-control](./adr/ADR-051-gaming-agent-control.md) | Gaming Station Agents — pairing tokens, heartbeat commands, remote power/lock (Wave 16) | 2026-12-26 | Accepted |
 
 ## Audits & runbooks
 

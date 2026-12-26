@@ -1,6 +1,10 @@
 // Wave 15 — Video Game Lounge API methods (ADR-050).
 import { buildHeaders, handleJson, reqJson } from './core';
 import type {
+  GamingCommand,
+  GamingCommandType,
+  GamingControlKind,
+  GamingDriver,
   GamingMember,
   GamingOverview,
   GamingPackage,
@@ -56,4 +60,11 @@ export const gamingApi = {
     reqJson<GamingBody<GamingSession>>(`/api/gaming/sessions/${sessionId}/extras`, payload, 'POST'),
   removeGamingExtra: (sessionId: string, extraId: string) =>
     del<GamingSession>(`/api/gaming/sessions/${sessionId}/extras/${extraId}`),
+
+  pairGamingAgent: (stationId: string, payload: { controlEnabled?: boolean; controlKind?: GamingControlKind; driver?: GamingDriver; driverTarget?: string; powerOnStart?: boolean; powerOffOnStop?: boolean; lockOnStop?: boolean }) =>
+    reqJson<GamingBody<{ station: GamingStation; token: string }>>(`/api/gaming/stations/${stationId}/agent/pair`, payload, 'POST'),
+  revokeGamingAgent: (stationId: string) =>
+    reqJson<GamingBody<GamingStation>>(`/api/gaming/stations/${stationId}/agent/revoke`, {}, 'POST'),
+  sendGamingCommand: (stationId: string, payload: { type: GamingCommandType; app?: string }) =>
+    reqJson<GamingBody<GamingCommand>>(`/api/gaming/stations/${stationId}/commands`, payload, 'POST'),
 };
