@@ -3,7 +3,6 @@ import cors from 'cors';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createServer as createViteServer } from 'vite';
 import {
   readStore,
   writeStore,
@@ -1283,6 +1282,8 @@ registerOpsRoutes(app, routeCtx);
 
 async function startServer() {
   if (!IS_PROD) {
+    // Lazy import: vite is a devDependency; production must boot without it.
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       root: ROOT_DIR,
       configFile: false,
