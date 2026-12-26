@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { readApi, readTypes } from './_src-aggregate.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
@@ -24,14 +25,14 @@ function assert(cond, label) {
 
 /* ---------------- 1. Static wiring ---------------- */
 console.log('\n1. Static — customer account view, nav, API, routes');
-const viewSrc = read('src/components/MyProgramsView.tsx');
+const viewSrc = read('src/components/portal/MyProgramsView.tsx');
 assert(/export const MyProgramsView/.test(viewSrc), 'MyProgramsView exported');
 assert(viewSrc.includes('getMyLicenses') && viewSrc.includes('linkLicenseDevice') && viewSrc.includes('transferLicenseDevice'), 'View uses licenses + device API');
 assert(viewSrc.includes('glass-card') && viewSrc.includes('glass-panel'), 'View born glassy (9A.1 utilities)');
-assert(read('src/types.ts').includes("'my_programs'"), "NavTab includes 'my_programs'");
-assert(read('src/lib/api.ts').includes('getMyLicenses'), 'api.getMyLicenses present');
-assert(read('src/lib/api.ts').includes('transferLicenseDevice'), 'api.transferLicenseDevice present');
-assert(read('src/components/Sidebar.tsx').includes("id: 'my_programs'"), 'Sidebar nav item present');
+assert(readTypes().includes("'my_programs'"), "NavTab includes 'my_programs'");
+assert(readApi().includes('getMyLicenses'), 'api.getMyLicenses present');
+assert(readApi().includes('transferLicenseDevice'), 'api.transferLicenseDevice present');
+assert(read('src/components/shell/Sidebar.tsx').includes("id: 'my_programs'"), 'Sidebar nav item present');
 assert(read('src/App.tsx').includes('MyProgramsView'), 'App.tsx lazy-wires the account view');
 const indexSrc = (['server/index.mjs','server/routes/auth-orgs.mjs','server/routes/marketplace.mjs','server/routes/notify-gateway.mjs','server/routes/sync-mobile.mjs','server/routes/ai-platform.mjs','server/routes/storefront.mjs','server/routes/entitlement-admin.mjs','server/routes/owner-console.mjs','server/routes/ai-provider.mjs','server/routes/notify-provider.mjs','server/routes/dev-center.mjs','server/routes/auto-parts.mjs','server/routes/pricing.mjs','server/routes/heritage-commerce.mjs','server/routes/heritage-clinic.mjs','server/routes/heritage-delivery.mjs','server/routes/heritage-bookstore.mjs','server/routes/heritage-school.mjs','server/routes/billing.mjs','server/routes/verticals.mjs','server/routes/bizflow-erp.mjs','server/routes/accountants.mjs','server/routes/clinics-extra.mjs','server/routes/ops.mjs'].map(p=>read(p)).join('\n'));
 assert(indexSrc.includes("app.get('/api/storefront/my-licenses'"), 'my-licenses route present');

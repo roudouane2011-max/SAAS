@@ -12,6 +12,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { readApi, readTypes } from './_src-aggregate.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
@@ -34,12 +35,12 @@ assert(indexSrc.includes("tx.kind === 'program_purchase'"), 'activation branch d
 assert(indexSrc.includes('storefront.license_purchased'), 'purchase activation audit wired');
 assert(indexSrc.includes('GatewayNotConfiguredError ? 503'), 'keyless-prod 503 mapping on purchase route');
 assert(read('server/services/storefront.mjs').includes('activateProgramPurchase'), 'activateProgramPurchase in storefront.mjs');
-assert(read('src/lib/api.ts').includes('purchaseProgram'), 'api.purchaseProgram present');
-assert(read('src/lib/api.ts').includes('getMyInvoices'), 'api.getMyInvoices present');
-const store9a = read('src/components/DevStoreView.tsx');
+assert(readApi().includes('purchaseProgram'), 'api.purchaseProgram present');
+assert(readApi().includes('getMyInvoices'), 'api.getMyInvoices present');
+const store9a = read('src/components/platform/DevStoreView.tsx');
 assert(store9a.includes('handlePurchase'), 'Storefront sheet buys for real now');
 assert(!store9a.includes('الدفع الإلكتروني يتوفر قريبًا'), 'Old payment-deferral toast removed from storefront');
-const mpv = read('src/components/MyProgramsView.tsx');
+const mpv = read('src/components/portal/MyProgramsView.tsx');
 assert(mpv.includes('handleBuyLicense'), 'Account Buy/Renew runs the purchase flow');
 assert(mpv.includes('getMyInvoices'), 'Account loads real invoices');
 assert(!mpv.includes("licenses.filter((l) => l.effectiveStatus === 'active')"), 'Placeholder invoice derivation removed');

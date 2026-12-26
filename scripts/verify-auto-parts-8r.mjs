@@ -17,6 +17,7 @@ import {
   resolveSupersession,
   searchAutoParts,
 } from '../server/domain/autoPartsSuite.mjs';
+import { readApi, readTypes } from './_src-aggregate.mjs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 
@@ -254,12 +255,12 @@ async function apiChecks() {
 
   console.log('\n10. Frontend Wiring (static)');
   const read = (p) => (existsSync(p) ? readFileSync(p, 'utf8') : '');
-  assert(read('src/components/Sidebar.tsx').includes("id: 'auto_parts'") && read('src/components/Sidebar.tsx').includes('قطع الغيار والآليات'), 'Sidebar: Auto Parts tab (badge 8R)');
+  assert(read('src/components/shell/Sidebar.tsx').includes("id: 'auto_parts'") && read('src/components/shell/Sidebar.tsx').includes('قطع الغيار والآليات'), 'Sidebar: Auto Parts tab (badge 8R)');
   assert(read('src/App.tsx').includes('AutoPartsView'), 'App renders AutoPartsView');
-  const view = read('src/components/AutoPartsView.tsx');
+  const view = read('src/components/verticals/AutoPartsView.tsx');
   assert(view.includes('محرك التوافق') && view.includes('استرجاع القلب') && view.includes('بيع سريع'), 'View: fitment finder + quick sale + core returns');
   assert(view.includes('searchAutoParts') && view.includes('recordAutoCoreReturn'), 'View wired to suite APIs');
-  assert(read('src/types.ts').includes('AutoPartsOverview') && read('src/types.ts').includes("'auto_parts'"), 'Types: NavTab + suite shapes');
+  assert(readTypes().includes('AutoPartsOverview') && readTypes().includes("'auto_parts'"), 'Types: NavTab + suite shapes');
 
   console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===\n`);
   process.exit(failed ? 1 : 0);

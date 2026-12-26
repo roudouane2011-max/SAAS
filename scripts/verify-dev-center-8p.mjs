@@ -11,6 +11,7 @@ import {
   listDevAudit,
   sanitizeStoreForBackup,
 } from '../server/services/devCenter.mjs';
+import { readApi, readTypes } from './_src-aggregate.mjs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 
@@ -157,13 +158,13 @@ async function apiChecks() {
 
   console.log('\n8. Frontend Wiring (static)');
   const read = (p) => (existsSync(p) ? readFileSync(p, 'utf8') : '');
-  assert(read('src/components/Sidebar.tsx').includes("id: 'dev_center'") && read('src/components/Sidebar.tsx').includes('مركز التطوير'), 'Sidebar: Developer Center tab (badge 8P)');
-  assert(read('src/types.ts').includes("'dev_center'") && read('src/types.ts').includes('DevCenterOverview'), 'Types: NavTab + overview/audit shapes');
+  assert(read('src/components/shell/Sidebar.tsx').includes("id: 'dev_center'") && read('src/components/shell/Sidebar.tsx').includes('مركز التطوير'), 'Sidebar: Developer Center tab (badge 8P)');
+  assert(readTypes().includes("'dev_center'") && readTypes().includes('DevCenterOverview'), 'Types: NavTab + overview/audit shapes');
   assert(read('src/App.tsx').includes('DevCenterView'), 'App renders DevCenterView');
-  assert(read('src/components/Header.tsx').includes('dev_center'), 'Header title registered');
-  const view = read('src/components/DevCenterView.tsx');
+  assert(read('src/components/shell/Header.tsx').includes('dev_center'), 'Header title registered');
+  const view = read('src/components/platform/DevCenterView.tsx');
   assert(view.includes('مستكشف سجل التدقيق') && view.includes('downloadDevBackup') && view.includes('getDevAudit'), 'DevCenterView: audit explorer + backup/reset actions');
-  assert(read('src/lib/api.ts').includes('/api/dev-center/overview') && read('src/lib/api.ts').includes('/api/dev-center/backup'), 'API client: dev-center endpoints');
+  assert(readApi().includes('/api/dev-center/overview') && readApi().includes('/api/dev-center/backup'), 'API client: dev-center endpoints');
 
   console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===\n`);
   process.exit(failed ? 1 : 0);

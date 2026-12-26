@@ -82,7 +82,7 @@ async function main() {
   console.log('\n2. Static Wiring');
   const adapters = read('server/services/aiProvider.mjs');
   assert(adapters.includes('/chat/completions') && adapters.includes('/v1/messages') && adapters.includes(':generateContent'), 'Three provider adapters present');
-  const launch = read('src/components/LaunchCenterView.tsx');
+  const launch = read('src/components/platform/LaunchCenterView.tsx');
   assert(launch.includes('مزود الذكاء السحابي'), 'Launch Center exposes cloud provider panel');
   assert(launch.includes('type="password"'), 'API key input is password (write-only)');
   assert(read('.env.example').includes('AI_SUPPORT_ENDPOINT'), 'Env fallback documented');

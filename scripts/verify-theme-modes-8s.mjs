@@ -8,6 +8,7 @@
  * light-mode readability overrides for pastel utility text / VIP badges.
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { readApi, readTypes } from './_src-aggregate.mjs';
 
 let passed = 0;
 let failed = 0;
@@ -105,10 +106,10 @@ for (const cls of ['theme-diamond-badge', 'theme-platinum-badge', 'theme-gold-ba
   assert(css.includes(`[data-mode='light'] .${cls}`), `Light override for .${cls}`);
 }
 assert(css.includes("[data-mode='light'] .vip-membership-card .text-amber-300"), 'Membership card pastel re-pin (always-dark card)');
-assert(read('src/components/VipEmblem.tsx').includes('vip-membership-card'), 'VipMembershipCard carries vip-membership-card class');
+assert(read('src/components/identity/VipEmblem.tsx').includes('vip-membership-card'), 'VipMembershipCard carries vip-membership-card class');
 
 console.log('\n5. Header toggle wiring');
-const header = read('src/components/Header.tsx');
+const header = read('src/components/shell/Header.tsx');
 assert(header.includes('Sun') && header.includes('Moon'), 'Header imports Sun/Moon icons');
 assert(header.includes('themeMode') && header.includes('onThemeModeChange'), 'Header exposes themeMode/onThemeModeChange props');
 assert(header.includes('نهاري') && header.includes('ليلي'), 'Header toggle labelled in Arabic (نهاري/ليلي)');
@@ -122,7 +123,7 @@ assert(app.includes("localStorage.getItem('elgolea-theme-mode')"), 'Mode persist
 assert(app.includes("localStorage.setItem('elgolea-theme-mode', themeMode)"), 'Mode persisted in localStorage (write)');
 assert(app.includes("prefers-color-scheme: light"), 'Falls back to OS preference on first visit');
 assert(app.includes('themeMode={themeMode}') && app.includes('onThemeModeChange={handleThemeModeChange}'), 'App passes mode + handler to Header');
-assert(read('src/types.ts').includes("export type ThemeMode = 'light' | 'dark';"), 'ThemeMode type exported');
+assert(readTypes().includes("export type ThemeMode = 'light' | 'dark';"), 'ThemeMode type exported');
 
 console.log('\n7. Pre-paint script (no flash of wrong mode)');
 const html = read('index.html');
@@ -139,8 +140,8 @@ const srcFiles = walk('src').filter((f) => /\.(ts|tsx)$/.test(f));
 const joined = srcFiles.map((f) => read(f)).join('\n');
 assert(!joined.includes('bg-white/5'), 'No bg-white/5 subtle surfaces remain');
 assert(!joined.includes('bg-white/10'), 'No bg-white/10 subtle surfaces remain');
-assert(read('src/components/SchoolSaaSProView.tsx').includes('bg-slate-900'), 'Code terminal block pinned dark (bg-slate-900)');
-assert(!read('src/components/SchoolSaaSProView.tsx').includes('bg-black/30 text-emerald-300'), 'Old translucent code block styling removed');
+assert(read('src/components/verticals/SchoolSaaSProView.tsx').includes('bg-slate-900'), 'Code terminal block pinned dark (bg-slate-900)');
+assert(!read('src/components/verticals/SchoolSaaSProView.tsx').includes('bg-black/30 text-emerald-300'), 'Old translucent code block styling removed');
 
 console.log('\n9. 8S.1 Hardening — synchronous flip + generic fallback + no-store serving');
 assert(app.includes('const handleThemeModeChange = useCallback((mode: ThemeMode) => {'), 'App defines synchronous theme-mode handler');

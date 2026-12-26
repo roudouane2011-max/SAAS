@@ -52,15 +52,15 @@ async function main() {
   assert(queue.includes('await enqueueOfflineOperation(kind, payload)'), 'queueForLaterSync goes through the license-guarded enqueue');
 
   console.log('\n2. Quick-Sale Handler Wired (BookstoreSupermarketProView)');
-  const bookstore = read('src/components/BookstoreSupermarketProView.tsx');
-  assert(bookstore.includes("from '../lib/offlineQueue'"), 'Bookstore view imports the offline queue');
+  const bookstore = read('src/components/commerce/BookstoreSupermarketProView.tsx');
+  assert(bookstore.includes("from '../../lib/offlineQueue'"), 'Bookstore view imports the offline queue');
   assert(bookstore.includes("queueForLaterSync('market_quick_sale'"), 'Quick-sale falls back to local queue (market_quick_sale)');
   assert(bookstore.includes('isBrowserOffline()'), 'Quick-sale checks browser offline state first');
   assert(bookstore.includes('string | (() => string)'), 'runAction supports dynamic success message');
 
   console.log('\n3. Tuition Handler Wired (SchoolSaaSProView)');
-  const school = read('src/components/SchoolSaaSProView.tsx');
-  assert(school.includes("from '../lib/offlineQueue'"), 'School view imports the offline queue');
+  const school = read('src/components/verticals/SchoolSaaSProView.tsx');
+  assert(school.includes("from '../../lib/offlineQueue'"), 'School view imports the offline queue');
   assert(school.includes("queueForLaterSync('school_tuition'"), 'Tuition falls back to local queue (school_tuition)');
   assert(school.includes('isNetworkFailure(err)'), 'Tuition distinguishes transport failure from server rejection');
 

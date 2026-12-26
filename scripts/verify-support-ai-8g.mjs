@@ -58,7 +58,7 @@ async function main() {
   assert(ansNone.source === 'none' && ansNone.suggestEscalation === true, 'Unknown question → escalate to humans');
 
   console.log('\n2. Frontend Wiring (static)');
-  const widget = read('src/components/SupportAiWidget.tsx');
+  const widget = read('src/components/shell/SupportAiWidget.tsx');
   assert(widget.includes('askSupportAi'), 'Widget asks the support AI');
   assert(widget.includes('createSupportTicket'), 'Widget escalates to a human ticket');
   assert(widget.includes('elgolea-last-error'), 'Widget reads auto-captured device errors');
@@ -66,7 +66,7 @@ async function main() {
   assert(app.includes('<SupportAiWidget'), 'Widget mounted in App root (every screen)');
   assert(app.includes("addEventListener('error'"), 'App captures window errors automatically');
   assert(app.includes('__elgoleaScreen'), 'App tracks current screen for ticket context');
-  const launch = read('src/components/LaunchCenterView.tsx');
+  const launch = read('src/components/platform/LaunchCenterView.tsx');
   assert(launch.includes('تذاكر الدعم'), 'Launch Center shows support tickets panel');
   assert(launch.includes('updateSupportTicket'), 'HQ can update ticket status from Launch Center');
 

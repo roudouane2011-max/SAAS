@@ -1,0 +1,73 @@
+// Wave 12C — storefront API methods, split verbatim from the former api.ts monolith (ADR-046).
+import { buildHeaders, handleJson, reqJson } from './core';
+import type { StoreProgram, ProgramLicense, MyProgramLicense, OwnerLicensingOverview, EntitlementInventory, EntitlementGrant, TrialExceptionGrant, DesktopActivation, InstallerManifest, ProgramInvoice, StorefrontPublicSettings, StoreTestimonial } from '../../types';
+
+export const storefrontApi = {
+getStorefrontPrograms: () =>
+    fetch('/api/storefront/programs', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; programs: StoreProgram[]; categories: string[]; trialDays: number }>(r)
+    ),
+  startProgramTrial: (programId: string, identity?: { phone?: string; deviceFingerprint?: string }) =>
+    reqJson<{ ok: boolean; license: ProgramLicense }>(
+      `/api/storefront/programs/${programId}/trial`,
+      {
+        ...(identity?.phone ? { phone: identity.phone } : {}),
+        ...(identity?.deviceFingerprint ? { deviceFingerprint: identity.deviceFingerprint } : {}),
+      },
+      'POST'
+    ),
+  getMyLicenses: () =>
+    fetch('/api/storefront/my-licenses', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; licenses: MyProgramLicense[]; transferLimit: number }>(r)
+    ),
+  linkLicenseDevice: (licenseId: string, deviceLabel: string) =>
+    reqJson<{ ok: boolean; license: ProgramLicense; transferLimit: number }>(`/api/storefront/licenses/${licenseId}/device`, { deviceLabel }, 'POST'),
+  transferLicenseDevice: (licenseId: string, deviceLabel: string) =>
+    reqJson<{ ok: boolean; license: ProgramLicense; transferLimit: number }>(`/api/storefront/licenses/${licenseId}/transfer`, { deviceLabel }, 'POST'),
+  // Wave 10 — founder-only entitlement administration (inventory / owner
+  // grants with written reason / enforcement switch / trial exceptions).
+  getEntitlementInventory: () =>
+    fetch('/api/admin/entitlement/inventory', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; inventory: EntitlementInventory }>(r)
+    ),
+  grantEntitlement: (payload: { tenantId: string; days: number; reason: string }) =>
+    reqJson<{ ok: boolean; grant: EntitlementGrant }>('/api/admin/entitlement/grants', payload, 'POST'),
+  enforceEntitlement: (graceDays: number) =>
+    reqJson<{ ok: boolean; policy: { graceDays: number; enforcedAt: string | null } }>(
+      '/api/admin/entitlement/enforce',
+      { graceDays },
+      'POST'
+    ),
+  regrantTrial: (payload: { programId: string; userEmail?: string; phone?: string; deviceFingerprint?: string; reason: string }) =>
+    reqJson<{ ok: boolean; grant: TrialExceptionGrant }>('/api/storefront/owner/trial-grants/regrant', payload, 'POST'),
+  getOwnerLicensingOverview: () =>
+    fetch('/api/storefront/owner/overview', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; overview: OwnerLicensingOverview }>(r)
+    ),
+  purchaseProgram: (programId: string, months: 12 | 24 = 12) =>
+    reqJson<{ ok: boolean; checkoutUrl: string; status: string; mode: string; amountDzd: number; months: number; invoiceNo: string }>(`/api/storefront/programs/${programId}/purchase`, { months }, 'POST'),
+  getMyInvoices: () =>
+    fetch('/api/storefront/my-invoices', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; invoices: ProgramInvoice[] }>(r)
+    ),
+  getStorefrontSettings: () =>
+    fetch('/api/storefront/settings').then((r) => handleJson<{ ok: boolean; settings: StorefrontPublicSettings }>(r)),
+  updateOwnerStoreSettings: (patch: { whatsappNumber?: string; salesPhone?: string; noteAr?: string; noteEn?: string; noteFr?: string }) =>
+    reqJson<{ ok: boolean; settings: StorefrontPublicSettings }>('/api/storefront/owner/settings', patch, 'PATCH'),
+  addOwnerTestimonial: (payload: { name: string; shop?: string; wilaya?: string; textAr: string; textEn?: string; textFr?: string }) =>
+    reqJson<{ ok: boolean; testimonial: StoreTestimonial }>('/api/storefront/owner/testimonials', payload, 'POST'),
+  removeOwnerTestimonial: (id: string) =>
+    reqJson<{ ok: boolean }>(`/api/storefront/owner/testimonials/${id}`, {}, 'DELETE'),
+  activateProgramLicense: (payload: { programId: string; deviceFingerprint: string; deviceLabel?: string }) =>
+    reqJson<{ ok: boolean; activation: DesktopActivation }>('/api/storefront/licenses/activate', payload, 'POST'),
+  getInstallerManifest: (programId: string) =>
+    fetch(`/api/storefront/programs/${programId}/installer`).then((r) =>
+      handleJson<{ ok: boolean; manifest: InstallerManifest }>(r)
+    ),
+  updateOwnerProgram: (id: string, patch: { priceDzd?: number; version?: string; installerSha256?: string; installerUrl?: string; installerSizeMb?: number | string }) =>
+    reqJson<{ ok: boolean; program: StoreProgram }>(`/api/storefront/owner/programs/${id}`, patch, 'PATCH'),
+  issueOwnerLicense: (payload: { programId: string; tenantId: string; months?: number; deviceLabel?: string }) =>
+    reqJson<{ ok: boolean; license: ProgramLicense; mode: string }>('/api/storefront/owner/licenses/issue', payload, 'POST'),
+
+  // Phase 8I: cloud AI provider configuration (HQ; key is write-only).
+  };

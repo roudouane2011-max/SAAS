@@ -42,11 +42,11 @@ assert(css.includes('.vip-surface-gold') && css.includes('background: var(--glas
 assert(css.includes('inset 0 1px 0 rgba(255, 255, 255, 0.4)'), 'Primary button specular edge light');
 assert(css.includes('::selection'), 'Themed text selection');
 assert(read('src/App.tsx').includes("background: 'transparent'"), 'App shell transparent so orbs show through');
-assert(read('src/components/Sidebar.tsx').includes("background: 'var(--glass-bg)'"), 'Sidebar shell is glass');
-assert(read('src/components/Header.tsx').includes("background: 'var(--glass-bg-strong)'"), 'Header bar is glass');
-assert(read('src/components/DevStoreView.tsx').includes('glass-card'), 'Storefront cards use glass-card');
-assert(read('src/components/DevStoreView.tsx').includes('glass-panel'), 'Storefront sheet uses glass-panel');
-assert(!read('src/components/DevStoreView.tsx').includes('var(--surface)'), 'Storefront no longer references undefined --surface');
+assert(read('src/components/shell/Sidebar.tsx').includes("background: 'var(--glass-bg)'"), 'Sidebar shell is glass');
+assert(read('src/components/shell/Header.tsx').includes("background: 'var(--glass-bg-strong)'"), 'Header bar is glass');
+assert(read('src/components/platform/DevStoreView.tsx').includes('glass-card'), 'Storefront cards use glass-card');
+assert(read('src/components/platform/DevStoreView.tsx').includes('glass-panel'), 'Storefront sheet uses glass-panel');
+assert(!read('src/components/platform/DevStoreView.tsx').includes('var(--surface)'), 'Storefront no longer references undefined --surface');
 
 /* ---------------- 2. Core variables untouched (8S contract) ---------------- */
 console.log('\n2. Core theme variables untouched (8S contrast contract intact)');
