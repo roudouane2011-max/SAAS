@@ -17,6 +17,7 @@ import { aiCompanyApi } from './api/ai-company';
 import { storefrontApi } from './api/storefront';
 import { providersApi } from './api/providers';
 import { autopartsApi } from './api/autoparts';
+import { gamingApi } from './api/gaming';
 import { pricingApi } from './api/pricing';
 
 export { setAuthCredentials } from './api/core';
@@ -38,5 +39,6 @@ export const api = {
   ...storefrontApi,
   ...providersApi,
   ...autopartsApi,
+  ...gamingApi,
   ...pricingApi,
 };

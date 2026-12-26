@@ -64,6 +64,7 @@ const TAB_TITLES: Record<NavTab, { ar: string; fr: string; en: string }> = {
   owner_licensing: { ar: 'لوحة المالك — التراخيص والبرامج والأسعار', fr: 'Console propriétaire — licences, programmes & prix', en: 'Owner Console — licenses, programs & pricing' },
   portal: { ar: 'بوابة الزبون — اشتراكي وحدوده وفواتيري ودعمي في مكان واحد', fr: 'Portail Client — abonnement, limites, factures et support', en: 'Customer Portal — my subscription, limits, invoices & support' },
   auto_parts: { ar: 'متجر قطع غيار السيارات والآليات والدراجات — توافق مركبات وسلاسل استبدال واسترجاع قلب وضمان', fr: 'Pièces auto, engins & motos — compatibilité, supersession, consignes et garanties', en: 'Auto Parts, Machinery & Motorcycles — fitment, supersession, core returns & warranty' },
+  gaming: { ar: 'صالة ألعاب الفيديو — محطات PC وPS5 وVR، جلسات مباشرة بفوترة بالدقيقة وحزم ساعات مسبقة ومحافظ أعضاء', fr: 'Salon de jeux vidéo — stations PC/PS5/VR, sessions en direct facturées à la minute, forfaits & portefeuilles', en: 'Video Game Lounge — PC/PS5/VR stations, live per-minute sessions, prepaid packages & member wallets' },
   roadmap: { ar: 'خارطة طريق بناء SaaS VIP', fr: 'Feuille de Route SaaS VIP', en: 'SaaS VIP Execution Playbook' },
   studio: { ar: 'استوديو الهوية والتخصيص VIP', fr: 'Studio Identité & Thèmes VIP', en: 'VIP Brand Studio' },
 };

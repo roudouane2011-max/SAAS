@@ -10,6 +10,7 @@ import { accountingSeed } from './seed/accounting.mjs';
 import { clinicSeed } from './seed/clinic.mjs';
 import { deliveryMarketSeed } from './seed/delivery-market.mjs';
 import { platformSeed } from './seed/platform.mjs';
+import { gamingSeed } from './seed/gaming.mjs';
 
 export const INITIAL_SEED = {
   ...tenantsSeed,
@@ -20,4 +21,5 @@ export const INITIAL_SEED = {
   ...clinicSeed,
   ...deliveryMarketSeed,
   ...platformSeed,
+  ...gamingSeed,
 };
