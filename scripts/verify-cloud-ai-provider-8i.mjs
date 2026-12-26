@@ -8,6 +8,7 @@
 import { createServer } from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
 import { getEffectiveProviderConfig, getPublicAiProviderConfig } from '../server/services/aiProvider.mjs';
+import { readWithDir } from './_src-aggregate.mjs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const STUB_PORT = 3199;
@@ -82,7 +83,7 @@ async function main() {
   console.log('\n2. Static Wiring');
   const adapters = read('server/services/aiProvider.mjs');
   assert(adapters.includes('/chat/completions') && adapters.includes('/v1/messages') && adapters.includes(':generateContent'), 'Three provider adapters present');
-  const launch = read('src/components/platform/LaunchCenterView.tsx');
+  const launch = readWithDir('src/components/platform/LaunchCenterView.tsx', 'src/components/platform/launch');
   assert(launch.includes('مزود الذكاء السحابي'), 'Launch Center exposes cloud provider panel');
   assert(launch.includes('type="password"'), 'API key input is password (write-only)');
   assert(read('.env.example').includes('AI_SUPPORT_ENDPOINT'), 'Env fallback documented');

@@ -6,7 +6,7 @@
  */
 import { readFileSync, existsSync } from 'node:fs';
 import { ensureAiAgents, runAgentCycle, AI_AGENT_SEEDS } from '../server/services/aiCompany.mjs';
-import { readApi, readTypes } from './_src-aggregate.mjs';
+import { readApi, readTypes, readWithDir } from './_src-aggregate.mjs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 
@@ -80,7 +80,7 @@ async function main() {
   assert(runAgentCycle(fake, { agentId: 'ghost' }).error === 'agent_not_found', 'Unknown agent → agent_not_found');
 
   console.log('\n2. Frontend Wiring (static)');
-  const launch = read('src/components/platform/LaunchCenterView.tsx');
+  const launch = readWithDir('src/components/platform/LaunchCenterView.tsx', 'src/components/platform/launch');
   assert(launch.includes('شركة الذكاء المحلية'), 'Launch Center hosts the AI Company ops room');
   assert(launch.includes('runAiCompanyCycle'), 'UI can run agent cycles');
   assert(readApi().includes('getAiFindings'), 'API client exposes findings queue');

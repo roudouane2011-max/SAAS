@@ -15,7 +15,7 @@ import {
   sendEmailMessage,
   sendSmsMessage,
 } from '../server/services/notifyProvider.mjs';
-import { readApi, readTypes } from './_src-aggregate.mjs';
+import { readApi, readTypes, readWithDir } from './_src-aggregate.mjs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 
@@ -298,7 +298,7 @@ async function main() {
 
   console.log('\n9. Frontend Wiring (static)');
   const read = (p) => (existsSync(p) ? readFileSync(p, 'utf8') : '');
-  const view = read('src/components/platform/LaunchCenterView.tsx');
+  const view = readWithDir('src/components/platform/LaunchCenterView.tsx', 'src/components/platform/launch');
   assert(view.includes('NotifyChannelCard') && view.includes('قنوات الإشعارات الحقيقية'), 'LaunchCenter: 8N channel cards panel (AR title)');
   assert(view.includes('getNotifyProviderConfig') && view.includes('handleSaveNotifyChannel') && view.includes('handleTestNotifyChannel'), 'LaunchCenter: load/save/test handlers wired');
   assert(readApi().includes('saveNotifyChannelConfig') && readApi().includes('/api/notify-provider/'), 'API client: notify-provider endpoints');

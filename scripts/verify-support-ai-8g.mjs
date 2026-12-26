@@ -6,6 +6,7 @@
  */
 import { readFileSync, existsSync } from 'node:fs';
 import { searchKnowledgeBase, answerSupportQuestion } from '../server/services/supportAi.mjs';
+import { readWithDir } from './_src-aggregate.mjs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 
@@ -66,7 +67,7 @@ async function main() {
   assert(app.includes('<SupportAiWidget'), 'Widget mounted in App root (every screen)');
   assert(app.includes("addEventListener('error'"), 'App captures window errors automatically');
   assert(app.includes('__elgoleaScreen'), 'App tracks current screen for ticket context');
-  const launch = read('src/components/platform/LaunchCenterView.tsx');
+  const launch = readWithDir('src/components/platform/LaunchCenterView.tsx', 'src/components/platform/launch');
   assert(launch.includes('تذاكر الدعم'), 'Launch Center shows support tickets panel');
   assert(launch.includes('updateSupportTicket'), 'HQ can update ticket status from Launch Center');
 

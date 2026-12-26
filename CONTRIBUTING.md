@@ -31,7 +31,7 @@ node scripts/verify-<slug>-<wave>.mjs       # a single suite (needs :3097 or its
 - Route modules import domain modules directly (`../billing.mjs` etc.); preamble helpers/state arrive via `routeCtx` destructuring. Never reach into `index.mjs` scope.
 - Preamble stays lean: app setup, middleware, shared helpers, scheduler, boot.
 - Domain/platform modules live in `server/core|services|domain|security|sync/` (Wave 12B); seed data slices live in `server/core/seed/` composed by `server/core/seed.mjs`.
-- Frontend types live in `src/types/<domain>.ts` (barrel `src/types.ts`, Wave 12C); API methods live in `src/lib/api/<domain>.ts` (facade `src/lib/api.ts`, shared plumbing in `api/core.ts`); components live in `src/components/<area>/` (`shell|identity|organization|commerce|verticals|platform|portal`). Suites grep frontend sources via `scripts/_src-aggregate.mjs` (`readTypes()`/`readApi()`).
+- Frontend types live in `src/types/<domain>.ts` (barrel `src/types.ts`, Wave 12C); API methods live in `src/lib/api/<domain>.ts` (facade `src/lib/api.ts`, shared plumbing in `api/core.ts`); components live in `src/components/<area>/` (`shell|identity|organization|commerce|verticals|platform|portal`). Suites grep frontend sources via `scripts/_src-aggregate.mjs` (`readTypes()`/`readApi()`). Split mega-views extract sections as presentational children under `<view-dir>/` with state kept in the parent (Wave 13A, ADR-047); suites read them via `readWithDir(file, dir)`.
 
 ## Decisions & roadmap
 

@@ -15,3 +15,6 @@ const joinDir = (dir) =>
 
 export const readTypes = () => `${readFileSync('src/types.ts', 'utf8')}\n${joinDir('src/types')}`;
 export const readApi = () => `${readFileSync('src/lib/api.ts', 'utf8')}\n${joinDir('src/lib/api')}`;
+
+/** Wave 13A: a view file plus every file in its extracted-sections directory. */
+export const readWithDir = (file, dir) => `${readFileSync(file, 'utf8')}\n${joinDir(dir)}`;
