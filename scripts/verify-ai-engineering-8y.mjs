@@ -13,6 +13,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { readApi, readTypes } from './_src-aggregate.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
@@ -28,17 +29,17 @@ function assert(cond, label) {
 
 /* ---------------- 1. Static wiring ---------------- */
 console.log('\n1. Static — AI Engineering view, nav, API, routes, scheduler');
-const viewSrc = read('src/components/AiEngineeringView.tsx');
+const viewSrc = read('src/components/platform/AiEngineeringView.tsx');
 assert(/export const AiEngineeringView/.test(viewSrc), 'AiEngineeringView component exported');
 assert(viewSrc.includes('getAiEngineeringStatus') && viewSrc.includes('setAiAgentEnabled'), 'View uses status + toggle API');
 assert(viewSrc.includes('aiBuilder') && viewSrc.includes('supportAi') && viewSrc.includes('provider'), 'View renders support/builder/provider panels');
-assert(read('src/types.ts').includes("'ai_engineering'"), "ViewId union includes 'ai_engineering'");
-assert(/\|\s*'ai_engineering'/.test(read('src/types.ts')), 'AiEngineeringStatus type declared in types.ts');
-assert(read('src/lib/api.ts').includes('getAiEngineeringStatus'), 'api.getAiEngineeringStatus present');
-assert(read('src/lib/api.ts').includes('setAiAgentEnabled'), 'api.setAiAgentEnabled present');
-assert(read('src/components/Sidebar.tsx').includes("id: 'ai_engineering'"), 'Sidebar nav item (HQ section) present');
+assert(readTypes().includes("'ai_engineering'"), "ViewId union includes 'ai_engineering'");
+assert(/\|\s*'ai_engineering'/.test(readTypes()), 'AiEngineeringStatus type declared in types.ts');
+assert(readApi().includes('getAiEngineeringStatus'), 'api.getAiEngineeringStatus present');
+assert(readApi().includes('setAiAgentEnabled'), 'api.setAiAgentEnabled present');
+assert(read('src/components/shell/Sidebar.tsx').includes("id: 'ai_engineering'"), 'Sidebar nav item (HQ section) present');
 assert(read('src/App.tsx').includes('AiEngineeringView'), 'App.tsx lazy-wires the view');
-assert(read('src/components/Header.tsx').includes('ai_engineering:'), 'Header title map entry present');
+assert(read('src/components/shell/Header.tsx').includes('ai_engineering:'), 'Header title map entry present');
 const indexSrc = (['server/index.mjs','server/routes/auth-orgs.mjs','server/routes/marketplace.mjs','server/routes/notify-gateway.mjs','server/routes/sync-mobile.mjs','server/routes/ai-platform.mjs','server/routes/storefront.mjs','server/routes/entitlement-admin.mjs','server/routes/owner-console.mjs','server/routes/ai-provider.mjs','server/routes/notify-provider.mjs','server/routes/dev-center.mjs','server/routes/auto-parts.mjs','server/routes/pricing.mjs','server/routes/heritage-commerce.mjs','server/routes/heritage-clinic.mjs','server/routes/heritage-delivery.mjs','server/routes/heritage-bookstore.mjs','server/routes/heritage-school.mjs','server/routes/billing.mjs','server/routes/verticals.mjs','server/routes/bizflow-erp.mjs','server/routes/accountants.mjs','server/routes/clinics-extra.mjs','server/routes/ops.mjs'].map(p=>read(p)).join('\n'));
 assert(indexSrc.includes("app.get('/api/ai-engineering/status'"), 'GET /api/ai-engineering/status route present');
 assert(indexSrc.includes("app.patch('/api/ai-company/agents/:id'"), 'PATCH agent toggle route present');

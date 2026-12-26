@@ -99,7 +99,7 @@ function main() {
   assert(css.includes('text-wrap: balance'), 'Balanced heading wrapping (progressive enhancement)');
 
   console.log('\n3. PricingView — Reflow, Semantics, Targets');
-  const pv = read('src/components/PricingView.tsx');
+  const pv = read('src/components/organization/PricingView.tsx');
   assert(pv.includes('overflow-x-auto') && pv.includes('min-w-[620px]'), 'Comparison table scrolls horizontally at 375px instead of crushing');
   assert(pv.includes('sr-only') && pv.includes('مشمول') && pv.includes('غير مشمول'), 'Icon-only cells carry screen-reader text (not color/icon alone)');
   assert(pv.includes('min-h-[36px]'), 'Add-on chips have ≥36px touch targets');
@@ -107,7 +107,7 @@ function main() {
   assert(!/[\u{1F000}-\u{1FAFF}]/u.test(pv), 'No emoji pictographs in PricingView');
 
   console.log('\n4. LaunchCenter — Dense Tables at Small Widths');
-  const lc = read('src/components/LaunchCenterView.tsx');
+  const lc = read('src/components/platform/LaunchCenterView.tsx');
   assert(lc.includes('min-w-[640px]') && lc.includes('overflow-x-auto'), 'Finance table scrolls horizontally at 375px');
   assert(lc.includes('title={lang === \'ar\' ? r.orgNameAr'), 'Truncated tenant names expose full value via title (accessible truncation)');
 

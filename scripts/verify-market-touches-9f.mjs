@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { readApi, readTypes } from './_src-aggregate.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
@@ -30,17 +31,17 @@ assert(indexSrc.includes("app.get('/api/storefront/settings'"), 'public settings
 assert(indexSrc.includes("app.patch('/api/storefront/owner/settings'"), 'owner settings patch present');
 assert(indexSrc.includes("app.post('/api/storefront/owner/testimonials'"), 'testimonial create present');
 assert(indexSrc.includes("app.delete('/api/storefront/owner/testimonials/:id'"), 'testimonial delete present');
-assert(read('src/lib/api.ts').includes('getStorefrontSettings'), 'api.getStorefrontSettings present');
-assert(read('src/lib/api.ts').includes('updateOwnerStoreSettings'), 'api.updateOwnerStoreSettings present');
-const store9a = read('src/components/DevStoreView.tsx');
+assert(readApi().includes('getStorefrontSettings'), 'api.getStorefrontSettings present');
+assert(readApi().includes('updateOwnerStoreSettings'), 'api.updateOwnerStoreSettings present');
+const store9a = read('src/components/platform/DevStoreView.tsx');
 assert(store9a.includes('wa.me/'), 'Storefront builds wa.me links');
 assert(store9a.includes('أسئلة شائعة'), 'FAQ section present');
 assert(store9a.includes('testimonials'), 'Testimonials section wired');
 assert(!store9a.includes('المثبّت الموقّع') && !store9a.includes('installateur signé'), 'No fake "signed installer" claims remain');
 assert(store9a.includes("lang === 'fr' ? 'DA'"), 'Currency suffix localized (DA/DZD/دج)');
-const mpv = read('src/components/MyProgramsView.tsx');
+const mpv = read('src/components/portal/MyProgramsView.tsx');
 assert(mpv.includes('wa.me/') && mpv.includes('تحتاج مساعدة بشرية'), 'Customer account human-help strip present');
-const owner = read('src/components/OwnerLicensingView.tsx');
+const owner = read('src/components/portal/OwnerLicensingView.tsx');
 assert(owner.includes('قناة البيع البشرية'), 'Owner sales-channel panel present');
 assert(owner.includes('شهادات الزبائن'), 'Owner testimonials panel present');
 

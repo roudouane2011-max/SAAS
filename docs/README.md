@@ -58,6 +58,7 @@ Contributor conventions: [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 | [ADR-043-index-split](./adr/ADR-043-index-split.md) | Split server/index.mjs into Route Modules (Wave 11) | 2026-12-25 | Accepted |
 | [ADR-044-project-organization-quick-wins](./adr/ADR-044-project-organization-quick-wins.md) | Project Organization Quick Wins: Unified Verify Runner, Automated ZIP, Docs Layout (Wave 12A) | 2026-12-26 | Accepted |
 | [ADR-045-server-module-grouping](./adr/ADR-045-server-module-grouping.md) | Server Module Grouping + Seed Split (Wave 12B) | 2026-12-26 | Accepted |
+| [ADR-046-frontend-organization](./adr/ADR-046-frontend-organization.md) | Frontend Organization (Wave 12C) | 2026-12-26 | Accepted |
 
 ## Audits & runbooks
 

@@ -162,13 +162,13 @@ async function main() {
 
   console.log('\n8. Frontend Wiring (static)');
   const read = (p) => (existsSync(p) ? readFileSync(p, 'utf8') : '');
-  const pricingView = read('src/components/PricingView.tsx');
+  const pricingView = read('src/components/organization/PricingView.tsx');
   assert(pricingView.includes('createCheckoutIntent') && pricingView.includes('شهران مجاناً') && pricingView.includes('annualSavingsDzd'),
     'PricingView: real checkout intent + annual savings badges');
-  const billingView = read('src/components/VipBillingView.tsx');
+  const billingView = read('src/components/organization/VipBillingView.tsx');
   assert(billingView.includes('handlePayIntent') && billingView.includes('getCheckoutIntents') && billingView.includes('طلب اشتراك جاهز للدفع'),
     'VipBillingView: pending intent card + pay action');
-  assert(read('src/components/LaunchCenterView.tsx').includes('توفير سنوي'), 'Launch Center quote shows annual savings');
+  assert(read('src/components/platform/LaunchCenterView.tsx').includes('توفير سنوي'), 'Launch Center quote shows annual savings');
 
   console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===\n`);
   process.exit(failed ? 1 : 0);

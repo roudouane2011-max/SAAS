@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { readApi, readTypes } from './_src-aggregate.mjs';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
@@ -35,12 +36,12 @@ const clientSrc = read('src/lib/desktopActivation.ts');
 assert(clientSrc.includes('activateThisDevice') && clientSrc.includes('collectDeviceFingerprint'), 'desktopActivation client exports activation flow');
 assert(clientSrc.includes('device_fingerprint_material'), 'client asks Tauri for machine material');
 assert(read('src-tauri/src/lib.rs').includes('device_fingerprint_material'), 'Tauri command defined in lib.rs');
-assert(read('src/lib/api.ts').includes('activateProgramLicense'), 'api.activateProgramLicense present');
-assert(read('src/lib/api.ts').includes('getInstallerManifest'), 'api.getInstallerManifest present');
-const mpv = read('src/components/MyProgramsView.tsx');
+assert(readApi().includes('activateProgramLicense'), 'api.activateProgramLicense present');
+assert(readApi().includes('getInstallerManifest'), 'api.getInstallerManifest present');
+const mpv = read('src/components/portal/MyProgramsView.tsx');
 assert(mpv.includes('installerSha256') && mpv.includes('deviceFingerprintHint'), 'Customer account shows fingerprint + activation hint');
 assert(mpv.includes('بصمة SHA-256'), 'Downloads copy names the SHA-256 fingerprint (honest, no fake "signed")');
-assert(read('src/components/OwnerLicensingView.tsx').includes('installerSha256'), 'Owner editor carries installer SHA-256 field');
+assert(read('src/components/portal/OwnerLicensingView.tsx').includes('installerSha256'), 'Owner editor carries installer SHA-256 field');
 
 /* ---------------- 2. Unit — activation lifecycle + manifest ---------------- */
 console.log('\n2. Unit — fingerprint rules, binding lifecycle, token, manifest');

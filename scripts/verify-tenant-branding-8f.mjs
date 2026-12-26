@@ -5,6 +5,7 @@
  * (محل أمين للهواتف ≠ مدرسة النجاح) in UI + printed invoices & receipts
  */
 import { readFileSync, existsSync } from 'node:fs';
+import { readApi, readTypes } from './_src-aggregate.mjs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const TINY_PNG =
@@ -52,17 +53,17 @@ async function main() {
   console.log(`\n=== EL GOLEA CLOUD QA — Phase 8F Tenant Branding (logo/name/color) (${BASE_URL}) ===\n`);
 
   console.log('1. Frontend Wiring (static)');
-  const sidebar = read('src/components/Sidebar.tsx');
+  const sidebar = read('src/components/shell/Sidebar.tsx');
   assert(sidebar.includes('<TenantBrandMark'), 'Sidebar shows the TENANT mark (not generic emblem)');
-  const retail = read('src/components/RetailPosSuiteView.tsx');
+  const retail = read('src/components/commerce/RetailPosSuiteView.tsx');
   const logoUses = (retail.match(/settings\.logoDataUrl/g) || []).length;
   assert(logoUses >= 2, `Retail invoice prints tenant logo (thermal + A4, uses=${logoUses})`);
-  assert(read('src/components/SchoolsSuiteView.tsx').includes('settings.logoDataUrl'), 'School printable sheet prints tenant logo');
-  const studio = read('src/components/VipBrandStudioView.tsx');
+  assert(read('src/components/verticals/SchoolsSuiteView.tsx').includes('settings.logoDataUrl'), 'School printable sheet prints tenant logo');
+  const studio = read('src/components/portal/VipBrandStudioView.tsx');
   assert(studio.includes('handleLogoFile') && studio.includes('image/png'), 'Brand studio uploads + downscales logo');
   assert(studio.includes('primaryColorHex'), 'Brand studio edits brand color');
-  assert(read('src/components/TenantBrandMark.tsx').includes('primaryColorHex'), 'Monogram fallback uses brand color');
-  const types = read('src/types.ts');
+  assert(read('src/components/identity/TenantBrandMark.tsx').includes('primaryColorHex'), 'Monogram fallback uses brand color');
+  const types = readTypes();
   assert(types.includes('logoDataUrl?: string') && types.includes('primaryColorHex?: string'), 'Settings types carry logo + color');
 
   console.log('\n2. Health, Logins & Reset');

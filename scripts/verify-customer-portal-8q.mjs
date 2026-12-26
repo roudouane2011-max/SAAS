@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { getPlanLimits } from '../server/core/rbac.mjs';
 import { quoteForPlan } from '../server/services/pricing.mjs';
 import { getMySubscription } from '../server/services/customerPortal.mjs';
+import { readApi, readTypes } from './_src-aggregate.mjs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 
@@ -144,16 +145,16 @@ async function apiChecks() {
 
   console.log('\n6. Frontend Wiring (static)');
   const read = (p) => (existsSync(p) ? readFileSync(p, 'utf8') : '');
-  assert(read('src/components/Sidebar.tsx').includes("id: 'portal'") && read('src/components/Sidebar.tsx').includes('بوابة الزبون'), 'Sidebar: Customer Portal tab (badge 8Q)');
+  assert(read('src/components/shell/Sidebar.tsx').includes("id: 'portal'") && read('src/components/shell/Sidebar.tsx').includes('بوابة الزبون'), 'Sidebar: Customer Portal tab (badge 8Q)');
   assert(read('src/App.tsx').includes('CustomerPortalView'), 'App renders CustomerPortalView');
-  const view = read('src/components/CustomerPortalView.tsx');
+  const view = read('src/components/portal/CustomerPortalView.tsx');
   assert(view.includes('سجل فواتيري') && view.includes('تركيبة سعر اشتراكك') && view.includes('بوابة الزبون'), 'Portal view: hero, price breakdown, invoices sections');
   assert(view.includes('onRequireAuth') && view.includes('needsAuth'), 'Portal view: graceful sign-in state');
-  const pricing = read('src/components/PricingView.tsx');
+  const pricing = read('src/components/organization/PricingView.tsx');
   assert(pricing.includes('onRequireAuth') && pricing.includes('hasSessionToken'), 'PricingView: visitor funnel (sign-in guidance before checkout)');
   assert(read('src/App.tsx').includes('onRequireAuth={() => setAuthModalOpen(true)}'), 'App wires auth modal into pricing + portal');
-  assert(read('src/lib/api.ts').includes('/api/portal/my-subscription') && read('src/lib/api.ts').includes('hasSessionToken'), 'API client: portal endpoint + session probe');
-  assert(read('src/types.ts').includes('PortalSubscription'), 'Types: PortalSubscription shape');
+  assert(readApi().includes('/api/portal/my-subscription') && readApi().includes('hasSessionToken'), 'API client: portal endpoint + session probe');
+  assert(readTypes().includes('PortalSubscription'), 'Types: PortalSubscription shape');
 
   console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===\n`);
   process.exit(failed ? 1 : 0);

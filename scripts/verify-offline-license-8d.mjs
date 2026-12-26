@@ -76,7 +76,7 @@ async function main() {
   assert(licTs.includes('elgolea-offline-license-v1'), 'License persisted in device storage');
   assert(licTs.includes('OFFLINE_LICENSE_EXPIRED'), 'Expiry error contract present');
   assert(read('src/lib/offlineQueue.ts').includes('assertOfflineQueueAllowed()'), 'Queue enqueue is license-guarded');
-  assert(read('src/components/LaunchCenterView.tsx').includes('handleRenewLicense'), 'Launch Center exposes license renewal');
+  assert(read('src/components/platform/LaunchCenterView.tsx').includes('handleRenewLicense'), 'Launch Center exposes license renewal');
   assert(read('.env.example').includes('OFFLINE_LICENSE_SECRET'), '.env.example documents OFFLINE_LICENSE_SECRET');
 
   console.log('\n3. Health, Logins & Reset');

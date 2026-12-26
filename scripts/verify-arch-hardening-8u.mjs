@@ -17,6 +17,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generatePgSchema } from './generate-pg-schema.mjs';
+import { readApi, readTypes } from './_src-aggregate.mjs';
 
 const PORT = 3108;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -98,7 +99,7 @@ const lazyViews = [...appSrc.matchAll(/const\s+(\w+View)\s*=\s*lazy\(/g)].map((m
 assert(lazyViews.length >= 20, `Route views declared with React.lazy (${lazyViews.length} found)`);
 assert(appSrc.includes('<Suspense') && appSrc.includes('useState') && appSrc.includes('Suspense'), 'Suspense boundary wraps route rendering');
 assert(lazyViews.every((v) => !appSrc.includes(`import { ${v} } from './components/${v}'`)), 'No static imports remain for lazy views');
-assert(read('src/lib/api.ts').includes("fetch('/api/cloud/schema-sql', { headers: buildHeaders() })"), 'Frontend schema viewer sends auth headers');
+assert(readApi().includes("fetch('/api/cloud/schema-sql', { headers: buildHeaders() })"), 'Frontend schema viewer sends auth headers');
 
 const assetsDir = 'dist/assets';
 assert(existsSync(assetsDir), 'dist/assets exists (run npm run build first)');

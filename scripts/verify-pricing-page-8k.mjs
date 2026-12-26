@@ -140,13 +140,13 @@ async function main() {
 
   console.log('\n6. Frontend Wiring (static)');
   const read = (p) => (existsSync(p) ? readFileSync(p, 'utf8') : '');
-  const view = read('src/components/PricingView.tsx');
+  const view = read('src/components/organization/PricingView.tsx');
   assert(view.includes('api.getPublicProducts') && view.includes('api.quotePublicPricing') && view.includes('api.recommendPlan'),
     'PricingView calls catalog + quote + advisor APIs');
   assert(view.includes('كل المزايا') && view.includes('مستشار الخطة الذكي') && view.includes('حاسبة السعر'),
     'PricingView renders comparison + advisor + calculator sections');
   assert(read('src/App.tsx').includes("activeTab === 'pricing'"), 'App routes the pricing tab');
-  assert(read('src/components/Sidebar.tsx').includes("id: 'pricing'"), 'Sidebar exposes pricing page');
+  assert(read('src/components/shell/Sidebar.tsx').includes("id: 'pricing'"), 'Sidebar exposes pricing page');
 
   console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===\n`);
   process.exit(failed ? 1 : 0);
