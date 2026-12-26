@@ -41,6 +41,8 @@ const SaasRoadmapView = lazy(() => import('./components/organization/SaasRoadmap
 const VipBrandStudioView = lazy(() => import('./components/portal/VipBrandStudioView').then((m) => ({ default: m.VipBrandStudioView })));
 import { VipMemberModal } from './components/identity/VipMemberModal';
 import { VipAuthModal } from './components/identity/VipAuthModal';
+const StorefrontView = lazy(() => import('./components/storefront/StorefrontView').then((m) => ({ default: m.StorefrontView })));
+import { getCurrentHostMode } from './lib/hostMode';
 
 export default function App() {
   const [state, setState] = useState<AppState | null>(null);
@@ -71,6 +73,10 @@ export default function App() {
     setThemeMode(mode);
   }, []);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  // Wave 14A — dual interface: apex/www hosts (or /store) serve the public
+  // storefront to guests; everyone else lands on the platform (ADR-049).
+  const hostMode = getCurrentHostMode();
+  const [forcePlatform, setForcePlatform] = useState(false);
   // Phase 8T: sign-in gate shown when boot is rejected (production mode
   // disables the instant-demo fallback, so /api/state answers 401).
   const [gateEmail, setGateEmail] = useState('');
@@ -299,6 +305,17 @@ export default function App() {
   }
 
   if (error || !state) {
+    if (hostMode === 'storefront' && !forcePlatform) {
+      return (
+        <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-sm" style={{ color: 'var(--text-muted)' }}>جارٍ تحميل المتجر…</div>}>
+          <StorefrontView
+            lang="ar"
+            onEnterPlatform={() => setForcePlatform(true)}
+            onToast={showToast}
+          />
+        </Suspense>
+      );
+    }
     const needsAuth = /401|authentication|sign in/i.test(error || '');
     return (
       <div
@@ -338,6 +355,18 @@ export default function App() {
           </button>
         )}
       </div>
+    );
+  }
+
+  if (hostMode === 'storefront' && !forcePlatform && state && !state.auth.isAuthenticated) {
+    return (
+      <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-sm" style={{ color: 'var(--text-muted)' }}>جارٍ تحميل المتجر…</div>}>
+        <StorefrontView
+          lang={state.settings.language}
+          onEnterPlatform={() => setForcePlatform(true)}
+          onToast={showToast}
+        />
+      </Suspense>
     );
   }
 
