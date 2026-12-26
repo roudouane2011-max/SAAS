@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/Node.js-%E2%89%A520-5FA04E?style=flat-square&logo=node.js&logoColor=white" alt="Node.js >= 20" />
   <img src="https://img.shields.io/badge/React-18.3-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 18.3" />
   <img src="https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 5.7" />
-  <img src="https://img.shields.io/badge/verification-44%20suites-8250df?style=flat-square" alt="44 verification suites" />
+  <img src="https://img.shields.io/badge/verification-45%20suites-8250df?style=flat-square" alt="44 verification suites" />
   <img src="https://img.shields.io/badge/license-private-lightgrey?style=flat-square" alt="Private repository" />
 </p>
 
@@ -47,6 +47,7 @@ The platform ships as a **web app (PWA)**, an optional **Windows desktop shell (
 - Strict **multi-tenant isolation** enforced server-side on every route (`403` on cross-tenant access), multi-organization membership, and multi-branch support
 - **RBAC** — 7 roles × 13 permissions, an append-only **audit log**, and a full subscription lifecycle (`trial → active → suspended (402 read-only)`)
 - **Entitlement engine** — paid/trial derivation, permanent trial registry (account + phone + device), and HQ grant/enforce controls
+- **Dual interface** — public storefront on the apex domain (products, pricing, trials) and the private control plane on `cloud.*`, from one deployment (Wave 14A)
 - Country-ready legal identity (`NIF / RC / NIS / AI / TVA`), timezone and tax configuration for `DZ / MA / TN / FR / AE / US`
 
 ### 🛒 App Marketplace & Licensing
@@ -203,7 +204,7 @@ Defaults work out of the box (`PORT=3000`, `HOST=0.0.0.0`). For production copy 
 
 ## 🧪 Verification
 
-The project is guarded by **44 automated verification suites** (source assertions + live HTTP flows against a throwaway server), run locally and in CI:
+The project is guarded by **45 automated verification suites** (source assertions + live HTTP flows against a throwaway server), run locally and in CI:
 
 ```bash
 npm run verify     # full battery — 44/44 suites
@@ -246,7 +247,7 @@ data/                  runtime store (created on first boot, git-ignored)
 
 ## 🤝 Contributing
 
-Private repository. Work happens in wave branches (`arena/*`) through pull requests; CI (`verify`) must pass and `npm run verify` stay at **44/44** before merge. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+Private repository. Work happens in wave branches (`arena/*`) through pull requests; CI (`verify`) must pass and `npm run verify` stay at **45/45** before merge. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## 🔒 License
 
