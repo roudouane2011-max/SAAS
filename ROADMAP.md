@@ -355,3 +355,10 @@
 - **الاختبارات**: `tsc` نظيف؛ بناء نظيف بنفس الحزمة؛ المعاينة تخدم الوحدات الجديدة (200)؛ **`npm run verify` ‏44/44**.
 - **التالي (13B)**: ‏`RetailPosSuiteView` و`CommerceProHubView` وأقسام Launch المتبقية بنفس النمط.
 
+#### Wave 13B — تفكيك العروض الضخمة (التجارة + بقية Launch): ✅ منجز
+- **المنطلق**: إتمام برنامج العروض الضخمة بنفس قاعدة 13A (الحالة في الأب، الأقسام أبناء حرفيون). توثيق `ADR-048`.
+- **`CommerceProHubView` ‏1591→506**: خمسة تبويبات تحت `proHub/` — تستدعي `api` مضمّنة عبر `runAction` الأب فتستلمها مع حالات النماذج والقوائم المشتقة.
+- **`RetailPosSuiteView` ‏1659→861**: خمسة مكونات تحت `retail/` ‏(Pos/Catalog/QuotesPurchases/Analytics/PrintInvoiceModal) + ‏`verticalIcon.tsx` + ‏`posTypes.ts` بأنواع النماذج الأربعة المستخرجة من مهيئات `useState`.
+- **`LaunchCenterView` ‏1320→675**: الأقسام الخمسة المتبقية (Pilots/NotifyGateway/PwaSync/AiCompany/Finance) — الأب صار حالة + تحميل بيانات + تركيب أقسام فقط.
+- **الاختبارات**: `tsc` نظيف؛ بناء نظيف بنفس الحزمة؛ **`npm run verify` ‏44/44** (جناح 8f يقرأ `RetailPosSuiteView` التجميعي؛ أجنحة Launch من 13A لم تحتج تغييرًا).
+
