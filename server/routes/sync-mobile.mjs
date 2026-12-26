@@ -1,10 +1,10 @@
 // Wave 11 — sync-mobile routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
-import { readStore, writeStore } from '../db.mjs';
-import { computeSubscriptionLifecycle } from '../rbac.mjs';
-import { recordAudit } from '../audit.mjs';
-import { ensureSyncStore, pushSyncOperations, getSyncStatus, SYNC_OPERATION_KINDS } from '../offlineSync.mjs';
-import { issueOfflineLicense } from '../offlineLicense.mjs';
+import { readStore, writeStore } from '../core/db.mjs';
+import { computeSubscriptionLifecycle } from '../core/rbac.mjs';
+import { recordAudit } from '../core/audit.mjs';
+import { ensureSyncStore, pushSyncOperations, getSyncStatus, SYNC_OPERATION_KINDS } from '../sync/offlineSync.mjs';
+import { issueOfflineLicense } from '../sync/offlineLicense.mjs';
 
 export function registerSyncMobileRoutes(app, ctx) {
   const { getClientIp, authorizeRequest, getOrgApps, buildHydratedResponse } = ctx;

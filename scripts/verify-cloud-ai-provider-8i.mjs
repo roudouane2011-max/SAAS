@@ -7,7 +7,7 @@
  */
 import { createServer } from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
-import { getEffectiveProviderConfig, getPublicAiProviderConfig } from '../server/aiProvider.mjs';
+import { getEffectiveProviderConfig, getPublicAiProviderConfig } from '../server/services/aiProvider.mjs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const STUB_PORT = 3199;
@@ -80,7 +80,7 @@ async function main() {
   assert(pub.apiKeyMasked === '••••3456' && !JSON.stringify(pub).includes('k123456'), 'Public view masks key (••••last4 only)');
 
   console.log('\n2. Static Wiring');
-  const adapters = read('server/aiProvider.mjs');
+  const adapters = read('server/services/aiProvider.mjs');
   assert(adapters.includes('/chat/completions') && adapters.includes('/v1/messages') && adapters.includes(':generateContent'), 'Three provider adapters present');
   const launch = read('src/components/LaunchCenterView.tsx');
   assert(launch.includes('مزود الذكاء السحابي'), 'Launch Center exposes cloud provider panel');

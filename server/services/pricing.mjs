@@ -14,7 +14,7 @@
  * tenant and promo codes from the Launch Center — values live in ONE catalog
  * here and are trivially tunable by the owner.
  */
-import { PLAN_LIMITS, getPlanLimits } from './rbac.mjs';
+import { PLAN_LIMITS, getPlanLimits } from '../core/rbac.mjs';
 
 /** Annual billing charges this many months (2 months free vs monthly×12). */
 export const ANNUAL_BILLING_MONTHS = 10;

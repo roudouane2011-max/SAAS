@@ -38,14 +38,14 @@ assert(read('src/components/Header.tsx').includes('dev_store:'), 'Header title e
 const indexSrc = (['server/index.mjs','server/routes/auth-orgs.mjs','server/routes/marketplace.mjs','server/routes/notify-gateway.mjs','server/routes/sync-mobile.mjs','server/routes/ai-platform.mjs','server/routes/storefront.mjs','server/routes/entitlement-admin.mjs','server/routes/owner-console.mjs','server/routes/ai-provider.mjs','server/routes/notify-provider.mjs','server/routes/dev-center.mjs','server/routes/auto-parts.mjs','server/routes/pricing.mjs','server/routes/heritage-commerce.mjs','server/routes/heritage-clinic.mjs','server/routes/heritage-delivery.mjs','server/routes/heritage-bookstore.mjs','server/routes/heritage-school.mjs','server/routes/billing.mjs','server/routes/verticals.mjs','server/routes/bizflow-erp.mjs','server/routes/accountants.mjs','server/routes/clinics-extra.mjs','server/routes/ops.mjs'].map(p=>read(p)).join('\n'));
 assert(indexSrc.includes("app.get('/api/storefront/programs'"), 'Public catalog route present');
 assert(indexSrc.includes("app.post('/api/storefront/programs/:id/trial'"), 'Trial route present');
-assert(read('server/db.mjs').includes("'storePrograms'") && read('server/db.mjs').includes("'programLicenses'"), 'db.mjs preserves both collections');
-assert(read('server/seed.mjs').includes('programLicenses: []'), 'seed.mjs initializes collections');
-const sfSrc = read('server/storefront.mjs');
+assert(read('server/core/db.mjs').includes("'storePrograms'") && read('server/core/db.mjs').includes("'programLicenses'"), 'db.mjs preserves both collections');
+assert((['server/core/seed.mjs','server/core/seed/tenants.mjs','server/core/seed/plans-ops.mjs','server/core/seed/commerce.mjs','server/core/seed/school.mjs','server/core/seed/accounting.mjs','server/core/seed/clinic.mjs','server/core/seed/delivery-market.mjs','server/core/seed/platform.mjs'].map(p=>read(p)).join('\n')).includes('programLicenses: []'), 'seed.mjs initializes collections');
+const sfSrc = read('server/services/storefront.mjs');
 assert(sfSrc.includes('export const TRIAL_DAYS = 14'), 'Trial length is 14 days');
 
 /* ---------------- 2. Unit — catalog + trial logic ---------------- */
 console.log('\n2. Unit — catalog seeding + trial licensing rules');
-const sf = await import('../server/storefront.mjs');
+const sf = await import('../server/services/storefront.mjs');
 
 const store = {};
 assert(sf.ensureStorefrontStore(store) === true, 'First ensure seeds the catalog');

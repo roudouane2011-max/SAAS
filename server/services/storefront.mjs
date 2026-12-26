@@ -18,7 +18,7 @@
  * source, endsAt).
  */
 
-import { issueOfflineLicense, OFFLINE_GRACE_DAYS } from './offlineLicense.mjs';
+import { issueOfflineLicense, OFFLINE_GRACE_DAYS } from '../sync/offlineLicense.mjs';
 import { normalizeAlgerianPhone } from './launchCenter.mjs';
 
 export const TRIAL_DAYS = 14;

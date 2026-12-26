@@ -40,7 +40,7 @@ assert(indexSrc.includes("app.post('/api/storefront/licenses/:id/transfer'"), 'd
 
 /* ---------------- 2. Unit — license + device rules ---------------- */
 console.log('\n2. Unit — license reading, effective status, device rules');
-const sf = await import('../server/storefront.mjs');
+const sf = await import('../server/services/storefront.mjs');
 assert(sf.LICENSE_TRANSFER_LIMIT === 3, 'Transfer limit is 3');
 
 const store = {};

@@ -17,8 +17,8 @@
  *   - google:            POST {base}/v1beta/models/{model}:generateContent (x-goog-api-key)
  */
 
-import { assertSafeProviderUrl, assertSafeProviderUrlSyntax } from './providerUrl.mjs';
-import { decryptSecret, encryptSecret, secretsEncryptionEnabled } from './secretsCrypto.mjs';
+import { assertSafeProviderUrl, assertSafeProviderUrlSyntax } from '../security/providerUrl.mjs';
+import { decryptSecret, encryptSecret, secretsEncryptionEnabled } from '../security/secretsCrypto.mjs';
 
 export const AI_PROVIDERS = ['openai-compatible', 'anthropic', 'google'];
 export const AI_PROVIDER_NONE = 'none';

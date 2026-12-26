@@ -1,4 +1,4 @@
-import { normalizeAlgerianPhone } from './launchCenter.mjs';
+import { normalizeAlgerianPhone } from '../services/launchCenter.mjs';
 
 /**
  * EL GOLEA CLOUD — Wave 10: server-derived entitlement (single source).

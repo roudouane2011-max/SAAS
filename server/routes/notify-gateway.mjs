@@ -1,8 +1,8 @@
 // Wave 11 — notify-gateway routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
-import { readStore, writeStore } from '../db.mjs';
-import { recordAudit } from '../audit.mjs';
-import { getChannelsConfig, NOTIFICATION_TEMPLATES, renderNotificationTemplate, buildWaMeLink, normalizeAlgerianPhone as normalizePhoneForNotify, ensureNotificationsStore, addSuppression, dispatchNotification, listOutboxForTenant } from '../notifications.mjs';
+import { readStore, writeStore } from '../core/db.mjs';
+import { recordAudit } from '../core/audit.mjs';
+import { getChannelsConfig, NOTIFICATION_TEMPLATES, renderNotificationTemplate, buildWaMeLink, normalizeAlgerianPhone as normalizePhoneForNotify, ensureNotificationsStore, addSuppression, dispatchNotification, listOutboxForTenant } from '../services/notifications.mjs';
 
 export function registerNotifyGatewayRoutes(app, ctx) {
   const { getClientIp, authorizeRequest } = ctx;

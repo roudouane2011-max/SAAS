@@ -30,6 +30,7 @@ node scripts/verify-<slug>-<wave>.mjs       # a single suite (needs :3097 or its
 - New HTTP surface goes in `server/routes/<group>.mjs` as `registerXRoutes(app, ctx)`, mounted from `server/index.mjs` **in original order** (registration order is behavior).
 - Route modules import domain modules directly (`../billing.mjs` etc.); preamble helpers/state arrive via `routeCtx` destructuring. Never reach into `index.mjs` scope.
 - Preamble stays lean: app setup, middleware, shared helpers, scheduler, boot.
+- Domain/platform modules live in `server/core|services|domain|security|sync/` (Wave 12B); seed data slices live in `server/core/seed/` composed by `server/core/seed.mjs`.
 
 ## Decisions & roadmap
 

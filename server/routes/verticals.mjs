@@ -1,8 +1,8 @@
 // Wave 11 — verticals routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
-import { readStore, writeStore, computeSummaryMetrics, filterByTenant, getTenantSettings } from '../db.mjs';
-import { recordAudit } from '../audit.mjs';
-import { VALID_SHOP_VERTICALS, SHOP_VERTICAL_META, computeCommerceAnalytics, recordStockMovement, createInstallmentPlan } from '../commerce.mjs';
+import { readStore, writeStore, computeSummaryMetrics, filterByTenant, getTenantSettings } from '../core/db.mjs';
+import { recordAudit } from '../core/audit.mjs';
+import { VALID_SHOP_VERTICALS, SHOP_VERTICAL_META, computeCommerceAnalytics, recordStockMovement, createInstallmentPlan } from '../domain/commerce.mjs';
 
 export function registerVerticalsRoutes(app, ctx) {
   const { getClientIp, pushActivity, authorizeRequest, assertSameTenantOrHq, assertAppProvisioned } = ctx;

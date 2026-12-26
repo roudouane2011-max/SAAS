@@ -1,12 +1,12 @@
 // Wave 11 — heritage-bookstore routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
-import { readStore, writeStore } from '../db.mjs';
-import { recordAudit } from '../audit.mjs';
-import { formatArabicTafqeet } from '../phase6Suite.mjs';
-import { normalizeAlgerianMobile } from '../clinicProSuite.mjs';
-import { findWilaya } from '../deliveryWassalni.mjs';
-import { ensureMarketProStore, buildMarketOverview, computeMarketLinePrice, computeDlcStatus, randomMarketId, genMarketCode } from '../bookstoreMarketSuite.mjs';
-import { applyMarketQuickSale } from '../offlineSync.mjs';
+import { readStore, writeStore } from '../core/db.mjs';
+import { recordAudit } from '../core/audit.mjs';
+import { formatArabicTafqeet } from '../domain/phase6Suite.mjs';
+import { normalizeAlgerianMobile } from '../domain/clinicProSuite.mjs';
+import { findWilaya } from '../domain/deliveryWassalni.mjs';
+import { ensureMarketProStore, buildMarketOverview, computeMarketLinePrice, computeDlcStatus, randomMarketId, genMarketCode } from '../domain/bookstoreMarketSuite.mjs';
+import { applyMarketQuickSale } from '../sync/offlineSync.mjs';
 
 export function registerHeritageBookstoreRoutes(app, ctx) {
   const { getClientIp, authorizeRequest, buildHydratedResponse } = ctx;

@@ -29,8 +29,8 @@ const indexSrc = (['server/index.mjs','server/routes/auth-orgs.mjs','server/rout
 assert(indexSrc.includes("app.post('/api/storefront/licenses/activate'"), 'activate route present');
 assert(indexSrc.includes("app.get('/api/storefront/programs/:id/installer'"), 'installer manifest route present');
 assert(indexSrc.includes('storefront.license_activated'), 'activation audit action wired');
-assert(read('server/storefront.mjs').includes('activateProgramLicense'), 'activateProgramLicense in storefront.mjs');
-assert(read('server/offlineLicense.mjs').includes('deviceFingerprint'), '8D token payload carries fingerprint (additive)');
+assert(read('server/services/storefront.mjs').includes('activateProgramLicense'), 'activateProgramLicense in storefront.mjs');
+assert(read('server/sync/offlineLicense.mjs').includes('deviceFingerprint'), '8D token payload carries fingerprint (additive)');
 const clientSrc = read('src/lib/desktopActivation.ts');
 assert(clientSrc.includes('activateThisDevice') && clientSrc.includes('collectDeviceFingerprint'), 'desktopActivation client exports activation flow');
 assert(clientSrc.includes('device_fingerprint_material'), 'client asks Tauri for machine material');
@@ -44,8 +44,8 @@ assert(read('src/components/OwnerLicensingView.tsx').includes('installerSha256')
 
 /* ---------------- 2. Unit — activation lifecycle + manifest ---------------- */
 console.log('\n2. Unit — fingerprint rules, binding lifecycle, token, manifest');
-const sf = await import('../server/storefront.mjs');
-const { verifyOfflineLicense } = await import('../server/offlineLicense.mjs');
+const sf = await import('../server/services/storefront.mjs');
+const { verifyOfflineLicense } = await import('../server/sync/offlineLicense.mjs');
 const code = (fn) => { try { fn(); return ''; } catch (e) { return e.code || ''; } };
 const FP_A = 'a'.repeat(64);
 const FP_B = 'b'.repeat(64);

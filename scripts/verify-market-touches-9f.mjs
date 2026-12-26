@@ -46,7 +46,7 @@ assert(owner.includes('شهادات الزبائن'), 'Owner testimonials panel 
 
 /* ---------------- 2. Unit — settings + testimonials ---------------- */
 console.log('\n2. Unit — Algerian number normalization, settings, testimonials');
-const sf = await import('../server/storefront.mjs');
+const sf = await import('../server/services/storefront.mjs');
 const code = (fn) => { try { fn(); return ''; } catch (e) { return e.code || ''; } };
 const store = {};
 sf.ensureStorefrontStore(store);

@@ -4,7 +4,7 @@
  *
  * `database/schema.sql` is the SINGLE SOURCE OF TRUTH for the PostgreSQL
  * schema (it is what Docker applies via docker-entrypoint-initdb.d).
- * This script regenerates `server/schema.pg.mjs` (the Drizzle mirror used
+ * This script regenerates `server/core/schema.pg.mjs` (the Drizzle mirror used
  * by pg-store.mjs) from it, so the two can never drift:
  *
  *   node scripts/generate-pg-schema.mjs
@@ -156,7 +156,7 @@ const isMain = process.argv[1] && import.meta.url === `file://${process.argv[1]}
 if (isMain) {
   const sqlText = readFileSync(join(ROOT, 'database/schema.sql'), 'utf-8');
   const generated = generatePgSchema(sqlText);
-  const outPath = join(ROOT, 'server/schema.pg.mjs');
+  const outPath = join(ROOT, 'server/core/schema.pg.mjs');
   writeFileSync(outPath, generated, 'utf-8');
   console.log(`Wrote ${outPath} (${generated.length} bytes, ${parseTables(sqlText).length} tables)`);
 }

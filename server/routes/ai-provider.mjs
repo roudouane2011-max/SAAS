@@ -1,8 +1,8 @@
 // Wave 11 — ai-provider routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
-import { writeStore } from '../db.mjs';
-import { recordAudit } from '../audit.mjs';
-import { AI_PROVIDERS, PROVIDER_DEFAULTS, ensureAiProviderStore, getEffectiveProviderConfig, getPublicAiProviderConfig, saveAiProviderConfig, clearAiProviderConfig, callAiProvider } from '../aiProvider.mjs';
+import { writeStore } from '../core/db.mjs';
+import { recordAudit } from '../core/audit.mjs';
+import { AI_PROVIDERS, PROVIDER_DEFAULTS, ensureAiProviderStore, getEffectiveProviderConfig, getPublicAiProviderConfig, saveAiProviderConfig, clearAiProviderConfig, callAiProvider } from '../services/aiProvider.mjs';
 
 export function registerAiProviderRoutes(app, ctx) {
   const { getClientIp, requireAiCompanyHq } = ctx;

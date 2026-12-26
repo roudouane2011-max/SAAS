@@ -16,7 +16,7 @@ import {
   recordCoreReturn,
   resolveSupersession,
   searchAutoParts,
-} from '../server/autoPartsSuite.mjs';
+} from '../server/domain/autoPartsSuite.mjs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 

@@ -10,7 +10,7 @@ import {
   getDevCenterOverview,
   listDevAudit,
   sanitizeStoreForBackup,
-} from '../server/devCenter.mjs';
+} from '../server/services/devCenter.mjs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 

@@ -14,7 +14,7 @@ import {
   saveNotifyChannelConfig,
   sendEmailMessage,
   sendSmsMessage,
-} from '../server/notifyProvider.mjs';
+} from '../server/services/notifyProvider.mjs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 
@@ -302,7 +302,7 @@ async function main() {
   assert(view.includes('getNotifyProviderConfig') && view.includes('handleSaveNotifyChannel') && view.includes('handleTestNotifyChannel'), 'LaunchCenter: load/save/test handlers wired');
   assert(read('src/lib/api.ts').includes('saveNotifyChannelConfig') && read('src/lib/api.ts').includes('/api/notify-provider/'), 'API client: notify-provider endpoints');
   assert(read('src/types.ts').includes('NotifyProviderPublicConfig'), 'Types: NotifyProviderPublicConfig (secret-safe shape)');
-  assert(read('server/notifications.mjs').includes("NOTIFICATION_CHANNELS = ['whatsapp', 'sms', 'email']"), 'Gateway: email channel joined whatsapp/sms');
+  assert(read('server/services/notifications.mjs').includes("NOTIFICATION_CHANNELS = ['whatsapp', 'sms', 'email']"), 'Gateway: email channel joined whatsapp/sms');
 
   httpStub.close();
   smtpStub.close();

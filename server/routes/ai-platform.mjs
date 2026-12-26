@@ -1,10 +1,10 @@
 // Wave 11 — ai-platform routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
-import { readStore, writeStore, getTenantSettings } from '../db.mjs';
-import { recordAudit } from '../audit.mjs';
-import { answerSupportQuestion, createSupportTicket, listSupportTickets, updateSupportTicket, ensureSupportStore, getKnowledgeBaseSize } from '../supportAi.mjs';
-import { ensureAiAgents, runAgentCycle, listAiFindings, updateAiFinding, ensureAiCompanyStore, enrichFindingsWithAi, setAgentEnabled, summarizeAgents, getAgentScheduleConfig } from '../aiCompany.mjs';
-import { ensureAiProviderStore, getEffectiveProviderConfig, getPublicAiProviderConfig } from '../aiProvider.mjs';
+import { readStore, writeStore, getTenantSettings } from '../core/db.mjs';
+import { recordAudit } from '../core/audit.mjs';
+import { answerSupportQuestion, createSupportTicket, listSupportTickets, updateSupportTicket, ensureSupportStore, getKnowledgeBaseSize } from '../services/supportAi.mjs';
+import { ensureAiAgents, runAgentCycle, listAiFindings, updateAiFinding, ensureAiCompanyStore, enrichFindingsWithAi, setAgentEnabled, summarizeAgents, getAgentScheduleConfig } from '../services/aiCompany.mjs';
+import { ensureAiProviderStore, getEffectiveProviderConfig, getPublicAiProviderConfig } from '../services/aiProvider.mjs';
 
 export function registerAiPlatformRoutes(app, ctx) {
   const { getClientIp, authorizeRequest, requireAiCompanyHq } = ctx;

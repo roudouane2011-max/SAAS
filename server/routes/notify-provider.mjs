@@ -1,8 +1,8 @@
 // Wave 11 — notify-provider routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
-import { readStore, writeStore } from '../db.mjs';
-import { recordAudit } from '../audit.mjs';
-import { NOTIFY_CHANNELS, ensureNotifyStore, getPublicNotifyConfig, saveNotifyChannelConfig, clearNotifyChannel, testNotifyChannel } from '../notifyProvider.mjs';
+import { readStore, writeStore } from '../core/db.mjs';
+import { recordAudit } from '../core/audit.mjs';
+import { NOTIFY_CHANNELS, ensureNotifyStore, getPublicNotifyConfig, saveNotifyChannelConfig, clearNotifyChannel, testNotifyChannel } from '../services/notifyProvider.mjs';
 
 export function registerNotifyProviderRoutes(app, ctx) {
   const { getClientIp, authorizeRequest } = ctx;

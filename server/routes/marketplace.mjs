@@ -1,13 +1,13 @@
 // Wave 11 — marketplace routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
-import { readStore, writeStore, filterByTenant, getTenantSettings, saveTenantSettings } from '../db.mjs';
-import { createSignedToken, extractAuthContext } from '../auth.mjs';
-import { recordAudit } from '../audit.mjs';
-import { getDatabaseStatus, syncStoreToPostgres } from '../pg-store.mjs';
-import { VALID_SHOP_VERTICALS, SHOP_VERTICAL_META, createStarterProductsForVertical } from '../commerce.mjs';
-import { VALID_REPORT_DATASETS, VALID_REPORT_GROUPS, VALID_REPORT_METRICS, VALID_WORKFLOW_TRIGGERS, VALID_WORKFLOW_ACTIONS, generateNoCodeBlueprint, getVerticalBundleSpec, executeCustomReport, executeWorkflowRule } from '../aiBuilder.mjs';
-import { syncTenantOperationalNotifications, pushTenantNotification, buildSaasSubscriptionInvoice, computeOnboardingChecklistScore, buildAcerDiagnostics, buildTenantBackupSnapshot } from '../opsLaunch.mjs';
-import { ensureLaunchStore, buildLaunchReadiness, pilotSummary, getPilotsForView, createLaunchPilot, updateLaunchPilot, getPilotOpsForView } from '../launchCenter.mjs';
+import { readStore, writeStore, filterByTenant, getTenantSettings, saveTenantSettings } from '../core/db.mjs';
+import { createSignedToken, extractAuthContext } from '../core/auth.mjs';
+import { recordAudit } from '../core/audit.mjs';
+import { getDatabaseStatus, syncStoreToPostgres } from '../core/pg-store.mjs';
+import { VALID_SHOP_VERTICALS, SHOP_VERTICAL_META, createStarterProductsForVertical } from '../domain/commerce.mjs';
+import { VALID_REPORT_DATASETS, VALID_REPORT_GROUPS, VALID_REPORT_METRICS, VALID_WORKFLOW_TRIGGERS, VALID_WORKFLOW_ACTIONS, generateNoCodeBlueprint, getVerticalBundleSpec, executeCustomReport, executeWorkflowRule } from '../services/aiBuilder.mjs';
+import { syncTenantOperationalNotifications, pushTenantNotification, buildSaasSubscriptionInvoice, computeOnboardingChecklistScore, buildAcerDiagnostics, buildTenantBackupSnapshot } from '../services/opsLaunch.mjs';
+import { ensureLaunchStore, buildLaunchReadiness, pilotSummary, getPilotsForView, createLaunchPilot, updateLaunchPilot, getPilotOpsForView } from '../services/launchCenter.mjs';
 
 export function registerMarketplaceRoutes(app, ctx) {
   const { getClientIp, authorizeRequest, assertSameTenantOrHq, getOrgApps, assertAppProvisioned, buildSyncPlatformOverview, buildHydratedResponse, provisionNewOrganization } = ctx;

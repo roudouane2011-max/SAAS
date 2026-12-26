@@ -1,9 +1,9 @@
 // Wave 11 — heritage-commerce routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
-import { readStore, writeStore, filterByTenant } from '../db.mjs';
-import { recordAudit } from '../audit.mjs';
-import { ensurePhase6Store, formatArabicTafqeet, getFlexyOperatorsForTenant, computeZakatPreview, getSupermarketRadar, generateCode, randomId } from '../phase6Suite.mjs';
-import { recordStockMovement } from '../commerce.mjs';
+import { readStore, writeStore, filterByTenant } from '../core/db.mjs';
+import { recordAudit } from '../core/audit.mjs';
+import { ensurePhase6Store, formatArabicTafqeet, getFlexyOperatorsForTenant, computeZakatPreview, getSupermarketRadar, generateCode, randomId } from '../domain/phase6Suite.mjs';
+import { recordStockMovement } from '../domain/commerce.mjs';
 
 export function registerHeritageCommerceRoutes(app, ctx) {
   const { getClientIp, authorizeRequest, assertSameTenantOrHq, buildHydratedResponse } = ctx;

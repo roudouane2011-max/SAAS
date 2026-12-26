@@ -57,6 +57,7 @@ Contributor conventions: [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 | [ADR-042-post-audit-security-corrections](./adr/ADR-042-post-audit-security-corrections.md) | Post-Audit Security Corrections: Proxy-Header Trust, Stripe Scheme Downgrade, Caddy CSP Hash (Wave 10.1) | 2026-12-25 | Accepted |
 | [ADR-043-index-split](./adr/ADR-043-index-split.md) | Split server/index.mjs into Route Modules (Wave 11) | 2026-12-25 | Accepted |
 | [ADR-044-project-organization-quick-wins](./adr/ADR-044-project-organization-quick-wins.md) | Project Organization Quick Wins: Unified Verify Runner, Automated ZIP, Docs Layout (Wave 12A) | 2026-12-26 | Accepted |
+| [ADR-045-server-module-grouping](./adr/ADR-045-server-module-grouping.md) | Server Module Grouping + Seed Split (Wave 12B) | 2026-12-26 | Accepted |
 
 ## Audits & runbooks
 

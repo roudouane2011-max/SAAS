@@ -1,7 +1,7 @@
 // Wave 11 — accountants routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
-import { readStore, writeStore, computeSummaryMetrics, filterByTenant } from '../db.mjs';
-import { recordAudit } from '../audit.mjs';
+import { readStore, writeStore, computeSummaryMetrics, filterByTenant } from '../core/db.mjs';
+import { recordAudit } from '../core/audit.mjs';
 
 export function registerAccountantsRoutes(app, ctx) {
   const { getClientIp, pushActivity, authorizeRequest, assertSameTenantOrHq } = ctx;

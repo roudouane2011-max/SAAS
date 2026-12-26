@@ -1,11 +1,11 @@
 // Wave 11 — auth-orgs routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
 import { default as path } from 'node:path';
-import { readStore, writeStore, getTenantSettings, saveTenantSettings } from '../db.mjs';
-import { hashPassword, verifyPassword, createSignedToken, extractAuthContext, getUserAccessibleOrganizations, loginRateLimitKey, checkLoginRateLimit, recordLoginFailure, clearLoginFailures, LOGIN_EMAIL_FAILURE_LIMIT, bumpTokenVersion } from '../auth.mjs';
-import { ROLE_META, ROLE_PERMISSIONS, VALID_ROLES, normalizeRole, computeSubscriptionLifecycle } from '../rbac.mjs';
-import { recordAudit, getOrgAuditLogs } from '../audit.mjs';
-import { VALID_SHOP_VERTICALS } from '../commerce.mjs';
+import { readStore, writeStore, getTenantSettings, saveTenantSettings } from '../core/db.mjs';
+import { hashPassword, verifyPassword, createSignedToken, extractAuthContext, getUserAccessibleOrganizations, loginRateLimitKey, checkLoginRateLimit, recordLoginFailure, clearLoginFailures, LOGIN_EMAIL_FAILURE_LIMIT, bumpTokenVersion } from '../core/auth.mjs';
+import { ROLE_META, ROLE_PERMISSIONS, VALID_ROLES, normalizeRole, computeSubscriptionLifecycle } from '../core/rbac.mjs';
+import { recordAudit, getOrgAuditLogs } from '../core/audit.mjs';
+import { VALID_SHOP_VERTICALS } from '../domain/commerce.mjs';
 
 export function registerAuthOrgRoutes(app, ctx) {
   const { getClientIp, authorizeRequest, assertSameTenantOrHq, buildOrgOverview, buildHydratedResponse, provisionNewOrganization } = ctx;

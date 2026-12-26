@@ -1,10 +1,10 @@
 // Wave 11 — storefront routes, extracted verbatim from server/index.mjs (ADR-043).
 // Behavior-preserving split: registration order and handler bodies are unchanged.
 import { default as path } from 'node:path';
-import { readStore, writeStore } from '../db.mjs';
-import { recordAudit } from '../audit.mjs';
-import { createChargilyCheckout, GatewayNotConfiguredError } from '../billing.mjs';
-import { ensureStorefrontStore, listStorefrontPrograms, getStorefrontProgram, startProgramTrial, listTenantLicenses, linkLicenseDevice, transferLicenseDevice, activateProgramLicense, installerManifestFor, programPurchasePrice, listTenantProgramInvoices, updateStorefrontSettings, getPublicStorefrontSettings, addStoreTestimonial, removeStoreTestimonial, LICENSE_TRANSFER_LIMIT, StorefrontError, STORE_CATEGORIES, TRIAL_DAYS } from '../storefront.mjs';
+import { readStore, writeStore } from '../core/db.mjs';
+import { recordAudit } from '../core/audit.mjs';
+import { createChargilyCheckout, GatewayNotConfiguredError } from '../services/billing.mjs';
+import { ensureStorefrontStore, listStorefrontPrograms, getStorefrontProgram, startProgramTrial, listTenantLicenses, linkLicenseDevice, transferLicenseDevice, activateProgramLicense, installerManifestFor, programPurchasePrice, listTenantProgramInvoices, updateStorefrontSettings, getPublicStorefrontSettings, addStoreTestimonial, removeStoreTestimonial, LICENSE_TRANSFER_LIMIT, StorefrontError, STORE_CATEGORIES, TRIAL_DAYS } from '../services/storefront.mjs';
 
 export function registerStorefrontRoutes(app, ctx) {
   const { getBaseUrl, getClientIp, authorizeRequest, requireAiCompanyHq, activatePaidTransaction } = ctx;

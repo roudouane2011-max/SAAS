@@ -5,7 +5,7 @@
  * (auto-context, error capture contract, HQ ticket management, tenant isolation)
  */
 import { readFileSync, existsSync } from 'node:fs';
-import { searchKnowledgeBase, answerSupportQuestion } from '../server/supportAi.mjs';
+import { searchKnowledgeBase, answerSupportQuestion } from '../server/services/supportAi.mjs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 
