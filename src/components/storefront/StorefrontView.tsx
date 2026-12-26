@@ -1,22 +1,10 @@
-// Wave 14A — public storefront interface (ADR-049).
-// Served on the apex domains (elgoleadevl.com / www) and on /store paths:
-// guests browse programs, pricing and testimonials with NO account, then
-// "enter" crosses to the platform gate (login / customer portal) where
-// trials, purchases, activations and downloads live. Data comes from the
-// already-public endpoints: /api/storefront/programs, /api/storefront/settings
-// and the public pricing engine embedded below (PricingView, Phase 8K).
-import { useEffect, useState } from 'react';
-import {
-  Crown,
-  ShoppingBag,
-  Download,
-  KeyRound,
-  ShieldCheck,
-  Sparkles,
-  MessageCircle,
-  Phone,
-  CheckCircle2,
-} from 'lucide-react';
+// Public storefront — approved model (owner, 2026-12-26): borderless
+// full-screen Hero showcasing each program with its real screenshot and
+// features, light ivory + restrained gold, Almarai, RTL-first. Served on
+// apex/www and /store; guests browse with NO account, trial/purchase cross
+// to the platform gate. Data: /api/storefront/programs + settings.
+import { useEffect, useMemo, useState } from 'react';
+import { Crown, Download, KeyRound, ShieldCheck, MessageCircle, Phone, CheckCircle2, MonitorSmartphone } from 'lucide-react';
 import type { Language, StoreProgram, StorefrontPublicSettings } from '../../types';
 import { t } from '../../lib/i18n';
 import { api } from '../../lib/api';
@@ -29,6 +17,13 @@ interface Props {
 }
 
 const fmtDzd = (n: number) => Number(n || 0).toLocaleString('en-US');
+// Real program screenshots shipped in public/store-shots/<id>.png; a program
+// without a safe screenshot falls back to a drawn panel, never a fake shot.
+const SHOT_IDS = new Set(['phonepro', 'smartstore', 'quincaillerie', 'clinicpro', 'librairie', 'electromeuble']);
+
+const IVORY = '#faf8f3';
+const INK = '#10131a';
+const GOLD = '#b38720';
 
 export function StorefrontView({ lang, onEnterPlatform, onToast }: Props) {
   const tr = (ar: string, en: string, fr: string) => t(lang, ar, en, fr);
@@ -36,6 +31,8 @@ export function StorefrontView({ lang, onEnterPlatform, onToast }: Props) {
   const [trialDays, setTrialDays] = useState(14);
   const [settings, setSettings] = useState<StorefrontPublicSettings | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [activeId, setActiveId] = useState<string>('');
+  const [shotOk, setShotOk] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let alive = true;
@@ -46,218 +43,181 @@ export function StorefrontView({ lang, onEnterPlatform, onToast }: Props) {
           api.getStorefrontSettings().catch(() => null),
         ]);
         if (!alive) return;
-        setPrograms(progRes.programs || []);
+        const list = progRes.programs || [];
+        setPrograms(list);
         setTrialDays(progRes.trialDays || 14);
+        if (list.length) setActiveId(list[0].id);
         if (setRes) setSettings(setRes.settings);
       } catch {
         if (alive) setLoadError(true);
       }
     })();
-    return () => {
-      alive = false;
-    };
+    return () => { alive = false; };
   }, []);
 
-  const programName = (p: StoreProgram) => (lang === 'ar' ? p.nameAr : p.name);
-  const programDesc = (p: StoreProgram) => (lang === 'ar' ? p.descAr : p.descEn);
-  const programFeats = (p: StoreProgram) => (lang === 'ar' ? p.featsAr : p.featsEn);
+  const active = useMemo(() => programs.find((p) => p.id === activeId) || programs[0], [programs, activeId]);
+  const name = (p: StoreProgram) => (lang === 'ar' ? p.nameAr : p.name);
+  const desc = (p: StoreProgram) => (lang === 'ar' ? p.descAr : p.descEn);
+  const feats = (p: StoreProgram) => (lang === 'ar' ? p.featsAr : p.featsEn);
+  const activity = (p: StoreProgram) => (lang === 'ar' ? (p as any).activityAr : (p as any).activityEn) || p.category;
 
   return (
-    <div className="min-h-screen" style={{ background: 'var(--bg-canvas)', color: 'var(--text-primary)' }}>
-      {/* ── Public header ── */}
-      <header
-        className="sticky top-0 z-30 backdrop-blur-md border-b"
-        style={{ background: 'color-mix(in srgb, var(--bg-canvas) 82%, transparent)', borderColor: 'var(--border-subtle)' }}
-      >
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center gap-4">
-          <div className="flex items-center gap-2.5">
-            <span className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: 'var(--accent-gradient)', color: '#fff' }}>
-              <Crown className="w-5 h-5" />
-            </span>
-            <div className="leading-tight">
-              <div className="font-black text-[15px]">EL GOLEA CLOUD</div>
-              <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                {tr('متجر البرامج الرسمي', 'Official Program Store', 'Boutique officielle')}
+    <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="min-h-screen" style={{ background: IVORY, color: INK, fontFamily: "'Almarai','Cairo',system-ui,sans-serif" }}>
+      {/* ── Full-screen borderless Hero: program showcase ── */}
+      <section className="relative w-full flex flex-col" style={{ minHeight: '100dvh' }}>
+        <header className="absolute top-0 inset-x-0 z-30">
+          <div className="px-4 sm:px-8 py-4 flex items-center gap-4">
+            <div className="flex items-center gap-2.5">
+              <span className="w-9 h-9 rounded-xl flex items-center justify-center text-white" style={{ background: GOLD }}>
+                <Crown className="w-5 h-5" />
+              </span>
+              <div className="leading-tight">
+                <div className="font-black text-[15px]">EL GOLEA DEV</div>
+                <div className="text-[11px] opacity-60">{tr('متجر البرامج الرسمي', 'Official Program Store', 'Boutique officielle')}</div>
               </div>
             </div>
+            <nav className="hidden md:flex items-center gap-6 text-sm font-bold mx-auto">
+              <a href="#programs" className="hover:opacity-70">{tr('البرامج', 'Programs', 'Programmes')}</a>
+              <a href="#pricing" className="hover:opacity-70">{tr('الأسعار', 'Pricing', 'Tarifs')}</a>
+              <a href="#how" className="hover:opacity-70">{tr('كيف يعمل؟', 'How it works', 'Comment ça marche')}</a>
+            </nav>
+            <div className="flex items-center gap-2 ms-auto md:ms-0">
+              {settings?.whatsappIntl && (
+                <a href={`https://wa.me/${settings.whatsappIntl}`} target="_blank" rel="noreferrer" className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-black/15">
+                  <MessageCircle className="w-4 h-4" /> {tr('واتساب المبيعات', 'Sales WhatsApp', 'Vente WhatsApp')}
+                </a>
+              )}
+              <button type="button" onClick={onEnterPlatform} className="px-4 py-2 rounded-xl text-xs font-extrabold text-white" style={{ background: INK }}>
+                {tr('دخول الزبائن', 'Customer Login', 'Connexion client')}
+              </button>
+            </div>
           </div>
-          <nav className="hidden md:flex items-center gap-5 text-sm font-bold mx-auto" style={{ color: 'var(--text-secondary)' }}>
-            <a href="#programs" className="hover:opacity-80">{tr('البرامج', 'Programs', 'Programmes')}</a>
-            <a href="#pricing" className="hover:opacity-80">{tr('الأسعار', 'Pricing', 'Tarifs')}</a>
-            <a href="#how" className="hover:opacity-80">{tr('كيف يعمل؟', 'How it works', 'Comment ça marche')}</a>
-            <a href="#testimonials" className="hover:opacity-80">{tr('آراء الزبائن', 'Testimonials', 'Témoignages')}</a>
-          </nav>
-          <div className="flex items-center gap-2 ms-auto md:ms-0">
-            {settings?.whatsappIntl && (
-              <a
-                href={`https://wa.me/${settings.whatsappIntl}`}
-                target="_blank"
-                rel="noreferrer"
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              >
-                <MessageCircle className="w-4 h-4" />
-                {tr('واتساب المبيعات', 'Sales WhatsApp', 'Vente WhatsApp')}
-              </a>
-            )}
-            <button type="button" onClick={onEnterPlatform} className="px-4 py-2 rounded-xl text-xs font-extrabold vip-btn-primary">
-              {tr('دخول الزبائن / المنصة', 'Customer / Platform Login', 'Connexion client / plateforme')}
-            </button>
-          </div>
-        </div>
-      </header>
+        </header>
 
-      {/* ── Hero ── */}
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-12 pb-10 text-center">
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold border mb-5" style={{ borderColor: 'var(--accent-border-strong)', background: 'var(--accent-soft)' }}>
-          <Sparkles className="w-3.5 h-3.5" />
-          {tr(`تجربة مجانية ${trialDays} يومًا لكل برنامج — بلا بطاقة`, `${trialDays}-day free trial for every program — no card`, `Essai gratuit ${trialDays} jours pour chaque programme — sans carte`)}
-        </div>
-        <h1 className="text-3xl sm:text-5xl font-black leading-tight max-w-3xl mx-auto">
-          {tr('منظومة برامج متكاملة لمحلك ومؤسستك', 'One suite for your shop & organization', 'Une suite complète pour votre commerce et organisation')}
-        </h1>
-        <p className="mt-4 text-base sm:text-lg max-w-2xl mx-auto leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-          {tr(
-            'نقطة بيع ومحاسبة ومدارس وعيادات وتوصيل وقطع غيار — برامج عربية جاهزة للعمل في الجزائر، بتفعيل فوري وتنزيل مباشر بعد الشراء.',
-            'POS, accounting, schools, clinics, delivery and auto parts — Arabic-ready programs built for Algeria, instant activation and download after purchase.',
-            'Caisse, comptabilité, écoles, cliniques, livraison et pièces auto — des programmes prêts pour l’Algérie, activation instantanée et téléchargement après achat.'
-          )}
-        </p>
-        <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-          <a href="#programs" className="px-6 py-3 rounded-2xl text-sm font-extrabold vip-btn-primary inline-flex items-center gap-2">
-            <ShoppingBag className="w-4 h-4" />
-            {tr('تصفح البرامج', 'Browse programs', 'Voir les programmes')}
-          </a>
-          <a href="#pricing" className="px-6 py-3 rounded-2xl text-sm font-bold border inline-flex items-center gap-2" style={{ borderColor: 'var(--border-subtle)' }}>
-            {tr('قارن الأسعار', 'Compare pricing', 'Comparer les tarifs')}
-          </a>
-        </div>
-      </section>
-
-      {/* ── Programs ── */}
-      <section id="programs" className="max-w-6xl mx-auto px-4 sm:px-6 py-8 scroll-mt-20">
-        <h2 className="text-2xl font-black text-center mb-1">{tr('برامجنا', 'Our Programs', 'Nos programmes')}</h2>
-        <p className="text-center text-sm mb-7" style={{ color: 'var(--text-muted)' }}>
-          {tr('جرّب أي برنامج مجانًا، واشترِ عندما تناسبك النتيجة.', 'Trial any program free — buy when it fits.', 'Essayez gratuitement, achetez quand c’est prêt.')}
-        </p>
-        {loadError ? (
-          <div className="text-center text-sm py-10" style={{ color: 'var(--text-muted)' }}>
-            {tr('تعذّر تحميل البرامج حاليًا — حدّث الصفحة أو تواصل معنا.', 'Programs could not be loaded — refresh or contact us.', 'Programmes indisponibles — actualisez ou contactez-nous.')}
-          </div>
-        ) : (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {programs.map((p) => (
-              <article key={p.id} className="rounded-3xl border p-5 surface-card flex flex-col gap-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-3">
-                    <span className="w-11 h-11 rounded-2xl flex items-center justify-center text-xl" style={{ background: 'var(--accent-soft)' }}>
-                      {p.icon && p.icon.length <= 4 ? p.icon : <ShoppingBag className="w-5 h-5" />}
-                    </span>
-                    <div>
-                      <h3 className="font-black text-[15px] leading-snug">{programName(p)}</h3>
-                      <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{p.category}{p.version ? ` · v${p.version}` : ''}</div>
-                    </div>
-                  </div>
-                  <span className="px-2 py-1 rounded-full text-[10px] font-bold whitespace-nowrap" style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }}>
-                    {tr(`تجربة ${trialDays} يوم`, `${trialDays}-day trial`, `Essai ${trialDays} jours`)}
-                  </span>
-                </div>
-                <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>{programDesc(p)}</p>
-                <ul className="space-y-1.5">
-                  {programFeats(p).slice(0, 4).map((f, i) => (
-                    <li key={i} className="flex items-start gap-1.5 text-[12px]" style={{ color: 'var(--text-secondary)' }}>
-                      <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 shrink-0" style={{ color: 'var(--accent-bright)' }} />
+        <div className="flex-1 w-full px-4 sm:px-8 pt-24 pb-6 grid lg:grid-cols-2 gap-8 items-center">
+          <div>
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold border mb-5" style={{ borderColor: GOLD, color: GOLD }}>
+              {tr(`تجربة مجانية ${trialDays} يومًا — بلا بطاقة`, `${trialDays}-day free trial — no card`, `Essai gratuit ${trialDays} jours — sans carte`)}
+            </div>
+            <h1 className="text-3xl sm:text-5xl font-black leading-tight">
+              {tr('برامج عربية تدير محلك من البيع إلى الحساب', 'Arabic programs that run your shop, sale to ledger', 'Des programmes arabes pour gérer votre commerce')}
+            </h1>
+            {active && (
+              <div key={active.id} className="mt-6">
+                <div className="text-sm font-bold" style={{ color: GOLD }}>{activity(active)}</div>
+                <h2 className="text-2xl sm:text-3xl font-black mt-1">{name(active)}</h2>
+                <p className="mt-2 text-base leading-relaxed opacity-75 max-w-xl">{desc(active)}</p>
+                <ul className="mt-4 space-y-2">
+                  {feats(active).slice(0, 4).map((f, i) => (
+                    <li key={i} className="flex items-start gap-2 text-sm font-semibold">
+                      <CheckCircle2 className="w-4.5 h-4.5 mt-0.5 shrink-0" style={{ color: GOLD, width: 18, height: 18 }} />
                       <span>{f}</span>
                     </li>
                   ))}
                 </ul>
-                <div className="mt-auto pt-2 flex items-center justify-between gap-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <div className="font-black">
-                    {fmtDzd(p.priceDzd)} <span className="text-[11px] font-bold" style={{ color: 'var(--text-muted)' }}>{tr('دج / سنة', 'DZD / year', 'DA / an')}</span>
-                  </div>
-                  <button type="button" onClick={onEnterPlatform} className="px-4 py-2 rounded-xl text-xs font-extrabold vip-btn-primary inline-flex items-center gap-1.5">
-                    <Download className="w-3.5 h-3.5" />
-                    {tr('جرّب مجانًا', 'Try free', 'Essai gratuit')}
+                <div className="mt-6 flex flex-wrap items-center gap-4">
+                  <button type="button" onClick={onEnterPlatform} className="px-6 py-3 rounded-2xl text-sm font-extrabold text-white inline-flex items-center gap-2" style={{ background: GOLD }}>
+                    <Download className="w-4 h-4" />
+                    {tr(`جرّب ${name(active)} مجانًا`, `Try ${name(active)} free`, `Essayez ${name(active)}`)}
                   </button>
+                  <div className="font-black text-lg">
+                    <span dir="ltr">{fmtDzd(active.priceDzd)}</span>{' '}
+                    <span className="text-xs font-bold opacity-60">{tr('دج / سنة', 'DZD / year', 'DA / an')}</span>
+                  </div>
                 </div>
-              </article>
+              </div>
+            )}
+            {loadError && <p className="mt-6 text-sm opacity-70">{tr('تعذّر تحميل البرامج حاليًا — حدّث الصفحة.', 'Programs could not be loaded — refresh.', 'Programmes indisponibles — actualisez.')}</p>}
+          </div>
+
+          <div className="relative">
+            {active && SHOT_IDS.has(active.id) && shotOk[active.id] !== false ? (
+              <img
+                key={active.id}
+                src={`/store-shots/${active.id}.png`}
+                alt={name(active)}
+                className="w-full rounded-2xl shadow-2xl border border-black/10 object-cover"
+                onError={() => setShotOk((s) => ({ ...s, [active.id]: false }))}
+              />
+            ) : (
+              <div className="w-full aspect-[16/10] rounded-2xl border border-black/10 bg-white shadow-xl flex flex-col items-center justify-center gap-3">
+                <MonitorSmartphone className="w-12 h-12" style={{ color: GOLD }} />
+                <div className="font-black">{active ? name(active) : 'EL GOLEA DEV'}</div>
+                <div className="text-xs opacity-60">{tr('لقطة البرنامج قريبًا', 'Screenshot coming soon', 'Capture bientôt')}</div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Program tabs — full-width strip at hero foot */}
+        <div id="programs" className="w-full border-t border-black/10 bg-white/60 backdrop-blur">
+          <div className="flex overflow-x-auto">
+            {programs.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setActiveId(p.id)}
+                className="flex-1 min-w-[130px] px-3 py-4 text-center border-b-4 transition"
+                style={{ borderColor: active?.id === p.id ? GOLD : 'transparent', background: active?.id === p.id ? '#fff' : 'transparent' }}
+              >
+                <div className="font-black text-sm">{name(p)}</div>
+                <div className="text-[11px] opacity-60 mt-0.5">{activity(p)}</div>
+                <div className="text-[11px] font-bold mt-1" style={{ color: GOLD }}><span dir="ltr">{fmtDzd(p.priceDzd)}</span> {tr('دج/سنة', 'DZD/yr', 'DA/an')}</div>
+              </button>
             ))}
           </div>
-        )}
+        </div>
       </section>
 
       {/* ── How it works ── */}
-      <section id="how" className="max-w-6xl mx-auto px-4 sm:px-6 py-8 scroll-mt-20">
-        <h2 className="text-2xl font-black text-center mb-7">{tr('كيف يعمل؟', 'How it works', 'Comment ça marche')}</h2>
+      <section id="how" className="max-w-6xl mx-auto px-4 sm:px-6 py-14 scroll-mt-20">
+        <h2 className="text-2xl font-black text-center mb-8">{tr('كيف يعمل؟', 'How it works', 'Comment ça marche')}</h2>
         <div className="grid md:grid-cols-3 gap-4">
           {[
-            {
-              icon: <Download className="w-6 h-6" />,
-              title: tr('1 — نزّل وجرّب', '1 — Download & trial', '1 — Téléchargez & essayez'),
-              body: tr('ابدأ تجربة مجانية لكل برنامج بعد إنشاء حسابك — بلا بطاقة بنكية.', 'Start a free trial for any program after signup — no bank card.', 'Démarrez un essai gratuit après inscription — sans carte.'),
-            },
-            {
-              icon: <KeyRound className="w-6 h-6" />,
-              title: tr('2 — فعّل ترخيصك', '2 — Activate your license', '2 — Activez votre licence'),
-              body: tr('بعد الشراء يصلك مفتاح تفعيل يُربط بجهازك في ثوانٍ.', 'After purchase you get an activation key linked to your device in seconds.', 'Après achat, une clé lie votre appareil en quelques secondes.'),
-            },
-            {
-              icon: <ShieldCheck className="w-6 h-6" />,
-              title: tr('3 — اعمل بأمان', '3 — Work safely', '3 — Travaillez en sécurité'),
-              body: tr('بياناتك معزولة لكل مؤسسة، مع نسخ احتياطي ومزامنة عند عودة الاتصال.', 'Your data is isolated per organization, with backups and offline sync.', 'Données isolées par organisation, sauvegardes et synchro hors-ligne.'),
-            },
+            { icon: <Download className="w-6 h-6" />, title: tr('1 — نزّل وجرّب', '1 — Download & trial', '1 — Téléchargez & essayez'), body: tr(`تجربة مجانية ${trialDays} يومًا بعد إنشاء حسابك — بلا بطاقة.`, `${trialDays}-day free trial after signup — no card.`, `Essai gratuit ${trialDays} jours — sans carte.`) },
+            { icon: <KeyRound className="w-6 h-6" />, title: tr('2 — فعّل ترخيصك', '2 — Activate', '2 — Activez'), body: tr('بعد الشراء يصلك مفتاح تفعيل يُربط بجهازك في ثوانٍ.', 'After purchase, an activation key links your device in seconds.', 'Après achat, une clé lie votre appareil en secondes.') },
+            { icon: <ShieldCheck className="w-6 h-6" />, title: tr('3 — اعمل بأمان', '3 — Work safely', '3 — En sécurité'), body: tr('بياناتك معزولة لكل مؤسسة، مع نسخ احتياطي ومزامنة.', 'Isolated data per organization, backups and sync.', 'Données isolées, sauvegardes et synchro.') },
           ].map((s, i) => (
-            <div key={i} className="rounded-3xl border p-5 surface-card text-center">
-              <div className="w-12 h-12 mx-auto rounded-2xl flex items-center justify-center mb-3" style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }}>{s.icon}</div>
+            <div key={i} className="rounded-3xl border border-black/10 bg-white p-6 text-center">
+              <div className="w-12 h-12 mx-auto rounded-2xl flex items-center justify-center mb-3" style={{ background: '#f3ead3', color: GOLD }}>{s.icon}</div>
               <h3 className="font-black mb-1.5">{s.title}</h3>
-              <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>{s.body}</p>
+              <p className="text-[13px] leading-relaxed opacity-75">{s.body}</p>
             </div>
           ))}
         </div>
       </section>
 
-      {/* ── Public pricing (embedded Phase-8K engine) ── */}
-      <section id="pricing" className="max-w-6xl mx-auto px-4 sm:px-6 py-8 scroll-mt-20">
-        <h2 className="text-2xl font-black text-center mb-1">{tr('الأسعار والعروض', 'Pricing & Plans', 'Tarifs & offres')}</h2>
-        <p className="text-center text-sm mb-6" style={{ color: 'var(--text-muted)' }}>
-          {tr('قارن بين الباقات، أضف الإضافات، وجرّب كود الخصم — السعر النهائي قبل أي دفع.', 'Compare plans, add extras, try a promo code — the final price before any payment.', 'Comparez les offres, ajoutez des options, testez un code promo — prix final avant paiement.')}
-        </p>
+      {/* ── Pricing ── */}
+      <section id="pricing" className="max-w-6xl mx-auto px-4 sm:px-6 py-10 scroll-mt-20">
+        <h2 className="text-2xl font-black text-center mb-6">{tr('الأسعار والعروض', 'Pricing & Plans', 'Tarifs & offres')}</h2>
         <PricingView lang={lang} onToast={onToast} onRequireAuth={onEnterPlatform} />
       </section>
 
-      {/* ── Testimonials ── */}
       {!!settings?.testimonials?.length && (
-        <section id="testimonials" className="max-w-6xl mx-auto px-4 sm:px-6 py-8 scroll-mt-20">
-          <h2 className="text-2xl font-black text-center mb-7">{tr('ماذا يقول زبائننا؟', 'What customers say', 'Ce que disent nos clients')}</h2>
+        <section id="testimonials" className="max-w-6xl mx-auto px-4 sm:px-6 py-10">
+          <h2 className="text-2xl font-black text-center mb-8">{tr('ماذا يقول زبائننا؟', 'What customers say', 'Ce que disent nos clients')}</h2>
           <div className="grid md:grid-cols-3 gap-4">
             {settings.testimonials.slice(0, 6).map((tm) => (
-              <figure key={tm.id} className="rounded-3xl border p-5 surface-card">
-                <blockquote className="text-[13px] leading-relaxed mb-3" style={{ color: 'var(--text-secondary)' }}>
-                  {lang === 'ar' ? tm.textAr : lang === 'fr' ? tm.textFr : tm.textEn}
-                </blockquote>
-                <figcaption className="text-[12px] font-bold">
-                  {tm.name} <span style={{ color: 'var(--text-muted)' }}>· {tm.shop} — {tm.wilaya}</span>
-                </figcaption>
+              <figure key={tm.id} className="rounded-3xl border border-black/10 bg-white p-6">
+                <blockquote className="text-[13px] leading-relaxed mb-3 opacity-80">{lang === 'ar' ? tm.textAr : lang === 'fr' ? tm.textFr : tm.textEn}</blockquote>
+                <figcaption className="text-[12px] font-bold">{tm.name} <span className="opacity-60">· {tm.shop} — {tm.wilaya}</span></figcaption>
               </figure>
             ))}
           </div>
         </section>
       )}
 
-      {/* ── Footer ── */}
-      <footer className="border-t mt-8" style={{ borderColor: 'var(--border-subtle)' }}>
+      <footer className="border-t border-black/10 mt-8 bg-white/60">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-center gap-4 justify-between">
           <div className="flex items-center gap-2 text-sm font-bold">
-            <Crown className="w-4 h-4" />
-            EL GOLEA CLOUD <span style={{ color: 'var(--text-muted)' }}>© {new Date().getFullYear()}</span>
+            <Crown className="w-4 h-4" style={{ color: GOLD }} />
+            EL GOLEA DEV <span className="opacity-60">© {new Date().getFullYear()}</span>
           </div>
-          <div className="flex items-center gap-3 text-xs" style={{ color: 'var(--text-muted)' }}>
+          <div className="flex items-center gap-3 text-xs">
             {settings?.salesPhone && (
-              <span className="inline-flex items-center gap-1.5" dir="ltr">
-                <Phone className="w-3.5 h-3.5" /> {settings.salesPhone}
-              </span>
+              <span className="inline-flex items-center gap-1.5" dir="ltr"><Phone className="w-3.5 h-3.5" /> {settings.salesPhone}</span>
             )}
-            <button type="button" onClick={onEnterPlatform} className="font-extrabold vip-btn-primary px-4 py-2 rounded-xl text-xs">
+            <button type="button" onClick={onEnterPlatform} className="font-extrabold text-white px-4 py-2 rounded-xl text-xs" style={{ background: INK }}>
               {tr('دخول المنصة', 'Platform login', 'Accès plateforme')}
             </button>
           </div>
