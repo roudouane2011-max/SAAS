@@ -24,4 +24,5 @@ export type { AiProviderPublicConfig, DevAgentSummary, DevAuditPage, DevCenterOv
 export type { PortalInvoice, PortalPendingIntent, PortalSubscription } from './types/portal';
 export type { AutoFitment, AutoPart, AutoPartSale, AutoPartsOverview, AutoSaleLine, AutoVehicle, AutoVehicleType } from './types/autoparts';
 export type { CheckoutIntent, FinanceExpiringItem, FinanceSummary, PlanRecommendation, PlatformPromo, PricingAddon, PricingCatalog, PricingCompareRow, PricingPlanInfo, PricingQuote, PricingQuoteAddon, PricingTierInfo, ProductComparison, ProductSummary, ProductSummaryTier, TenantFinanceRow } from './types/pricing';
+export type { GamingExtraLine, GamingLiveSession, GamingMember, GamingOverview, GamingPackage, GamingSession, GamingSessionMode, GamingSessionStatus, GamingSettings, GamingStation, GamingStationStatus, GamingStationType, GamingStationView, GamingStats } from './types/gaming';
 export type { AppState } from './types/app-state';

@@ -30,6 +30,7 @@ export type NavTab =
   | 'owner_licensing'
   | 'portal'
   | 'auto_parts'
+  | 'gaming'
   | 'roadmap'
   | 'studio';
 

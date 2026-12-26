@@ -37,6 +37,7 @@ const MyProgramsView = lazy(() => import('./components/portal/MyProgramsView').t
 const OwnerLicensingView = lazy(() => import('./components/portal/OwnerLicensingView').then((m) => ({ default: m.OwnerLicensingView })));
 const CustomerPortalView = lazy(() => import('./components/portal/CustomerPortalView').then((m) => ({ default: m.CustomerPortalView })));
 const AutoPartsView = lazy(() => import('./components/verticals/AutoPartsView').then((m) => ({ default: m.AutoPartsView })));
+const GamingView = lazy(() => import('./components/verticals/GamingView').then((m) => ({ default: m.GamingView })));
 const SaasRoadmapView = lazy(() => import('./components/organization/SaasRoadmapView').then((m) => ({ default: m.SaasRoadmapView })));
 const VipBrandStudioView = lazy(() => import('./components/portal/VipBrandStudioView').then((m) => ({ default: m.VipBrandStudioView })));
 import { VipMemberModal } from './components/identity/VipMemberModal';
@@ -645,6 +646,13 @@ export default function App() {
 
             {activeTab === 'auto_parts' && (
               <AutoPartsView
+                state={state}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'gaming' && (
+              <GamingView
                 state={state}
                 onToast={showToast}
               />

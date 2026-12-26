@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   LayoutDashboard,
+  Gamepad2,
   Store,
   KeyRound,
   Building2,
@@ -162,6 +163,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           labelEn: 'Auto Parts & Machinery Pro',
           icon: <Cog className="w-[17px] h-[17px]" />,
           badge: '8R',
+        },
+        {
+          id: 'gaming',
+          labelAr: 'صالة ألعاب الفيديو',
+          labelFr: 'Salon de Jeux Vidéo',
+          labelEn: 'Video Game Lounge',
+          icon: <Gamepad2 className="w-[17px] h-[17px]" />,
+          badge: '15',
         },
         {
           id: 'commerce_pro',
