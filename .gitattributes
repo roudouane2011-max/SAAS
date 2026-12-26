@@ -1,0 +1,6 @@
+# Schema source + its generated mirror must stay LF everywhere:
+# scripts/generate-pg-schema.mjs writes LF, and verify-arch-hardening-8u
+# compares byte-exact regeneration — CRLF checkouts (Windows autocrlf)
+# would falsely report schema drift.
+database/schema.sql text eol=lf
+server/core/schema.pg.mjs text eol=lf

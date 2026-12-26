@@ -23,6 +23,9 @@ const SESSION_SECRET = (() => {
 // Instant-demo fallback (no-token founder session) is a DEV convenience only.
 // Production disables it unless ALLOW_DEMO_MODE=true is set explicitly.
 const DEMO_MODE_ENABLED = process.env.ALLOW_DEMO_MODE === 'true' || !IS_PROD;
+export function isDemoModeEnabled() {
+  return DEMO_MODE_ENABLED;
+}
 if (IS_PROD && DEMO_MODE_ENABLED) {
   console.warn('[security] WARNING: demo mode is ENABLED in production (ALLOW_DEMO_MODE=true) — unauthenticated visitors receive a founder demo session. Disable before exposing this server.');
 }

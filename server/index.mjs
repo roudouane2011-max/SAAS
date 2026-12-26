@@ -25,6 +25,7 @@ import {
   clearLoginFailures,
   LOGIN_EMAIL_FAILURE_LIMIT,
   bumpTokenVersion,
+  isDemoModeEnabled,
 } from './core/auth.mjs';
 import {
   EntitlementError,
@@ -760,13 +761,15 @@ function buildHydratedResponse(store, authCtx, req) {
   const auditLogs = getOrgAuditLogs(store, tenantId, isHq, 60);
   const subscriptionLifecycle = computeSubscriptionLifecycle(authCtx.tenant, store);
 
-  const demoAccounts = (store.users || []).slice(0, 8).map((u) => ({
+  // Demo account list is a development convenience only: never advertise
+  // seed accounts (or invite demo-password attempts) in production.
+  const demoAccounts = isDemoModeEnabled() ? (store.users || []).slice(0, 8).map((u) => ({
     email: u.email,
     role: u.role,
     tenantId: u.tenantId,
     fullName: u.fullName,
     tenant: (store.tenants || []).find((t) => t.id === u.tenantId) || null,
-  }));
+  })) : [];
 
   return {
     auth: {

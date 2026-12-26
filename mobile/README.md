@@ -39,7 +39,7 @@ flutter build ios --release         # App Store (macOS host required)
 - **Android release builds** need Internet permission in `android/app/src/main/AndroidManifest.xml`:
   `<uses-permission android:name="android.permission.INTERNET"/>` (debug template already includes it).
 - **iOS cleartext HTTP** (dev only): add an ATS exception for your dev host, or use HTTPS.
-- Demo accounts (seed): `retail@nokhba.vip` / `school@nokhba.vip` / `founder@nokhba.vip` — password `vip2026`.
+- Demo accounts (seed, development only — production randomizes/rotates seed passwords): `retail@nokhba.vip` / `school@nokhba.vip` / `founder@nokhba.vip` — password `vip2026`.
   The home screen differs per account because modules come from the tenant's real subscriptions.
 - Offline flow: queue a sale with the network off → it waits in SQLite →
   reconnect triggers auto-flush (`connectivity_plus`) → server applies it

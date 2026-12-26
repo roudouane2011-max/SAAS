@@ -43,9 +43,10 @@ export const VipAuthModal: React.FC<VipAuthModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Login fields
-  const [loginEmail, setLoginEmail] = useState('founder@nokhba.vip');
-  const [loginPassword, setLoginPassword] = useState('vip2026');
+  // Login fields (never prefill credentials — production seed passwords are
+  // random per deployment; the operator receives them once in the server log)
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
 
   // Register new tenant fields
   const [regForm, setRegForm] = useState({
@@ -102,27 +103,13 @@ export const VipAuthModal: React.FC<VipAuthModalProps> = ({
     }
   };
 
-  const handleQuickDemoLogin = async (email: string) => {
+  // Picking a demo account only fills the email — the user still types the
+  // password (no credential is ever embedded in the frontend bundle).
+  const handlePickDemoAccount = (email: string) => {
     setError(null);
-    setLoading(true);
-    try {
-      const res = await api.login(email, 'vip2026');
-      setAuthCredentials(res.token, res.tenant.id);
-      onFullState(res.state);
-      onClose();
-      onToast(
-        t(
-          lang,
-          `تم تسجيل الدخول إلى "${res.tenant.orgNameAr}" بصلاحية (${res.user.role}) 🔐`,
-          `Signed into "${res.tenant.orgNameEn}" with role (${res.user.role}) 🔐`,
-          `Connecté à "${res.tenant.orgNameFr || res.tenant.orgNameEn}" (${res.user.role}) 🔐`
-        )
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed');
-    } finally {
-      setLoading(false);
-    }
+    setLoginEmail(email);
+    setLoginPassword('');
+    setMode('login');
   };
 
   const handleSwitchOrg = async (tenantId: string) => {
@@ -382,20 +369,21 @@ export const VipAuthModal: React.FC<VipAuthModalProps> = ({
               </button>
             </form>
 
-            {/* 1-Click Demo Logins including Multi-Org Consultant! */}
+            {/* Demo accounts — development only (server returns an empty list in production) */}
+            {state.demoAccounts.length > 0 && (
             <div className="pt-3 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
               <div className="text-xs font-bold mb-2">
                 {t(
                   lang,
-                  'حسابات تجريبية جاهزة (كلمة المرور للجميع: vip2026) — جرّب العزل وتعدد الشركات:',
-                  '1-Click Demo Accounts (password: vip2026) — test isolation & multi-org membership:',
-                  'Comptes de démo (mot de passe : vip2026) — testez l’isolation et le multi-organisations :'
+                  'حسابات تجريبية في وضع التطوير — اختر حساباً ثم أدخل كلمة مروره:',
+                  'Development demo accounts — pick one, then enter its password:',
+                  'Comptes de démonstration (développement) — choisissez, puis saisissez le mot de passe :'
                 )}
               </div>
               <button
                 type="button"
                 disabled={loading}
-                onClick={() => handleQuickDemoLogin('consultant@bizflow.dz')}
+                onClick={() => handlePickDemoAccount('consultant@bizflow.dz')}
                 className="w-full mb-2 p-2.5 rounded-xl border text-start flex items-center justify-between gap-2 transition-all"
                 style={{ background: 'var(--accent-soft)', borderColor: 'var(--accent-border-strong)' }}
               >
@@ -421,7 +409,7 @@ export const VipAuthModal: React.FC<VipAuthModalProps> = ({
                     key={acc.email}
                     type="button"
                     disabled={loading}
-                    onClick={() => handleQuickDemoLogin(acc.email)}
+                    onClick={() => handlePickDemoAccount(acc.email)}
                     className="p-2.5 rounded-xl border text-start flex items-center gap-2.5 transition-all"
                     style={{
                       background: state.auth.tenant.id === acc.tenantId ? 'var(--accent-soft)' : 'var(--bg-surface-elevated)',
@@ -439,6 +427,7 @@ export const VipAuthModal: React.FC<VipAuthModalProps> = ({
                 ))}
               </div>
             </div>
+            )}
           </div>
         ) : mode === 'register' ? (
           <form onSubmit={handleRegister} className="space-y-3">

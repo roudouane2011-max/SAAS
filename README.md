@@ -153,7 +153,7 @@ Verify the server is alive: `GET /api/health` → `200`.
 
 ## 👥 Demo Accounts
 
-Seeded demo tenants (password for all: `vip2026`) — the server re-seeds on first run:
+Seeded demo tenants (password for all: `vip2026`) - the server re-seeds on first run. **Development only:** in production the server generates random seed passwords (printed once to the server log) and rotates any published demo password at boot (ADR-028/031).
 
 | Email | Organization / Role | Try |
 |---|---|---|
@@ -207,6 +207,7 @@ The project is guarded by **44 automated verification suites** (source assertion
 
 ```bash
 npm run verify     # full battery — 44/44 suites
+npm test           # alias of the above
 npm run check      # tsc + build + verify
 ```
 

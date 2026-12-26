@@ -12,7 +12,9 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-elgolea_cloud}
       POSTGRES_USER: ${POSTGRES_USER:-elgolea}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-strong-password}
+      # REQUIRED (fail-fast): no default password — compose refuses to start
+      # until a strong POSTGRES_PASSWORD is set in .env. Never commit .env.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required - set a strong password in .env before starting}
     volumes:
       - pg_data:/var/lib/postgresql/data
       - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
@@ -35,7 +37,7 @@ services:
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: 3000
-      DATABASE_URL: postgresql://${POSTGRES_USER:-elgolea}:${POSTGRES_PASSWORD:-change-me-strong-password}@db:5432/${POSTGRES_DB:-elgolea_cloud}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-elgolea}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required - set a strong password in .env before starting}@db:5432/${POSTGRES_DB:-elgolea_cloud}
       PGSSL: disable
       TRUST_PROXY: "1"
       OLLAMA_ENABLED: "false"
