@@ -112,7 +112,7 @@ function main() {
   assert(lc.includes('title={lang === \'ar\' ? r.orgNameAr'), 'Truncated tenant names expose full value via title (accessible truncation)');
 
   console.log('\n5. Documentation');
-  const adr = read('docs/ADR-021-uiux-standards.md');
+  const adr = read('docs/adr/ADR-021-uiux-standards.md');
   assert(adr.includes('4.5:1') && adr.includes('prefers-reduced-motion') && adr.includes('375'), 'ADR-021 documents the adapted standards');
   assert(read('ROADMAP.md').includes('Wave 8M'), 'ROADMAP records Wave 8M');
 

@@ -26,24 +26,7 @@ jobs:
         run: ./node_modules/.bin/tsc --noEmit
       - name: Build frontend
         run: npm run build
-      - name: Run verification suites (:3097)
-        shell: bash
-        run: |
-          DATA_DIR="$RUNNER_TEMP/elgolea-data" PORT=3097 HOST=127.0.0.1 NODE_ENV=development \
-            node server/index.mjs > "$RUNNER_TEMP/server.log" 2>&1 &
-          SERVER_PID=$!
-          trap 'kill $SERVER_PID || true' EXIT
-          for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:3097/api/health > /dev/null; then break; fi
-            sleep 1
-          done
-          fail=0
-          for f in scripts/verify-*.mjs; do
-            echo "== $f"
-            BASE_URL=http://127.0.0.1:3097 TEST_BASE_URL=http://127.0.0.1:3097 node "$f" || fail=1
-          done
-          if [ "$fail" -ne 0 ]; then
-            echo "--- server log (tail) ---"
-            tail -n 50 "$RUNNER_TEMP/server.log" || true
-          fi
-          exit $fail
+      - name: Run verification suites (npm run verify)
+        # Wave 12A: the unified runner owns the :3097 server lifecycle
+        # (fresh temp DATA_DIR, sequential suites, summary, non-zero exit).
+        run: npm run verify
