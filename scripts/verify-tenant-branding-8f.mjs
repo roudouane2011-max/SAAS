@@ -5,7 +5,7 @@
  * (محل أمين للهواتف ≠ مدرسة النجاح) in UI + printed invoices & receipts
  */
 import { readFileSync, existsSync } from 'node:fs';
-import { readApi, readTypes } from './_src-aggregate.mjs';
+import { readApi, readTypes, readWithDir } from './_src-aggregate.mjs';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const TINY_PNG =
@@ -55,7 +55,7 @@ async function main() {
   console.log('1. Frontend Wiring (static)');
   const sidebar = read('src/components/shell/Sidebar.tsx');
   assert(sidebar.includes('<TenantBrandMark'), 'Sidebar shows the TENANT mark (not generic emblem)');
-  const retail = read('src/components/commerce/RetailPosSuiteView.tsx');
+  const retail = readWithDir('src/components/commerce/RetailPosSuiteView.tsx', 'src/components/commerce/retail');
   const logoUses = (retail.match(/settings\.logoDataUrl/g) || []).length;
   assert(logoUses >= 2, `Retail invoice prints tenant logo (thermal + A4, uses=${logoUses})`);
   assert(read('src/components/verticals/SchoolsSuiteView.tsx').includes('settings.logoDataUrl'), 'School printable sheet prints tenant logo');

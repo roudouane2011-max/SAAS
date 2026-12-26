@@ -60,6 +60,7 @@ Contributor conventions: [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 | [ADR-045-server-module-grouping](./adr/ADR-045-server-module-grouping.md) | Server Module Grouping + Seed Split (Wave 12B) | 2026-12-26 | Accepted |
 | [ADR-046-frontend-organization](./adr/ADR-046-frontend-organization.md) | Frontend Organization (Wave 12C) | 2026-12-26 | Accepted |
 | [ADR-047-mega-view-split](./adr/ADR-047-mega-view-split.md) | Mega-View Internal Splits, Wave 13A | 2026-12-26 | Accepted |
+| [ADR-048-mega-view-split-13b](./adr/ADR-048-mega-view-split-13b.md) | Mega-View Internal Splits, Wave 13B | 2026-12-26 | Accepted |
 
 ## Audits & runbooks
 
