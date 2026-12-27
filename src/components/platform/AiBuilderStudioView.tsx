@@ -494,7 +494,7 @@ export const AiBuilderStudioView: React.FC<AiBuilderStudioViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* VIP Hero Banner */}
+      {/* Hero Banner */}
       <section
         className="p-5 sm:p-6 rounded-3xl border relative overflow-hidden"
         style={{

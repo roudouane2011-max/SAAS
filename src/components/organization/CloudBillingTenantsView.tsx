@@ -33,7 +33,7 @@ interface CloudViewProps {
 }
 
 const ENV_EXAMPLE_TEXT = `# ==========================================
-# NOKHBA ALL-IN-ONE VIP SaaS — .env Config
+# EL GOLEA CLOUD SaaS — .env Config
 # ==========================================
 PORT=3000
 HOST=0.0.0.0
@@ -260,7 +260,7 @@ export const CloudBillingTenantsView: React.FC<CloudViewProps> = ({
                           {lang === 'ar' ? ten.orgNameAr : ten.orgNameEn}
                         </div>
                         <div className="text-[11px] font-mono truncate" style={{ color: 'var(--text-muted)' }} dir="ltr">
-                          {ten.customDomain || `${ten.slug}.nokhba.vip`}
+                          {ten.customDomain || `${ten.slug}.elgoleadevl.com`}
                         </div>
                       </div>
                     </div>
@@ -389,7 +389,7 @@ export const CloudBillingTenantsView: React.FC<CloudViewProps> = ({
               onChange={(e) => setSelectedCycle(e.target.value as 'monthly' | 'yearly')}
               className="vip-input px-3 py-2 text-xs font-bold"
             >
-              <option value="yearly">{t(lang, 'اشتراك سنوي VIP (-20%)', 'Yearly VIP (-20%)')}</option>
+              <option value="yearly">{t(lang, 'اشتراك سنوي (-20%)', 'Yearly (-20%)')}</option>
               <option value="monthly">{t(lang, 'اشتراك شهري', 'Monthly Billing')}</option>
             </select>
           </div>

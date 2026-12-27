@@ -42,13 +42,13 @@ export const TRIGGER_LABELS: Record<WorkflowTriggerEvent, { ar: string; fr: stri
   low_stock_detected: { ar: 'انخفاض المخزون عن الحد', fr: 'Stock bas détecté', en: 'Low Stock Detected' },
   installment_overdue: { ar: 'أقساط متأخرة أو مرتفعة', fr: 'Échéances facilitation', en: 'Installment Due / Over Threshold' },
   repair_ready_notify: { ar: 'هواتف جاهزة للتسليم بالورشة', fr: 'Réparations prêtes', en: 'Phone Repairs Ready' },
-  new_vip_client: { ar: 'عملاء VIP / أرصدة آجلة', fr: 'Clients VIP / Crédit', en: 'VIP / Credit Client Alert' },
+  new_vip_client: { ar: 'عملاء / أرصدة آجلة', fr: 'Clients / Crédit', en: '/ Credit Client Alert' },
   high_sale_margin: { ar: 'فواتير مبيعات مرتفعة القيمة', fr: 'Ventes élevées', en: 'High-Value Sale Detected' },
   weekly_digest: { ar: 'ملخص تنفيذي شامل للمؤسسة', fr: 'Synthèse exécutive globale', en: 'Weekly Executive Digest' },
 };
 
 export const ACTION_LABELS: Record<WorkflowActionType, { ar: string; fr: string; en: string }> = {
-  create_concierge_task: { ar: 'فتح تذكرة كونسيرج VIP عاجلة', fr: 'Créer ticket Concierge VIP', en: 'Create VIP Concierge Ticket' },
+  create_concierge_task: { ar: 'فتح تذكرة كونسيرج عاجلة', fr: 'Créer ticket Concierge', en: 'Create Concierge Ticket' },
   create_operations_task: { ar: 'إنشاء مهمة في مركز العمليات', fr: 'Créer tâche Opérations', en: 'Create Operations Task' },
   log_audit_alert: { ar: 'تسجيل تنبيه رسمي في سجل التدقيق', fr: 'Journaliser alerte d’audit', en: 'Record Audit Alert' },
   generate_executive_digest: { ar: 'توليد ملخص تنفيذي فوري', fr: 'Générer synthèse exécutive', en: 'Generate Executive Digest' },

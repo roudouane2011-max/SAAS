@@ -214,7 +214,7 @@ export const VipAuthModal: React.FC<VipAuthModalProps> = ({
             </div>
             <div>
               <h3 className="text-lg font-extrabold">
-                {t(lang, 'بوابة الدخول وتعدد الشركات — BizFlow VIP', 'Multi-Org Auth & Onboarding — BizFlow VIP', 'Authentification Multi-Organisations — BizFlow VIP')}
+                {t(lang, 'بوابة الدخول وتعدد الشركات — EL GOLEA CLOUD', 'Multi-Org Auth & Onboarding — EL GOLEA CLOUD', 'Authentification Multi-Organisations — EL GOLEA CLOUD')}
               </h3>
               <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
                 {t(
@@ -485,11 +485,11 @@ export const VipAuthModal: React.FC<VipAuthModalProps> = ({
                   className="vip-input w-full px-3 py-2 text-xs"
                 >
                   <option value="business">🏢 {t(lang, 'شركة وخدمات عامة', 'General Business', 'Entreprise & Services')}</option>
-                  <option value="schools">🎓 {t(lang, 'مدرسة خاصة VIP', 'Private Schools VIP', 'École Privée VIP')}</option>
-                  <option value="retail">🏪 {t(lang, 'محل تجاري و POS VIP', 'Retail Stores & POS VIP', 'Commerce & POS VIP')}</option>
+                  <option value="schools">🎓 {t(lang, 'مدرسة خاصة', 'Private Schools', 'École Privée')}</option>
+                  <option value="retail">🏪 {t(lang, 'محل تجاري و POS', 'Retail Stores & POS', 'Commerce & POS')}</option>
                   <option value="accounting">📊 {t(lang, 'مكتب محاسبة وجباية', 'Accountants & Tax', 'Comptabilité & Fiscalité')}</option>
                   <option value="clinics">🩺 {t(lang, 'عيادة طبية', 'Medical Clinic', 'Clinique Médicale')}</option>
-                  <option value="all-in-one">👑 {t(lang, 'المنظومة الشاملة (الكل)', 'All-in-One Full Suite', 'Suite Complète VIP')}</option>
+                  <option value="all-in-one">👑 {t(lang, 'المنظومة الشاملة (الكل)', 'All-in-One Full Suite', 'Suite Complète')}</option>
                 </select>
               </div>
             </div>
@@ -601,8 +601,8 @@ export const VipAuthModal: React.FC<VipAuthModalProps> = ({
               className="vip-input w-full px-3 py-2 text-xs"
             >
               <option value="business">🏢 {t(lang, 'شركة وخدمات عامة', 'General Business', 'Entreprise & Services')}</option>
-              <option value="schools">🎓 {t(lang, 'مدرسة خاصة VIP', 'Private Schools VIP', 'École Privée VIP')}</option>
-              <option value="retail">🏪 {t(lang, 'محل تجاري و POS VIP', 'Retail Stores & POS VIP', 'Commerce & POS VIP')}</option>
+              <option value="schools">🎓 {t(lang, 'مدرسة خاصة', 'Private Schools', 'École Privée')}</option>
+              <option value="retail">🏪 {t(lang, 'محل تجاري و POS', 'Retail Stores & POS', 'Commerce & POS')}</option>
               <option value="accounting">📊 {t(lang, 'مكتب محاسبة وجباية', 'Accountants & Tax', 'Comptabilité & Fiscalité')}</option>
               <option value="clinics">🩺 {t(lang, 'عيادة طبية', 'Medical Clinic', 'Clinique Médicale')}</option>
             </select>

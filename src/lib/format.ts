@@ -57,17 +57,17 @@ export function formatCompactMoney(amountUsd: number, currency: Currency, lang: 
 export function getTierMeta(tier: ClientTier, lang: Language) {
   const map: Record<ClientTier, { label: string; badgeClass: string; dotClass: string }> = {
     DIAMOND: {
-      label: lang === 'ar' ? 'الماسي VIP' : lang === 'fr' ? 'Diamant VIP' : 'VIP Diamond',
+      label: lang === 'ar' ? 'الماسي' : lang === 'fr' ? 'Diamant' : 'Diamond',
       badgeClass: 'theme-diamond-badge',
       dotClass: 'bg-amber-400',
     },
     PLATINUM: {
-      label: lang === 'ar' ? 'البلاتيني VIP' : lang === 'fr' ? 'Platine VIP' : 'VIP Platinum',
+      label: lang === 'ar' ? 'البلاتيني' : lang === 'fr' ? 'Platine' : 'Platinum',
       badgeClass: 'theme-platinum-badge',
       dotClass: 'bg-slate-300',
     },
     GOLD: {
-      label: lang === 'ar' ? 'الذهبي VIP' : lang === 'fr' ? 'Or VIP' : 'VIP Gold',
+      label: lang === 'ar' ? 'الذهبي' : lang === 'fr' ? 'Or' : 'Gold',
       badgeClass: 'theme-gold-badge',
       dotClass: 'bg-yellow-400',
     },
@@ -101,8 +101,8 @@ export const VIP_THEMES: {
   {
     id: 'emerald',
     nameAr: 'الزمرد الإمبراطوري',
-    nameFr: 'Émeraude VIP',
-    nameEn: 'Imperial Emerald VIP',
+    nameFr: 'Émeraude',
+    nameEn: 'Imperial Emerald',
     swatch: 'linear-gradient(135deg, #6EE7B7, #047857)',
     descAr: 'أخضر زمردي ليلي ممزوج بلمسات ذهبية راقية',
     descEn: 'Nocturnal emerald obsidian blended with refined gold trim',

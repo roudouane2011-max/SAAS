@@ -523,7 +523,7 @@ clients: [
       invoiceNo: 'POS-2001',
       sku: 'PHN-ASEL-01',
       itemNameAr: 'هاتف ذكي نُخبة برو 5G — 256GB',
-      itemNameEn: 'Nokhba Pro 5G Smartphone 256GB',
+      itemNameEn: 'Pro 5G Smartphone 256GB',
       qty: 1,
       unitPriceUsd: 340,
       subtotalUsd: 340,

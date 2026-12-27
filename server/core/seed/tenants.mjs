@@ -798,7 +798,7 @@ schemaVersion: 11,
   tenantSettings: {
     'tnt-founder': {
       brandNameAr: 'نُخبة الشاملة VIP',
-      brandNameEn: 'NOKHBA ALL-IN-ONE VIP',
+      brandNameEn: 'EL GOLEA CLOUD',
       taglineAr: 'منظومة SaaS VIP المتكاملة: مدارس خاصة، محلات تجارية، محاسبة، عيادات وشركات',
       taglineEn: 'Unified VIP SaaS Suite: Schools, Retail POS, Accounting, Clinics & CRM',
       founderName: 'الرئيس التنفيذي — المؤسس',
@@ -883,7 +883,7 @@ schemaVersion: 11,
   },
   settings: {
     brandNameAr: 'نُخبة الشاملة VIP',
-    brandNameEn: 'NOKHBA ALL-IN-ONE VIP',
+    brandNameEn: 'EL GOLEA CLOUD',
     taglineAr: 'منظومة SaaS VIP المتكاملة: مدارس خاصة، محلات تجارية، محاسبة، عيادات وشركات',
     taglineEn: 'Unified VIP SaaS Suite: Schools, Retail POS, Accounting, Clinics & CRM',
     founderName: 'الرئيس التنفيذي — المؤسس',

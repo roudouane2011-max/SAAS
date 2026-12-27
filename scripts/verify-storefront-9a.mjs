@@ -27,8 +27,8 @@ function assert(cond, label) {
 console.log('\n1. Static — storefront view, nav, API, routes, catalog');
 const viewSrc = read('src/components/platform/DevStoreView.tsx');
 assert(/export const DevStoreView/.test(viewSrc), 'DevStoreView exported');
-assert(viewSrc.includes('getStorefrontPrograms') && viewSrc.includes('startProgramTrial'), 'View uses catalog + trial API');
-assert(viewSrc.includes('onRequireAuth'), 'View gates trial/buy behind sign-in for guests');
+assert(viewSrc.includes('getStorefrontPrograms') && !viewSrc.includes('startProgramTrial'), 'Internal store uses catalog API only; trial/buy live on public store (owner decision 2026-12-27)');
+assert(viewSrc.includes('إدارة الكتالوج'), 'Internal store labelled catalog management only');
 assert(readTypes().includes("'dev_store'"), "NavTab includes 'dev_store'");
 assert(readTypes().includes('interface StoreProgram'), 'StoreProgram type declared');
 assert(readApi().includes('getStorefrontPrograms'), 'api.getStorefrontPrograms present');

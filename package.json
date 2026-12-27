@@ -1,9 +1,9 @@
 {
-  "name": "nokhba-vip-saas",
+  "name": "elgolea-cloud",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "منصة SaaS VIP فاخرة — لوحة قيادة تنفيذية، إدارة عملاء واشتراكات، وخارطة طريق تفاعلية لبناء وإطلاق SaaS احترافي بواجهة VIP",
+  "description": "EL GOLEA CLOUD — منصة SaaS متعددة التطبيقات: لوحة قيادة، إدارة عملاء واشتراكات وبرامج",
   "scripts": {
     "dev": "node server/index.mjs",
     "build": "vite build",

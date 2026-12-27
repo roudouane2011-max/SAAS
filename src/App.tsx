@@ -180,7 +180,7 @@ export default function App() {
         setLoading(false);
       })
       .catch((err) => {
-        setError(err instanceof Error ? err.message : 'Failed to load BizFlow VIP workspace');
+        setError(err instanceof Error ? err.message : 'Failed to load EL GOLEA CLOUD workspace');
         setLoading(false);
       });
   }, []);
@@ -219,9 +219,9 @@ export default function App() {
       showToast(
         t(
           fresh.settings.language,
-          'تمت استعادة بيانات BizFlow VIP الافتراضية بنجاح ✓',
-          'BizFlow VIP demo workspace restored ✓',
-          'Données de démonstration BizFlow VIP restaurées ✓'
+          'تمت استعادة بيانات EL GOLEA CLOUD الافتراضية بنجاح ✓',
+          'EL GOLEA CLOUD demo workspace restored ✓',
+          'Données de démonstration EL GOLEA CLOUD restaurées ✓'
         )
       );
     } catch (err) {
@@ -239,9 +239,9 @@ export default function App() {
     showToast(
       t(
         state?.settings.language || 'ar',
-        'يمكنك إرسال طلب كونسيرج VIP جديد من صندوق الكونسيرج أدناه',
-        'Submit a new VIP Concierge request in the Concierge Desk below',
-        'Soumettez une nouvelle demande au Concierge VIP ci-dessous'
+        'يمكنك إرسال طلب كونسيرج جديد من صندوق الكونسيرج أدناه',
+        'Submit a new Concierge request in the Concierge Desk below',
+        'Soumettez une nouvelle demande au Concierge ci-dessous'
       )
     );
   };
@@ -312,7 +312,7 @@ export default function App() {
           <Crown className="w-8 h-8" />
         </div>
         <div className="text-lg font-extrabold tracking-wide">
-          جاري تشغيل EL GOLEA CLOUD — منصة SaaS متعددة التطبيقات (BizFlow VIP)...
+          جاري تشغيل EL GOLEA CLOUD — منصة SaaS متعددة التطبيقات...
         </div>
       </div>
     );

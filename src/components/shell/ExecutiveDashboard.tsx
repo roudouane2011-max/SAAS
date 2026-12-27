@@ -133,8 +133,8 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
   }[] = [
     {
       tab: 'schools',
-      titleAr: 'المدارس الخاصة VIP',
-      titleEn: 'Private Schools VIP',
+      titleAr: 'المدارس الخاصة',
+      titleEn: 'Private Schools',
       statAr: `${metrics.schoolStudentsCount} تلميذ`,
       statEn: `${metrics.schoolStudentsCount} Students`,
       subAr: `رسوم محصّلة: ${formatMoney(metrics.schoolCollectedUsd, currency, lang)}`,
@@ -185,7 +185,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* 1. VIP Executive Hero Banner */}
+      {/* 1. Executive Hero Banner */}
       <section className="vip-hero-banner p-6 sm:p-7">
         <div className="vip-shimmer-line absolute top-0 inset-x-0 h-[2px] opacity-90" />
         <div
@@ -215,7 +215,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
             </div>
 
             <h2 className="text-2xl sm:text-3xl font-black leading-tight tracking-tight">
-              {t(lang, 'مرحباً بك في مركز القيادة الشامل VIP — ', 'Welcome to Your All-in-One VIP Command Center — ')}
+              {t(lang, 'مرحباً بك في مركز القيادة الشامل — ', 'Welcome to Your All-in-One Command Center — ')}
               <span className="vip-gold-text">
                 {lang === 'ar' ? settings.founderName : settings.founderNameEn}
               </span>
@@ -223,8 +223,8 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
 
             <p className="text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
               {lang === 'ar'
-                ? 'تم بناء وتفعيل جميع البرامج التي طلبتها داخل منصة واحدة متكاملة بواجهة VIP فاخرة: برامج المدارس الخاصة، المحلات التجارية ونقطة البيع POS، المحاسبين والقيود والضرائب TVA/G50، العيادات والحجوزات، الشركات والكونسيرج، مع إمكانية إضافة أي قطاع آخر تريده.'
-                : 'Every requested business system is live inside one unified luxury VIP platform: Private Schools, Retail Stores & POS, Accountants & VAT/TVA Ledger, Clinics & Bookings, Corporate CRM & Concierge, plus unlimited custom verticals.'}
+                ? 'تم بناء وتفعيل جميع البرامج التي طلبتها داخل منصة واحدة متكاملة بواجهة فاخرة: برامج المدارس الخاصة، المحلات التجارية ونقطة البيع POS، المحاسبين والقيود والضرائب TVA/G50، العيادات والحجوزات، الشركات والكونسيرج، مع إمكانية إضافة أي قطاع آخر تريده.'
+                : 'Every requested business system is live inside one unified luxury platform: Private Schools, Retail Stores & POS, Accountants & VAT/TVA Ledger, Clinics & Bookings, Corporate CRM & Concierge, plus unlimited custom verticals.'}
             </p>
 
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
@@ -276,7 +276,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
         </div>
       </section>
 
-      {/* 1.5 BizFlow VIP Phase 1 — Active Tenant & RBAC Foundation Bar */}
+      {/* 1.5 EL GOLEA CLOUD Phase 1 — Active Tenant & RBAC Foundation Bar */}
       <section
         className="p-4 rounded-2xl border flex flex-col lg:flex-row lg:items-center justify-between gap-4"
         style={{
@@ -406,7 +406,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
           <div className="mt-3 flex items-center justify-between text-xs">
             <span className="inline-flex items-center gap-1 font-bold theme-emerald-text bg-emerald-500/10 px-2 py-0.5 rounded-full">
               <ArrowIcon className="w-3.5 h-3.5" />
-              +{metrics.growthRate}%
+              {metrics.growthRate === null ? t(lang, 'النمو غير مقاس', 'Growth not measured') : `${metrics.growthRate >= 0 ? '+' : ''}${metrics.growthRate}%`}
             </span>
             <span style={{ color: 'var(--text-muted)' }}>
               ARR {formatCompactMoney(metrics.arrUsd, currency, lang)}
@@ -418,7 +418,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                {t(lang, 'المؤسسات والمشتركون VIP', 'Organizations & VIP Subs')}
+                {t(lang, 'المؤسسات والمشتركون', 'Organizations & Subs')}
               </div>
               <div className="mt-2 text-2xl font-black font-mono tracking-tight">
                 {metrics.totalSubscribers}
@@ -433,7 +433,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
           </div>
           <div className="mt-3 flex items-center justify-between text-xs">
             <span className="font-bold theme-amber-text">
-              {metrics.vipClientsCount} {t(lang, 'حساب VIP / ماسي', 'VIP / Diamond')}
+              {metrics.vipClientsCount} {t(lang, 'حساب / ماسي', '/ Diamond')}
             </span>
             <span style={{ color: 'var(--text-muted)' }}>
               {metrics.activeClientsCount} {t(lang, 'مؤسسة بالـ CRM', 'CRM accounts')}
@@ -475,7 +475,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
                 {t(lang, 'الاحتفاظ وجاهزية الإطلاق', 'Retention & Launch Score')}
               </div>
               <div className="mt-2 text-2xl font-black font-mono tracking-tight theme-emerald-text">
-                {metrics.retentionRate}%
+                {metrics.retentionRate === null ? t(lang, 'غير مقاس', 'Not measured') : `${metrics.retentionRate}%`}
               </div>
             </div>
             <div className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 bg-emerald-500/12 theme-emerald-text">
@@ -487,7 +487,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
               {t(lang, 'جاهزية', 'Ready')} {metrics.launchReadiness}%
             </span>
             <span style={{ color: 'var(--text-muted)' }}>
-              SLA {metrics.uptime}%
+              {metrics.uptime === null ? t(lang, 'التوفر غير مقاس', 'Uptime not measured') : `SLA ${metrics.uptime}%`}
             </span>
           </div>
         </div>
@@ -499,7 +499,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
             <div>
               <h3 className="text-base sm:text-lg font-extrabold">
-                {t(lang, 'مسار نمو إيرادات المنظومة الشاملة VIP', 'All-in-One VIP Revenue & Subscriber Growth')}
+                {t(lang, 'مسار نمو إيرادات المنظومة الشاملة', 'All-in-One Revenue & Subscriber Growth')}
               </h3>
               <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
                 {t(lang, 'مرّر المؤشر فوق النقاط لاستعراض النمو الشهري', 'Hover points to inspect monthly growth')}
@@ -527,7 +527,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
                   color: chartMetric === 'vip' ? 'var(--accent-btn-text)' : 'var(--text-secondary)',
                 }}
               >
-                {t(lang, 'عملاء VIP', 'VIP Clients')}
+                {t(lang, 'عملاء', 'Clients')}
               </button>
             </div>
           </div>
@@ -540,14 +540,14 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
                   }: ${
                     chartMetric === 'mrr'
                       ? formatMoney(history[hoveredIdx].mrrUsd, currency, lang)
-                      : `${history[hoveredIdx].vipClients} ${t(lang, 'عميل VIP', 'VIP clients')}`
+                      : `${history[hoveredIdx].vipClients} ${t(lang, 'عميل', 'clients')}`
                   }`
                 : t(lang, 'نمو متسارع عبر جميع القطاعات المفعّلة', 'Compounding multi-vertical growth')}
             </span>
             <span className="font-mono font-bold" style={{ color: 'var(--accent-bright)' }} dir="ltr">
               {chartMetric === 'mrr'
                 ? formatMoney(metrics.mrrUsd, currency, lang)
-                : `${metrics.vipClientsCount} VIP`}
+                : `${metrics.vipClientsCount}`}
             </span>
           </div>
 
@@ -711,7 +711,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
               className="py-2.5 px-3 rounded-xl text-xs font-bold vip-btn-primary flex items-center justify-center gap-1.5"
             >
               <Crown className="w-4 h-4" />
-              <span>{t(lang, 'كونسيرج VIP', 'VIP Desk')}</span>
+              <span>{t(lang, 'كونسيرج', 'Desk')}</span>
             </button>
           </div>
         </div>

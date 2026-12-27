@@ -24,7 +24,7 @@ interface LaunchHeroSectionProps {
 export function LaunchHeroSection({ lang, busy, center, preflight, boxCls, score, verdict, verdictCls, load, runAction, handlePreflight }: LaunchHeroSectionProps) {
   return (
     <>
-      {/* VIP Hero */}
+      {/* Hero */}
       <div
         className="rounded-3xl border p-6 relative overflow-hidden"
         style={{

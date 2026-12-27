@@ -266,7 +266,7 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
         items: cart.map((l) => ({ productId: l.product.id, qty: l.qty, variantNote: l.variantNote })),
         customerName:
           customerName.trim() ||
-          (activeVerticalId === 'restaurants' && tableNumber ? `طاولة ${tableNumber}` : 'زبون نقدي VIP'),
+          (activeVerticalId === 'restaurants' && tableNumber ? `طاولة ${tableNumber}` : 'زبون نقدي'),
         clientId: selectedClientId || undefined,
         paymentMethod,
         useWholesalePrice,

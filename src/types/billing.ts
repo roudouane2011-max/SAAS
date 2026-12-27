@@ -37,10 +37,11 @@ export interface SummaryMetrics {
   activeClientsCount: number;
   vipClientsCount: number;
   totalSubscribers: number;
-  retentionRate: number;
-  churnRate: number;
-  growthRate: number;
-  uptime: number;
+  retentionRate: number | null;
+  churnRate: number | null;
+  growthRate: number | null;
+  uptime: number | null;
+  metricsMeasured?: { retentionRate: boolean; growthRate: boolean; uptime: boolean };
   roadmapPercent: number;
   completedSteps: number;
   totalSteps: number;

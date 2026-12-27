@@ -29,37 +29,37 @@ const NICHE_PRESETS = [
     id: 'all-in-one',
     labelAr: 'المنظومة الشاملة (مدارس + محلات + محاسبين + غيرها)',
     labelEn: 'All-in-One Multi-Sector Suite',
-    brandNameAr: 'نُخبة الشاملة VIP',
-    brandNameEn: 'NOKHBA ALL-IN-ONE VIP',
-    taglineAr: 'منظومة SaaS VIP المتكاملة: مدارس خاصة، محلات تجارية، محاسبة، عيادات وشركات',
-    taglineEn: 'Unified VIP SaaS Suite: Schools, Retail POS, Accounting, Clinics & CRM',
+    brandNameAr: 'EL GOLEA CLOUD الشاملة',
+    brandNameEn: 'EL GOLEA CLOUD',
+    taglineAr: 'منظومة SaaS المتكاملة: مدارس خاصة، محلات تجارية، محاسبة، عيادات وشركات',
+    taglineEn: 'Unified SaaS Suite: Schools, Retail POS, Accounting, Clinics & CRM',
   },
   {
     id: 'schools',
-    labelAr: 'منصة المدارس الخاصة VIP',
-    labelEn: 'Private Schools VIP',
-    brandNameAr: 'منارة سكول VIP',
-    brandNameEn: 'MANARA SCHOOLS VIP',
+    labelAr: 'منصة المدارس الخاصة',
+    labelEn: 'Private Schools',
+    brandNameAr: 'منارة سكول',
+    brandNameEn: 'MANARA SCHOOLS',
     taglineAr: 'نظام إدارة المدارس الخاصة، التلاميذ، الأقساط وإشعارات أولياء الأمور',
-    taglineEn: 'Private School Management, Tuition & Parent Portal VIP',
+    taglineEn: 'Private School Management, Tuition & Parent Portal',
   },
   {
     id: 'retail',
-    labelAr: 'منصة المحلات التجارية و POS VIP',
-    labelEn: 'Retail Stores & POS VIP',
-    brandNameAr: 'رِواق ستورز VIP',
-    brandNameEn: 'RIWAQ RETAIL POS VIP',
+    labelAr: 'منصة المحلات التجارية و POS',
+    labelEn: 'Retail Stores & POS',
+    brandNameAr: 'رِواق ستورز',
+    brandNameEn: 'RIWAQ RETAIL POS',
     taglineAr: 'نقطة بيع سريعة، إدارة مخزون وفواتير ذهبية للمحلات والمتاجر',
-    taglineEn: 'Fast Retail POS, Smart Inventory & Luxury Billing VIP',
+    taglineEn: 'Fast Retail POS, Smart Inventory & Luxury Billing',
   },
   {
     id: 'accounting',
-    labelAr: 'منصة المحاسبين والجباية VIP',
-    labelEn: 'Accountants & CPA VIP',
-    brandNameAr: 'الميزان المالي VIP',
-    brandNameEn: 'AL MIZAN CPA VIP',
+    labelAr: 'منصة المحاسبين والجباية',
+    labelEn: 'Accountants & CPA',
+    brandNameAr: 'الميزان المالي',
+    brandNameEn: 'AL MIZAN CPA',
     taglineAr: 'برنامج المحاسبين المعتمدين، القيود اليومية، الضرائب TVA و G50',
-    taglineEn: 'Certified CPA Ledger, VAT/TVA Tax & Financial Advisory VIP',
+    taglineEn: 'Certified CPA Ledger, VAT/TVA Tax & Financial Advisory',
   },
 ];
 
@@ -119,8 +119,8 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
     onToast(
       t(
         lang,
-        'تم حفظ وتطبيق الهوية VIP الجديدة عبر كامل المنصة! ✨',
-        'Your VIP Brand Identity is now live across the entire SaaS! ✨'
+        'تم حفظ وتطبيق الهوية الجديدة عبر كامل المنصة! ✨',
+        'Your Brand Identity is now live across the entire SaaS! ✨'
       )
     );
   };
@@ -146,13 +146,13 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-2 text-xs font-bold" style={{ color: 'var(--accent-bright)' }}>
               <Palette className="w-4 h-4" />
-              <span>{t(lang, 'استوديو تخصيص الهوية والواجهة VIP', 'VIP Brand & Interface Customizer Studio')}</span>
+              <span>{t(lang, 'استوديو تخصيص الهوية والواجهة', 'Brand & Interface Customizer Studio')}</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-black">
               {t(
                 lang,
                 'خصّص اسم منظومتك وألوانها الفاخرة وهويتك الخاصة',
-                'Customize Your Multi-Sector VIP SaaS Identity Live'
+                'Customize Your Multi-Sector SaaS Identity Live'
               )}
             </h2>
             <p className="text-xs sm:text-sm max-w-2xl" style={{ color: 'var(--text-secondary)' }}>
@@ -177,7 +177,7 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
       <div className="vip-surface-gold p-5">
         <div className="flex items-center gap-2 text-sm font-extrabold mb-3">
           <Wand2 className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-          <span>{t(lang, 'هويات جاهزة لمجالاتك (اضغط للتطبيق الفوري):', 'Instant VIP Industry Identity Presets:')}</span>
+          <span>{t(lang, 'هويات جاهزة لمجالاتك (اضغط للتطبيق الفوري):', 'Instant Industry Identity Presets:')}</span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
           {NICHE_PRESETS.map((preset) => (
@@ -322,14 +322,14 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
 
             <button type="submit" className="px-5 py-2.5 rounded-xl text-sm vip-btn-primary flex items-center gap-2">
               <Sparkles className="w-4 h-4" />
-              <span>{t(lang, 'حفظ الهوية وتطبيقها فوراً', 'Save & Apply VIP Identity')}</span>
+              <span>{t(lang, 'حفظ الهوية وتطبيقها فوراً', 'Save & Apply Identity')}</span>
             </button>
           </form>
 
           <div className="h-px" style={{ background: 'var(--border-subtle)' }} />
 
           <div className="space-y-3">
-            <h3 className="text-base font-extrabold">{t(lang, 'اختر طابع الواجهة VIP', 'Select Luxury VIP Theme')}</h3>
+            <h3 className="text-base font-extrabold">{t(lang, 'اختر طابع الواجهة', 'Select Luxury Theme')}</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {VIP_THEMES.map((th) => {
                 const active = settings.theme === th.id;
@@ -414,7 +414,7 @@ export const VipBrandStudioView: React.FC<BrandStudioProps> = ({
         <div className="xl:col-span-5 space-y-5">
           <div className="vip-surface-gold p-5 sm:p-6 space-y-4">
             <div className="text-xs font-bold" style={{ color: 'var(--accent-bright)' }}>
-              {t(lang, 'معاينة مباشرة — بطاقة المؤسس التنفيذية VIP', 'Live Preview — VIP Executive Founder Pass')}
+              {t(lang, 'معاينة مباشرة — بطاقة المؤسس التنفيذية', 'Live Preview — Executive Founder Pass')}
             </div>
             <VipMembershipCard settings={livePreviewSettings} readinessScore={metrics.launchReadiness} />
 

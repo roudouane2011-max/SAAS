@@ -49,11 +49,11 @@ const TAB_TITLES: Record<NavTab, { ar: string; fr: string; en: string }> = {
   bookstore_market: { ar: 'المكتبة والسوبرماركت المتقدم Pro — باركود وميزان ورادار DLC', fr: 'Librairie & Supermarché Pro — Balance, Listes & Radar DLC', en: 'Bookstore & Supermarket Pro — Scale POS, School Lists & DLC Radar' },
   commerce_pro: { ar: 'مركز التجارة والمحلات Pro — تراث EL GOLEA DEV (الموجة 6A+6B)', fr: 'Centre Commerce Pro — Héritage EL GOLEA DEV (6A+6B)', en: 'Commerce & POS Pro Hub — EL GOLEA DEV Heritage (6A+6B)' },
   accounting: { ar: 'المحاسبة والميزانية وجدول الاهتلاكات', fr: 'Comptabilité, Budgets & Amortissements', en: 'Accounting, Budgets & Depreciation' },
-  clinics: { ar: 'برنامج العيادات والأسنان والحجوزات VIP — تراث ClinicPro (6C)', fr: 'Cliniques, Dentaire & RDV — Héritage ClinicPro (6C)', en: 'Clinics, Dental & Public Booking — ClinicPro (6C)' },
+  clinics: { ar: 'برنامج العيادات والأسنان والحجوزات — تراث ClinicPro (6C)', fr: 'Cliniques, Dentaire & RDV — Héritage ClinicPro (6C)', en: 'Clinics, Dental & Public Booking — ClinicPro (6C)' },
   delivery_wassalni: { ar: 'محرك التوصيل والمندوبين وتسعيرة 58 ولاية — تراث وصلني (6D)', fr: 'Livraison, Livreurs & 58 Wilayas — Héritage Wassalni (6D)', en: 'Delivery, Couriers & 58-Wilaya Engine — Wassalni (6D)' },
-  clients: { ar: 'العملاء والكونسيرج VIP', fr: 'Clients CRM & Concierge VIP', en: 'VIP Clients & Concierge CRM' },
+  clients: { ar: 'العملاء والكونسيرج', fr: 'Clients CRM & Concierge', en: 'Clients & Concierge CRM' },
   cloud: { ar: 'المؤسسات والدفع السحابي (Chargily & Stripe)', fr: 'Multi-Tenant, Chargily & Stripe Cloud', en: 'Multi-Tenants, Chargily & Stripe Cloud' },
-  billing: { ar: 'الباقات والفوترة والأرباح', fr: 'Forfaits, Facturation & Revenus', en: 'VIP Plans, Billing & Profit' },
+  billing: { ar: 'الباقات والفوترة والأرباح', fr: 'Forfaits, Facturation & Revenus', en: 'Plans, Billing & Profit' },
   pricing: { ar: 'الأسعار والمزايا', fr: 'Tarifs & Fonctionnalités', en: 'Pricing & Features' },
   operations: { ar: 'مركز العمليات والإطلاق', fr: 'Centre des Opérations & Lancement', en: 'Launch Operations Board' },
   launch_center: { ar: 'مركز الإطلاق الميداني Phase 7 — جاهزية Go-Live وبرنامج 15 مؤسسة تجريبية', fr: 'Centre de Lancement Terrain Phase 7 — Prêt Go-Live & 15 Pilotes', en: 'Field Launch Center Phase 7 — Go-Live Readiness & 15-Pilot Program' },
@@ -65,8 +65,8 @@ const TAB_TITLES: Record<NavTab, { ar: string; fr: string; en: string }> = {
   portal: { ar: 'بوابة الزبون — اشتراكي وحدوده وفواتيري ودعمي في مكان واحد', fr: 'Portail Client — abonnement, limites, factures et support', en: 'Customer Portal — my subscription, limits, invoices & support' },
   auto_parts: { ar: 'متجر قطع غيار السيارات والآليات والدراجات — توافق مركبات وسلاسل استبدال واسترجاع قلب وضمان', fr: 'Pièces auto, engins & motos — compatibilité, supersession, consignes et garanties', en: 'Auto Parts, Machinery & Motorcycles — fitment, supersession, core returns & warranty' },
   gaming: { ar: 'صالة ألعاب الفيديو — محطات PC وPS5 وVR، جلسات مباشرة بفوترة بالدقيقة وحزم ساعات مسبقة ومحافظ أعضاء', fr: 'Salon de jeux vidéo — stations PC/PS5/VR, sessions en direct facturées à la minute, forfaits & portefeuilles', en: 'Video Game Lounge — PC/PS5/VR stations, live per-minute sessions, prepaid packages & member wallets' },
-  roadmap: { ar: 'خارطة طريق بناء SaaS VIP', fr: 'Feuille de Route SaaS VIP', en: 'SaaS VIP Execution Playbook' },
-  studio: { ar: 'استوديو الهوية والتخصيص VIP', fr: 'Studio Identité & Thèmes VIP', en: 'VIP Brand Studio' },
+  roadmap: { ar: 'خارطة طريق بناء SaaS', fr: 'Feuille de Route SaaS', en: 'SaaS Execution Playbook' },
+  studio: { ar: 'استوديو الهوية والتخصيص', fr: 'Studio Identité & Thèmes', en: 'Brand Studio' },
 };
 
 export const Header: React.FC<HeaderProps> = ({
@@ -193,11 +193,11 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Controls */}
         <div className="flex items-center gap-2 flex-wrap">
-          {/* VIP Theme Dots */}
+          {/* Theme Dots */}
           <div
             className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border"
             style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            title={t(lang, 'تبديل ثيم الواجهة VIP', 'Switch VIP Theme', 'Changer de thème VIP')}
+            title={t(lang, 'تبديل ثيم الواجهة', 'Switch Theme', 'Changer de thème')}
           >
             {VIP_THEMES.map((th) => {
               const active = settings.theme === th.id;
@@ -289,7 +289,7 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           )}
 
-          {/* Phase 5 VIP Notifications Bell & Dropdown */}
+          {/* Phase 5 Notifications Bell & Dropdown */}
           <div className="relative">
             <button
               type="button"
@@ -374,7 +374,7 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="hidden sm:inline">{t(lang, 'دخول / شركاتي', 'My Orgs', 'Mes Orgs')}</span>
           </button>
 
-          {/* Founder VIP Pass */}
+          {/* Founder Pass */}
           <button
             onClick={onOpenMemberModal}
             className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors"
@@ -396,7 +396,7 @@ export const Header: React.FC<HeaderProps> = ({
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm vip-btn-primary"
           >
             <Plus className="w-4 h-4" strokeWidth={2.5} />
-            <span>{t(lang, 'عميل / مؤسسة VIP', 'New VIP Account', 'Nouveau Compte')}</span>
+            <span>{t(lang, 'عميل / مؤسسة', 'New Account', 'Nouveau Compte')}</span>
           </button>
         </div>
       </div>

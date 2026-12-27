@@ -47,7 +47,7 @@ export const SaasRoadmapView: React.FC<RoadmapProps> = ({
         metrics: res.metrics,
       });
       if (!currentDone) {
-        onToast(t(lang, 'تم إنجاز الخطوة وتقدّم مؤشر جاهزية SaaS VIP! ✓', 'Blueprint milestone completed! Readiness increased ✓'));
+        onToast(t(lang, 'تم إنجاز الخطوة وتقدّم مؤشر جاهزية SaaS! ✓', 'Blueprint milestone completed! Readiness increased ✓'));
       }
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Error');
@@ -56,14 +56,14 @@ export const SaasRoadmapView: React.FC<RoadmapProps> = ({
 
   const archNodes = [
     {
-      titleAr: '1. واجهة المستخدم VIP (Frontend)',
-      titleEn: '1. VIP Client Interface (Frontend)',
+      titleAr: '1. واجهة المستخدم (Frontend)',
+      titleEn: '1. Client Interface (Frontend)',
       icon: <Crown className="w-5 h-5" />,
       tech: 'React / Next.js + TypeScript + Tailwind CSS',
       descAr:
-        'واجهة فائقة السرعة بتصميم VIP (Dark Luxury / RTL عربي وإنجليزي)، متجاوبة مع الجوال، وتمنح العميل تجربة دخول سلسة ولوحة قيادة فورية.',
+        'واجهة فائقة السرعة بتصميم (Dark Luxury / RTL عربي وإنجليزي)، متجاوبة مع الجوال، وتمنح العميل تجربة دخول سلسة ولوحة قيادة فورية.',
       descEn:
-        'Ultra-fast luxury VIP interface (Dark Luxury / Arabic RTL & EN), mobile-first, delivering effortless onboarding and executive UX.',
+        'Ultra-fast luxury interface (Dark Luxury / Arabic RTL & EN), mobile-first, delivering effortless onboarding and executive UX.',
     },
     {
       titleAr: '2. الهوية والأمان (Auth & Multi-Tenant)',
@@ -71,9 +71,9 @@ export const SaasRoadmapView: React.FC<RoadmapProps> = ({
       icon: <Cpu className="w-5 h-5" />,
       tech: 'Supabase Auth / Clerk + JWT + Row-Level Security',
       descAr:
-        'عزل تام لبيانات كل شركة (Tenant Isolation)، تسجيل دخول بجوجل والبريد، وصلاحيات دقيقة (Admin / VIP Manager / Member).',
+        'عزل تام لبيانات كل شركة (Tenant Isolation)، تسجيل دخول بجوجل والبريد، وصلاحيات دقيقة (Admin / Manager / Member).',
       descEn:
-        'Strict tenant data isolation, Google/Email authentication, and fine-grained RBAC (Admin / VIP Manager / Member).',
+        'Strict tenant data isolation, Google/Email authentication, and fine-grained RBAC (Admin / Manager / Member).',
     },
     {
       titleAr: '3. الخادم ومنطق الأعمال (Backend API)',
@@ -97,23 +97,23 @@ export const SaasRoadmapView: React.FC<RoadmapProps> = ({
     },
     {
       titleAr: '5. الفوترة والنمو والذكاء الاصطناعي (Billing & AI)',
-      titleEn: '5. Billing, Payments & VIP Automations',
+      titleEn: '5. Billing, Payments & Automations',
       icon: <CreditCard className="w-5 h-5" />,
       tech: 'Stripe Global + Chargily Pay (CIB/Edahabia) + Resend + AI',
       descAr:
-        'الاشتراكات المتكررة بالدولار أو الدينار الجزائري، إرسال الفواتير تلقائياً، وتنبيهات تقليل الإلغاء (Churn) ورفع ولاء عملاء VIP.',
+        'الاشتراكات المتكررة بالدولار أو الدينار الجزائري، إرسال الفواتير تلقائياً، وتنبيهات تقليل الإلغاء (Churn) ورفع ولاء عملاء.',
       descEn:
-        'Recurring global & local DZD billing, automated invoicing, email lifecycle flows, and VIP retention automations.',
+        'Recurring global & local DZD billing, automated invoicing, email lifecycle flows, and retention automations.',
     },
   ];
 
   const saasFolderBlueprint = `my-vip-saas/
 ├── src/
-│   ├── app/                 # واجهات Next.js / React (Landing, Auth, VIP Dashboard)
+│   ├── app/                 # واجهات Next.js / React (Landing, Auth, Dashboard)
 │   ├── components/
-│   │   ├── ui/              # أزرار وبطاقات VIP الفاخرة (Gold / Emerald / Ivory)
+│   │   ├── ui/              # أزرار وبطاقات الفاخرة (Gold / Emerald / Ivory)
 │   │   ├── billing/         # جداول الباقات، حاسبة الأرباح، ونوافذ الدفع
-│   │   └── concierge/       # مكتب الكونسيرج VIP وتذاكر الأولوية
+│   │   └── concierge/       # مكتب الكونسيرج وتذاكر الأولوية
 │   ├── server/
 │   │   ├── auth/            # تسجيل الدخول الآمن وعزل المستأجرين (Multi-Tenant)
 │   │   ├── billing/         # Webhooks لـ Stripe & Chargily Pay (CIB / الذهبية)
@@ -146,13 +146,13 @@ export const SaasRoadmapView: React.FC<RoadmapProps> = ({
               }}
             >
               <Compass className="w-3.5 h-3.5" />
-              <span>{t(lang, 'الدليل التنفيذي الكامل لبناء SaaS VIP', 'Complete Executive SaaS VIP Execution Blueprint')}</span>
+              <span>{t(lang, 'الدليل التنفيذي الكامل لبناء SaaS', 'Complete Executive SaaS Execution Blueprint')}</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-black">
               {t(
                 lang,
-                'الخطوات الصحيحة لبناء وإطلاق SaaS بواجهة VIP احترافية',
-                'The Exact 7-Phase Playbook to Build & Launch a Luxury VIP SaaS'
+                'الخطوات الصحيحة لبناء وإطلاق SaaS بواجهة احترافية',
+                'The Exact 7-Phase Playbook to Build & Launch a Luxury SaaS'
               )}
             </h2>
             <p className="text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
@@ -366,8 +366,8 @@ export const SaasRoadmapView: React.FC<RoadmapProps> = ({
             <h3 className="text-lg font-extrabold">
               {t(
                 lang,
-                'الهندسة المعمارية القياسية لأي منصة SaaS ناجحة بواجهة VIP',
-                'Standard Production Architecture for a Scalable VIP SaaS'
+                'الهندسة المعمارية القياسية لأي منصة SaaS ناجحة بواجهة',
+                'Standard Production Architecture for a Scalable SaaS'
               )}
             </h3>
             <p className="text-xs sm:text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
@@ -441,13 +441,13 @@ export const SaasRoadmapView: React.FC<RoadmapProps> = ({
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
           <div className="xl:col-span-6 vip-surface-gold p-6 space-y-4">
             <h3 className="text-lg font-extrabold">
-              {t(lang, 'حزمة التقنيات الذهبية لبناء SaaS سريع وفاخر', 'Golden VIP SaaS Tech Stack (Fast & Scalable)')}
+              {t(lang, 'حزمة التقنيات الذهبية لبناء SaaS سريع وفاخر', 'Golden SaaS Tech Stack (Fast & Scalable)')}
             </h3>
             <div className="space-y-3 text-sm">
               {[
                 {
-                  roleAr: 'الواجهة الأمامية (VIP Frontend)',
-                  roleEn: 'VIP Frontend UI',
+                  roleAr: 'الواجهة الأمامية (Frontend)',
+                  roleEn: 'Frontend UI',
                   pick: 'React + TypeScript + Tailwind CSS (أو Next.js 15)',
                   whyAr: 'سرعة فائقة، تحكم كامل بالثيمات الفاخرة، ودعم ممتاز للعربية RTL والإنجليزية.',
                   whyEn: 'Ultra-fast, pixel-perfect luxury theme control, and native Arabic RTL + EN support.',
@@ -497,7 +497,7 @@ export const SaasRoadmapView: React.FC<RoadmapProps> = ({
             <div>
               <div className="flex items-center justify-between gap-2 mb-3">
                 <h3 className="text-lg font-extrabold">
-                  {t(lang, 'الهيكلية القياسية لمشروع SaaS VIP', 'Standard VIP SaaS Project Blueprint')}
+                  {t(lang, 'الهيكلية القياسية لمشروع SaaS', 'Standard SaaS Project Blueprint')}
                 </h3>
                 <button
                   onClick={handleCopyTree}

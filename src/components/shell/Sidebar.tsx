@@ -62,10 +62,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const lang = settings.language;
   const brandName =
     lang === 'ar'
-      ? settings.brandNameAr || 'BizFlow VIP'
+      ? settings.brandNameAr || 'EL GOLEA CLOUD'
       : lang === 'fr'
-        ? settings.brandNameFr || settings.brandNameEn || 'BizFlow VIP'
-        : settings.brandNameEn || 'BizFlow VIP';
+        ? settings.brandNameFr || settings.brandNameEn || 'EL GOLEA CLOUD'
+        : settings.brandNameEn || 'EL GOLEA CLOUD';
 
   const groups: {
     titleAr: string;
@@ -120,9 +120,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ],
     },
     {
-      titleAr: 'البرامج التخصصية VIP',
-      titleFr: 'Suites Métiers VIP',
-      titleEn: 'Industry VIP Suites',
+      titleAr: 'البرامج التخصصية',
+      titleFr: 'Suites Métiers',
+      titleEn: 'Industry Suites',
       items: [
         {
           id: 'schools',
@@ -205,9 +205,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         },
         {
           id: 'clients',
-          labelAr: 'العملاء والكونسيرج VIP',
+          labelAr: 'العملاء والكونسيرج',
           labelFr: 'Clients & Concierge',
-          labelEn: 'VIP CRM & Concierge',
+          labelEn: 'CRM & Concierge',
           icon: <Users className="w-[17px] h-[17px]" />,
         },
       ],
@@ -261,7 +261,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           id: 'billing',
           labelAr: 'الباقات والأرباح',
           labelFr: 'Abonnements & Revenus',
-          labelEn: 'Plans & VIP Billing',
+          labelEn: 'Plans & Billing',
           icon: <CreditCard className="w-[17px] h-[17px]" />,
         },
         {
@@ -307,15 +307,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
           id: 'roadmap',
           labelAr: 'خارطة طريق SaaS',
           labelFr: 'Feuille de Route SaaS',
-          labelEn: 'SaaS VIP Playbook',
+          labelEn: 'SaaS Playbook',
           icon: <Compass className="w-[17px] h-[17px]" />,
           badge: lang === 'ar' ? '7 مراحل' : lang === 'fr' ? '7 Phases' : '7 Phases',
         },
         {
           id: 'studio',
-          labelAr: 'استوديو الهوية VIP',
-          labelFr: 'Studio Identité VIP',
-          labelEn: 'VIP Brand Studio',
+          labelAr: 'استوديو الهوية',
+          labelFr: 'Studio Identité',
+          labelEn: 'Brand Studio',
           icon: <Palette className="w-[17px] h-[17px]" />,
         },
       ],
@@ -354,7 +354,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }}
               >
                 <Crown className="w-3 h-3" />
-                EL GOLEA CLOUD • VIP
+                EL GOLEA CLOUD •
               </span>
             </div>
           </div>
@@ -520,14 +520,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-bold vip-btn-secondary"
           >
             <Headphones className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
-            <span>{t(lang, 'كونسيرج VIP', 'Concierge', 'Concierge')}</span>
+            <span>{t(lang, 'كونسيرج', 'Concierge', 'Concierge')}</span>
           </button>
           <button
             onClick={onOpenMemberModal}
             className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-bold vip-btn-primary"
           >
             <Crown className="w-3.5 h-3.5" />
-            <span>{t(lang, 'بطاقتي VIP', 'VIP Pass', 'Pass VIP')}</span>
+            <span>{t(lang, 'بطاقتي', 'Pass', 'Pass')}</span>
           </button>
         </div>
       </div>
