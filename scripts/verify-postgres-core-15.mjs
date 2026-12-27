@@ -80,10 +80,10 @@ if (process.env.PG_TEST_URL) {
   await client.connect();
   try {
     const applied = await runMigrations(client);
-    assert(applied.length === 4, `migrations applied: ${applied.join(', ')}`);
+    assert(applied.length === 5, `migrations applied: ${applied.join(', ')}`);
     await runMigrations(client); // idempotent re-apply
     const migRows = await client.query('SELECT version, checksum FROM schema_migrations ORDER BY version');
-    assert(migRows.rows.length === 4 && migRows.rows.every((r) => r.checksum.startsWith('sha256:') && r.checksum.length > 20),
+    assert(migRows.rows.length === 5 && migRows.rows.every((r) => r.checksum.startsWith('sha256:') && r.checksum.length > 20),
       'schema_migrations recorded with real checksums');
 
     await applyEtl(client, plan1);
