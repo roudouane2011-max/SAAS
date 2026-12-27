@@ -19,7 +19,7 @@ let failures = 0;
 const assert = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'} ${msg}`); if (!cond) failures += 1; };
 
 /* ---- static gates ---- */
-const mig = ['0001_roles_rls_hardening.sql', '0002_core_tables.sql', '0003_vertical_tables.sql', '0004_unified_kernel.sql', '0005_kernel_store_cutover.sql']
+const mig = ['0001_roles_rls_hardening.sql', '0002_core_tables.sql', '0003_vertical_tables.sql', '0004_unified_kernel.sql', '0005_kernel_store_cutover.sql', '0006_spare_parts_engine.sql']
   .map((f) => read(`database/migrations/${f}`)).join('\n');
 assert(mig.includes('CREATE ROLE elgolea_app NOLOGIN NOBYPASSRLS'), 'elgolea_app role NOBYPASSRLS');
 assert(mig.includes('FORCE ROW LEVEL SECURITY'), 'FORCE RLS present');
@@ -80,10 +80,10 @@ if (process.env.PG_TEST_URL) {
   await client.connect();
   try {
     const applied = await runMigrations(client);
-    assert(applied.length === 5, `migrations applied: ${applied.join(', ')}`);
+    assert(applied.length === 6, `migrations applied: ${applied.join(', ')}`);
     await runMigrations(client); // idempotent re-apply
     const migRows = await client.query('SELECT version, checksum FROM schema_migrations ORDER BY version');
-    assert(migRows.rows.length === 5 && migRows.rows.every((r) => r.checksum.startsWith('sha256:') && r.checksum.length > 20),
+    assert(migRows.rows.length === 6 && migRows.rows.every((r) => r.checksum.startsWith('sha256:') && r.checksum.length > 20),
       'schema_migrations recorded with real checksums');
 
     await applyEtl(client, plan1);
