@@ -17,6 +17,15 @@ export interface StoreProgram {
   installerUrl?: string | null;
   installerSizeMb?: number | null;
   installerPublishedAt?: string | null;
+  installerAvailable?: boolean;
+  downloadPath?: string;
+  platformAppId?: string;
+  sectorKey?: string;
+  shopVertical?: string | null;
+  launchTab?: string;
+  entitlementKey?: string;
+  releaseFile?: { fileName: string; sizeBytes: number; sha256: string; uploadedAt: string; version?: string | null } | null;
+  downloadCount?: number;
   sample?: boolean;
   status?: string;
   sortOrder?: number;
@@ -76,13 +85,38 @@ export interface InstallerManifest {
   available: boolean;
   sha256: string | null;
   url: string | null;
+  downloadPath?: string;
+  requiresLicense?: boolean;
+  graceDays?: number;
+  source?: 'server' | 'external' | null;
+  fileName?: string | null;
   sizeMb: number | null;
   publishedAt: string | null;
   integrity: string;
 }
 
+export interface ProgramEntitlement {
+  key: string | null;
+  platformAppId: string | null;
+  sectorKey: string | null;
+  shopVertical: string | null;
+  launchTab: string | null;
+  state: string;
+  access: string;
+  endsAt: string | null;
+  graceDays: number;
+  graceDaysRemaining: number;
+  downloadPath: string;
+  downloadAllowed: boolean;
+  licenseValid: boolean;
+}
+
 export interface MyProgramLicense extends ProgramLicense {
   program: StoreProgram | null;
+  programName?: string;
+  entitlement?: ProgramEntitlement;
+  downloadCount?: number;
+  lastDownloadAt?: string | null;
   effectiveStatus: string;
   daysRemaining: number;
   deviceBoundAt?: string | null;

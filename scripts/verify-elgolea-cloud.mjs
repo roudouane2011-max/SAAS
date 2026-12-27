@@ -83,7 +83,7 @@ async function run() {
   });
   const cpaToken = cpaLogin.data.token;
   const cpaApps = await req('/api/marketplace/apps', { token: cpaToken, orgId: 'tnt-almizan-cpa' });
-  assert(cpaApps.status === 200 && cpaApps.data.apps?.length === 5, 'Marketplace exposes 5 independent applications (BizFlow, School, POS, Booking, AI Builder)');
+  assert(cpaApps.status === 200 && cpaApps.data.apps?.length === 12, 'Marketplace exposes 12 applications (5 platform + 7 same-named catalog programs, Wave 14B)');
   const bizflowItem = cpaApps.data.apps.find((a) => a.id === 'app-bizflow');
   const schoolItem = cpaApps.data.apps.find((a) => a.id === 'app-school-saas');
   assert(bizflowItem?.isEnabled === true && bizflowItem?.isFlagship === true, 'BizFlow is enabled & marked as Flagship Commercial Product');
@@ -216,7 +216,7 @@ async function run() {
   // 8. Non-Destructive Additive Migration Verification
   console.log('\n8. Non-Destructive Persistence & Clean Reset');
   const resetEnd = await req('/api/reset', { method: 'POST' });
-  assert(resetEnd.status === 200 && resetEnd.data.appsCatalog.length === 5, 'POST /api/reset cleanly restores full EL GOLEA CLOUD seed');
+  assert(resetEnd.status === 200 && resetEnd.data.appsCatalog.length === 12, 'POST /api/reset cleanly restores full EL GOLEA CLOUD seed (incl. 7 program apps)');
 
   console.log(`\n📊 EL GOLEA CLOUD Phase 2 QA Summary: ${passed} passed, ${failed} failed\n`);
   if (failed > 0) process.exit(1);

@@ -8,6 +8,7 @@ import { VALID_SHOP_VERTICALS, SHOP_VERTICAL_META, createStarterProductsForVerti
 import { VALID_REPORT_DATASETS, VALID_REPORT_GROUPS, VALID_REPORT_METRICS, VALID_WORKFLOW_TRIGGERS, VALID_WORKFLOW_ACTIONS, generateNoCodeBlueprint, getVerticalBundleSpec, executeCustomReport, executeWorkflowRule } from '../services/aiBuilder.mjs';
 import { syncTenantOperationalNotifications, pushTenantNotification, buildSaasSubscriptionInvoice, computeOnboardingChecklistScore, buildAcerDiagnostics, buildTenantBackupSnapshot } from '../services/opsLaunch.mjs';
 import { ensureLaunchStore, buildLaunchReadiness, pilotSummary, getPilotsForView, createLaunchPilot, updateLaunchPilot, getPilotOpsForView } from '../services/launchCenter.mjs';
+import { ensureStorefrontStore, PROGRAM_PLATFORM_MAP } from '../services/storefront.mjs';
 
 export function registerMarketplaceRoutes(app, ctx) {
   const { getClientIp, authorizeRequest, assertSameTenantOrHq, getOrgApps, assertAppProvisioned, buildSyncPlatformOverview, buildHydratedResponse, provisionNewOrganization } = ctx;
@@ -86,6 +87,7 @@ app.post('/api/platform/db-sync', async (req, res) => {
 
 app.get('/api/marketplace/apps', (req, res) => {
   const store = readStore();
+  if (ensureStorefrontStore(store)) writeStore(store);
   const authCtx = authorizeRequest(req, res, store);
   if (!authCtx) return;
   const orgId = authCtx.tenant.id;
@@ -97,9 +99,11 @@ app.get('/api/marketplace/apps', (req, res) => {
     if (entitlement?.status === 'trial' && entitlement.trialEndsAt) {
       trialDaysLeft = Math.max(0, Math.ceil((new Date(entitlement.trialEndsAt).getTime() - Date.now()) / 86400000));
     }
+    const endsMs = Date.parse(entitlement?.endsAt || entitlement?.expiresAt || entitlement?.trialEndsAt || '');
+    const withinGrace = !Number.isFinite(endsMs) || Date.now() <= endsMs + 7 * 86400000;
     return {
       ...app,
-      isEnabled: Boolean(entitlement),
+      isEnabled: Boolean(entitlement) && entitlement.status !== 'expired' && withinGrace,
       entitlement,
       trialDaysLeft,
     };
@@ -114,12 +118,23 @@ app.get('/api/marketplace/apps', (req, res) => {
  */
 app.post('/api/marketplace/provision', (req, res) => {
   const store = readStore();
+  if (ensureStorefrontStore(store)) writeStore(store);
   const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
   if (!authCtx) return;
 
   const appId = String(req.body.appId || '').trim();
   const appDef = (store.appsCatalog || []).find((a) => a.id === appId || a.slug === appId);
   if (!appDef) return res.status(404).json({ error: 'التطبيق غير موجود في متجر EL GOLEA CLOUD' });
+  // Wave 14B: catalog-program entitlements open ONLY via storefront trial /
+  // purchase / owner manual issue (one-trial registry + license record).
+  // Generic marketplace provisioning must never mint them.
+  if (appDef.programId && PROGRAM_PLATFORM_MAP[appDef.programId]) {
+    return res.status(409).json({
+      error: `استحقاق ${appDef.nameAr} يُفتح من المتجر (تجربة/شراء) أو بإصدار المالك — لا من تفعيل السوق العام (409)`,
+      code: 'program_entitlement_via_storefront',
+      programId: appDef.programId,
+    });
+  }
   if (appDef.status === 'coming_soon') {
     return res.status(400).json({ error: 'هذا التطبيق قيد التطوير وسيتوفر قريباً في المتجر' });
   }
@@ -237,6 +252,7 @@ app.post('/api/marketplace/provision', (req, res) => {
 
 app.delete('/api/marketplace/subscriptions/:appId', (req, res) => {
   const store = readStore();
+  if (ensureStorefrontStore(store)) writeStore(store);
   const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
   if (!authCtx) return;
   const appId = String(req.params.appId || '').trim();
@@ -247,6 +263,13 @@ app.delete('/api/marketplace/subscriptions/:appId', (req, res) => {
   const sub = (store.tenantAppSubscriptions || []).find(
     (s) => s.organizationId === orgId && s.appId === appId && s.status !== 'cancelled'
   );
+  if (sub?.programId && PROGRAM_PLATFORM_MAP[sub.programId]) {
+    return res.status(409).json({
+      error: `استحقاق ${sub.programName || sub.programId} مرتبط بترخيصه ولا يُلغى من السوق العام (409)`,
+      code: 'program_entitlement_via_storefront',
+      programId: sub.programId,
+    });
+  }
   if (!sub) return res.status(404).json({ error: 'التطبيق غير مفعّل أصلاً في هذه المؤسسة' });
 
   sub.status = 'cancelled';
