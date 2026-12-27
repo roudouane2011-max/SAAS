@@ -82,6 +82,15 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
         const r = await api.getStorefrontPrograms();
         if (cancelled) return;
         setPrograms(r.programs || []);
+        // Storefront trial context: open the program the guest picked.
+        try {
+          const wanted = sessionStorage.getItem('elgolea-store-program');
+          if (wanted) {
+            sessionStorage.removeItem('elgolea-store-program');
+            const match = (r.programs || []).find((p) => p.id === wanted);
+            if (match) setSelected(match);
+          }
+        } catch { /* storage unavailable */ }
         setCategories([ALL_CAT, ...(r.categories || [])]);
         setTrialDays(r.trialDays || 14);
         api.getStorefrontSettings().then((settingsRes) => { if (!cancelled) setSales(settingsRes.settings || null); }).catch(() => undefined);
