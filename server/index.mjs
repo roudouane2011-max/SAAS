@@ -11,6 +11,8 @@ import {
   filterByTenant,
   getTenantSettings,
   saveTenantSettings,
+  initStoreBackend,
+  getStoreBackendStatus,
 } from './core/db.mjs';
 import {
   hashPassword,
@@ -1388,7 +1390,8 @@ function startAiCompanyScheduler() {
   setInterval(tick, cfg.intervalMs).unref();
 }
 
-app.listen(PORT, HOST, async () => {
+await initStoreBackend();
+  app.listen(PORT, HOST, async () => {
     const pgState = await initPostgresConnection();
     console.log(`✨ EL GOLEA CLOUD Platform (Multi-App Marketplace + BizFlow VIP + RBAC + Drizzle/PG16 [${pgState.mode}]) running at http://${HOST}:${PORT}`);
     if (IS_PROD) console.log('[security] production mode — demo fallback OFF (unless ALLOW_DEMO_MODE=true), /api/reset locked, unsigned webhooks rejected, SESSION_SECRET enforced');

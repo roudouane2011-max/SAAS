@@ -19,7 +19,7 @@ let failures = 0;
 const assert = (cond, msg) => { console.log(`${cond ? 'PASS' : 'FAIL'} ${msg}`); if (!cond) failures += 1; };
 
 /* ---- static gates ---- */
-const mig = ['0001_roles_rls_hardening.sql', '0002_core_tables.sql', '0003_vertical_tables.sql', '0004_unified_kernel.sql']
+const mig = ['0001_roles_rls_hardening.sql', '0002_core_tables.sql', '0003_vertical_tables.sql', '0004_unified_kernel.sql', '0005_kernel_store_cutover.sql']
   .map((f) => read(`database/migrations/${f}`)).join('\n');
 assert(mig.includes('CREATE ROLE elgolea_app NOLOGIN NOBYPASSRLS'), 'elgolea_app role NOBYPASSRLS');
 assert(mig.includes('FORCE ROW LEVEL SECURITY'), 'FORCE RLS present');

@@ -378,7 +378,7 @@ function migrateAndHydrate(raw) {
   return merged;
 }
 
-export function readStore() {
+function readStoreFromFile() {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
@@ -417,6 +417,72 @@ export function readStore() {
   return migrated;
 }
 
+// ── PostgreSQL cutover (owner-approved 2026-12-27) ─────────────────────────
+// STORE_BACKEND=postgres: kernel_store.document is the source of truth,
+// loaded once at boot into an authoritative cache. Every writeStore updates
+// the cache, queues a versioned PG upsert (serialized), and still mirrors
+// store.json as backup/rollback. Default stays json (dev/tests unchanged).
+let storeBackend = { mode: 'json', cache: null, pool: null, version: 0, sha256: null, queue: Promise.resolve(), lastError: null };
+function stableStringify(v) {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v);
+  if (Array.isArray(v)) return '[' + v.map(stableStringify).join(',') + ']';
+  return '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + stableStringify(v[k])).join(',') + '}';
+}
+export function storeDocumentHash(data) {
+  return crypto.createHash('sha256').update(stableStringify(data)).digest('hex');
+}
+export function getStoreBackendStatus() {
+  return { mode: storeBackend.mode, version: storeBackend.version, sha256: storeBackend.sha256, lastError: storeBackend.lastError };
+}
+export async function initStoreBackend() {
+  if (process.env.STORE_BACKEND !== 'postgres') return getStoreBackendStatus();
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error('STORE_BACKEND=postgres requires DATABASE_URL');
+  const { default: pg } = await import('pg');
+  const pool = new pg.Pool({ connectionString: url, max: 4 });
+  await pool.query(`CREATE TABLE IF NOT EXISTS kernel_store (
+    id TEXT PRIMARY KEY, document JSONB NOT NULL, version BIGINT NOT NULL DEFAULT 1,
+    sha256 TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  const { rows } = await pool.query("SELECT document, version, sha256 FROM kernel_store WHERE id='main'");
+  if (rows.length) {
+    const doc = migrateAndHydrate(rows[0].document);
+    const hash = storeDocumentHash(doc);
+    storeBackend = { mode: 'postgres', cache: doc, pool, version: Number(rows[0].version), sha256: hash, queue: Promise.resolve(), lastError: null };
+    console.log(`[store] PostgreSQL source of truth loaded (version ${storeBackend.version}, sha256 ${hash.slice(0, 16)})`);
+  } else {
+    const doc = readStoreFromFile();
+    const hash = storeDocumentHash(doc);
+    await pool.query("INSERT INTO kernel_store (id, document, version, sha256) VALUES ('main', $1::jsonb, 1, $2)", [JSON.stringify(doc), hash]);
+    const check = await pool.query("SELECT document, sha256 FROM kernel_store WHERE id='main'");
+    const roundTrip = storeDocumentHash(migrateAndHydrate(check.rows[0].document));
+    if (roundTrip !== hash) throw new Error('ETL verification failed: PostgreSQL document hash does not match JSON source');
+    storeBackend = { mode: 'postgres', cache: doc, pool, version: 1, sha256: hash, queue: Promise.resolve(), lastError: null };
+    console.log(`[store] ETL import verified: JSON -> PostgreSQL (sha256 ${hash.slice(0, 16)}), PostgreSQL is now source of truth`);
+  }
+  return getStoreBackendStatus();
+}
+function queuePostgresWrite(data) {
+  const hash = storeDocumentHash(data);
+  const snapshot = JSON.stringify(data);
+  storeBackend.queue = storeBackend.queue.then(async () => {
+    const { rows } = await storeBackend.pool.query(
+      `INSERT INTO kernel_store (id, document, version, sha256, updated_at) VALUES ('main', $1::jsonb, 1, $2, NOW())
+       ON CONFLICT (id) DO UPDATE SET document=EXCLUDED.document, version=kernel_store.version+1, sha256=EXCLUDED.sha256, updated_at=NOW()
+       RETURNING version`, [snapshot, hash]);
+    storeBackend.version = Number(rows[0].version);
+    storeBackend.sha256 = hash;
+    storeBackend.lastError = null;
+  }).catch((err) => {
+    storeBackend.lastError = String(err.message || err);
+    console.error('[store] PostgreSQL write failed (JSON mirror still written):', storeBackend.lastError);
+  });
+}
+export async function flushStoreBackend() { await storeBackend.queue; return getStoreBackendStatus(); }
+export function readStore() {
+  if (storeBackend.mode === 'postgres' && storeBackend.cache) return structuredClone(storeBackend.cache);
+  return readStoreFromFile();
+}
+
 let writeCounter = 0;
 export function writeStore(data) {
   if (!fs.existsSync(DATA_DIR)) {
@@ -427,6 +493,7 @@ export function writeStore(data) {
   const tmpPath = `${STORE_PATH}.${process.pid}.${++writeCounter}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf-8');
   fs.renameSync(tmpPath, STORE_PATH);
+  if (storeBackend.mode === 'postgres') { storeBackend.cache = structuredClone(data); queuePostgresWrite(data); }
   return data;
 }
 
