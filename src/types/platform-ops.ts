@@ -46,6 +46,7 @@ export interface VipClient {
   rc?: string;
   shopVertical?: CommerceVerticalId;
   creditBalanceUsd?: number;
+  creditBalanceDzd?: number;
   notes?: string;
   countryAr: string;
   countryEn: string;
