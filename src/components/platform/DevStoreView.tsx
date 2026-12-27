@@ -23,7 +23,6 @@ import {
 import type { AppState, NavTab, StoreProgram, StorefrontPublicSettings } from '../../types';
 import { t } from '../../lib/i18n';
 import { api } from '../../lib/api';
-import { collectDeviceFingerprint } from '../../lib/desktopActivation';
 
 interface Props {
   state: AppState;
@@ -57,9 +56,8 @@ const ALL_CAT = 'الكل';
  * signed webhook flipping the license active once keys are configured —
  * keyless production answers 503, never a free "paid".
  */
-export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth }) => {
+export const DevStoreView: React.FC<Props> = ({ state, onToast, onNavigate }) => {
   const lang = state.settings.language;
-  const isAuthed = Boolean(state.auth?.isAuthenticated);
   const [programs, setPrograms] = useState<StoreProgram[]>([]);
   const [categories, setCategories] = useState<string[]>([ALL_CAT]);
   const [trialDays, setTrialDays] = useState(14);
@@ -67,8 +65,6 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
   const [q, setQ] = useState('');
   const [activeCat, setActiveCat] = useState(ALL_CAT);
   const [selected, setSelected] = useState<StoreProgram | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [buyingMonths, setBuyingMonths] = useState<12 | 24 | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
   const [sales, setSales] = useState<StorefrontPublicSettings | null>(null);
   const [faqOpen, setFaqOpen] = useState<number | null>(0);
@@ -127,74 +123,13 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
   const descOf = (p: StoreProgram) => (lang === 'ar' ? p.descAr : p.descEn);
   const featsOf = (p: StoreProgram) => (lang === 'ar' ? p.featsAr : p.featsEn);
 
-  const handleTrial = async (p: StoreProgram) => {
-    if (!isAuthed) { onRequireAuth?.(); return; }
-    setBusyId(p.id);
-    try {
-      // Wave 10: one trial per identity (account + phone + device). Send the
-      // hashed device fingerprint; the server falls back to the account phone.
-      const deviceFingerprint = await collectDeviceFingerprint().catch(() => undefined);
-      const r = await api.startProgramTrial(p.id, deviceFingerprint ? { deviceFingerprint } : undefined);
-      onToast(t(
-        lang,
-        `تم تفعيل تجريب ${p.name} لمدة ${trialDays} يومًا — ستجده في حسابك قريبًا`,
-        `Trial activated for ${p.name} for ${trialDays} days`,
-        `Essai activé pour ${p.name} pour ${trialDays} jours`
-      ));
-      void r;
-      setSelected(null);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      if (/استُهلكت|already used/.test(msg)) {
-        // Wave 10: the single free trial for this identity is spent — surface
-        // the buy CTA instead of a dead-end error.
-        onToast(t(lang, `تجربتك المجانية لـ ${p.name} استُهلكت سابقًا — الشراء متاح الآن`, `Your free ${p.name} trial was already used — you can buy now`, `Votre essai gratuit ${p.name} a déjà été utilisé — achetez maintenant`));
-        setSelected(p);
-      } else if (/409|نشط/.test(msg)) {
-        onToast(t(lang, `لديك تجريب نشط لـ ${p.name} — لا حاجة لبدء آخر`, `You already have an active ${p.name} trial`, `Vous avez déjà un essai actif pour ${p.name}`));
-      } else {
-        onToast(msg || t(lang, 'تعذّر بدء التجريب', 'Failed to start trial', 'Échec du démarrage de l’essai'));
-      }
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleBuy = (p: StoreProgram) => {
-    if (!isAuthed) { onRequireAuth?.(); return; }
-    setSelected(p);
-  };
-
-  // Wave 9E: real Chargily purchase (12 or 24 months). Sandbox dev settles
-  // instantly (status paid → license flipped active server-side); live keys
-  // redirect to the gateway and the signed webhook activates on return.
-  const handlePurchase = async (p: StoreProgram, months: 12 | 24) => {
-    if (!isAuthed) { onRequireAuth?.(); return; }
-    setBuyingMonths(months);
-    try {
-      const res = await api.purchaseProgram(p.id, months);
-      if (res.status === 'paid') {
-        onToast(t(lang, `تم الشراء — ترخيص ${p.name} فعّال الآن (فاتورة ${res.invoiceNo})`, `${p.name} license is now active (invoice ${res.invoiceNo})`, `Licence ${p.name} activée (facture ${res.invoiceNo})`));
-        setSelected(null);
-      } else if (res.checkoutUrl) {
-        window.location.href = res.checkoutUrl;
-      } else {
-        onToast(t(lang, 'جارٍ تأكيد الدفع — سيُفعَّل ترخيصك فور التأكيد', 'Confirming payment — your license activates on confirmation', 'Confirmation en cours — activation dès confirmation'));
-      }
-    } catch (e) {
-      onToast(e instanceof Error ? e.message : t(lang, 'تعذّر بدء الشراء', 'Failed to start purchase', 'Échec de l’achat'));
-    } finally {
-      setBuyingMonths(null);
-    }
-  };
-
   const scrollToPrograms = () => {
     gridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const steps = [
     { ar: 'اختر البرنامج', en: 'Choose a program', fr: 'Choisissez un programme', dAr: 'قارن الخصائص والباقات والأسعار بحرية، دون إنشاء حساب.', dEn: 'Compare features, plans and prices freely, without an account.', dFr: 'Comparez fonctions, formules et prix librement, sans compte.' },
-    { ar: 'جرّب أو اشترِ', en: 'Try or buy', fr: 'Essayez ou achetez', dAr: `ابدأ تجريبًا مجانيًا ${trialDays} يومًا، أو اشترِ مباشرة إن كنت واثقًا. هنا فقط يُطلب التسجيل.`, dEn: `Start a free ${trialDays}-day trial, or buy right away. Sign-in is only asked here.`, dFr: `Démarrez un essai gratuit de ${trialDays} jours, ou achetez directement. La connexion n’est demandée qu’ici.` },
+    { ar: 'راجع الكتالوج', en: 'Review the catalog', fr: 'Vérifiez le catalogue', dAr: 'هذا المتجر الداخلي لإدارة الكتالوج فقط: الأسعار والإصدارات والخصائص. التجريب والشراء من المتجر العام.', dEn: 'This internal store is catalog management only: prices, versions and features. Trials and purchases happen on the public store.', dFr: 'Cette boutique interne gère le catalogue uniquement : prix, versions et fonctions. Essais et achats sur la boutique publique.' },
     { ar: 'سطّب على جهازك', en: 'Install on your machine', fr: 'Installez sur votre machine', dAr: 'حمّل مثبّت البرنامج من حسابك (مع بصمة SHA-256 للتحقق) وسلّمه على حاسوب المحل. بياناتك تبقى عندك.', dEn: 'Download the program installer from your account (with its SHA-256 fingerprint to verify) onto your shop computer. Your data stays with you.', dFr: 'Téléchargez l’installateur depuis votre compte (avec son empreinte SHA-256) sur l’ordinateur de votre boutique. Vos données restent chez vous.' },
     { ar: 'فعّل بحسابك', en: 'Activate with your account', fr: 'Activez avec votre compte', dAr: 'سجّل الدخول داخل البرنامج فيرتبط الترخيص بجهازك، وتشتري أو تجدّد لاحقًا من نفس الحساب.', dEn: 'Sign in inside the program to bind the license to your device; buy or renew later from the same account.', dFr: 'Connectez-vous dans le programme pour lier la licence à votre appareil.' },
   ];
@@ -212,7 +147,7 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
         <p className="mt-3 text-[15px] opacity-95 max-w-2xl leading-relaxed">
           {t(
             lang,
-            'تصفّح البرامج وأسعارها وخصائصها بلا تسجيل. جرّب مجانًا أولًا أو اشترِ مباشرة — التسجيل يُطلب فقط عند التجريب أو الشراء أو التحميل، وحساب واحد يجمع كل برامجك وتراخيصك وأجهزتك.',
+            'المتجر الداخلي لإدارة الكتالوج فقط: راجع البرامج وأسعارها وإصداراتها هنا، والتجريب والشراء يتمّان من المتجر العام.',
             'Browse programs, prices and features without signing up. Try free first or buy directly — sign-in is only asked at trial, purchase or download, and one account holds all your programs, licenses and devices.',
             'Parcourez programmes, prix et fonctions sans inscription. Essayez gratuitement ou achetez directement — la connexion n’est demandée qu’à l’essai, l’achat ou le téléchargement.'
           )}
@@ -224,7 +159,7 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
             className="px-6 py-3 rounded-xl font-black text-[15px] transition hover:brightness-110"
             style={{ background: 'var(--amber,#F59E0B)', color: '#1A1200' }}
           >
-            {t(lang, 'تصفّح البرامج وجرّب مجانًا', 'Browse programs & try free', 'Voir les programmes & essayer')}
+            {t(lang, 'إدارة كتالوج البرامج', 'Program catalog management', 'Gestion du catalogue')}
           </button>
           <span className="text-sm opacity-90">
             {t(lang, `تجريب ${trialDays} يومًا · شراء قبل التسطيب أو بعده`, `Free ${trialDays}-day trial · buy before or after install`, `Essai gratuit ${trialDays} jours · achat avant ou après installation`)}
@@ -359,24 +294,6 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
                     {t(lang, 'سعر نموذجي', 'Sample price', 'Prix exemple')}
                   </span>
                 )}
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  disabled={busyId === p.id}
-                  onClick={() => void handleTrial(p)}
-                  className="min-h-[48px] rounded-xl font-black text-[14px] text-white transition hover:brightness-110 disabled:opacity-60"
-                  style={{ background: '#1D4ED8' }}
-                >
-                  {busyId === p.id ? t(lang, 'جارٍ التفعيل…', 'Activating…', 'Activation…') : t(lang, 'جرّب مجانًا', 'Try free', 'Essai gratuit')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleBuy(p)}
-                  className="vip-btn-secondary min-h-[48px] rounded-xl font-black text-[14px]"
-                >
-                  {t(lang, 'اشترِ الآن', 'Buy now', 'Acheter')}
-                </button>
               </div>
               <button
                 type="button"
@@ -550,33 +467,15 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onRequireAuth })
               {t(lang, 'الإصدار الحالي', 'Current version', 'Version actuelle')} <span dir="ltr">{selected.version}</span>
             </p>
             <div className="grid gap-2.5">
+              <p className="text-[13px] font-bold rounded-xl border px-4 py-3" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
+                {t(lang, 'المتجر الداخلي لإدارة الكتالوج فقط — التجريب والشراء من المتجر العام.', 'The internal store is catalog management only — trials and purchases happen on the public store.', 'La boutique interne sert uniquement à gérer le catalogue — essais et achats sur la boutique publique.')}
+              </p>
               <button
                 type="button"
-                disabled={busyId === selected.id}
-                onClick={() => void handleTrial(selected)}
-                className="min-h-[52px] rounded-xl font-black text-[15px] text-white transition hover:brightness-110 disabled:opacity-60 flex items-center justify-center gap-2"
-                style={{ background: '#1D4ED8' }}
+                onClick={() => { setSelected(null); onNavigate?.('owner_licensing'); }}
+                className="vip-btn-secondary min-h-[52px] rounded-xl font-black text-[15px]"
               >
-                {busyId === selected.id ? <RefreshCw className="w-5 h-5 animate-spin" /> : null}
-                {t(lang, 'ابدأ التجريب المجاني', 'Start free trial', 'Démarrer l’essai gratuit')}
-              </button>
-              <button
-                type="button"
-                disabled={buyingMonths !== null}
-                onClick={() => void handlePurchase(selected, 12)}
-                className="vip-btn-secondary min-h-[52px] rounded-xl font-black text-[15px] disabled:opacity-60 flex items-center justify-center gap-2"
-              >
-                {buyingMonths === 12 ? <RefreshCw className="w-5 h-5 animate-spin" /> : null}
-                {t(lang, 'اشترِ الآن — ', 'Buy now — ', 'Acheter — ')}{fmtDzd(selected.priceDzd, lang)} / {t(lang, 'سنة', 'year', 'an')}
-              </button>
-              <button
-                type="button"
-                disabled={buyingMonths !== null}
-                onClick={() => void handlePurchase(selected, 24)}
-                className="vip-btn-secondary min-h-[52px] rounded-xl font-black text-[15px] disabled:opacity-60 flex items-center justify-center gap-2"
-              >
-                {buyingMonths === 24 ? <RefreshCw className="w-5 h-5 animate-spin" /> : null}
-                {t(lang, `اشترِ سنتين — `, `Buy 2 years — `, `2 ans — `)}{fmtDzd(Math.round(selected.priceDzd * 2 * 0.85), lang)} <span className="text-[11px] opacity-70">({t(lang, 'وفّر 15%', 'save 15%', '−15%')})</span>
+                {t(lang, 'إدارة الكتالوج والتراخيص', 'Manage catalog & licenses', 'Gérer le catalogue et les licences')}
               </button>
               {sales?.whatsappIntl && (
                 <a href={waLink(t(lang, `مرحبًا، أريد الاستفسار عن برنامج ${selected.name}`, `Hello, I would like to ask about ${selected.name}`, `Bonjour, je souhaite des informations sur ${selected.name}`)) || '#'} target="_blank" rel="noreferrer" className="min-h-[52px] rounded-xl font-black text-[15px] flex items-center justify-center gap-2 text-white transition hover:brightness-110" style={{ background: '#1FA855' }}>

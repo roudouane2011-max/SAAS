@@ -278,9 +278,9 @@ export const OrganizationAdminView: React.FC<OrgAdminProps> = ({ state, onFullSt
             <span>
               {t(
                 lang,
-                'BizFlow VIP — المرحلة 1: إدارة المؤسسة، الفروع، صلاحيات RBAC، وسجل التدقيق',
-                'BizFlow VIP — Phase 1: Organization, Branches, RBAC Security & Audit Log',
-                'BizFlow VIP — Phase 1 : Organisation, Agences, Sécurité RBAC & Journal d’Audit'
+                'EL GOLEA CLOUD — المرحلة 1: إدارة المؤسسة، الفروع، صلاحيات RBAC، وسجل التدقيق',
+                'EL GOLEA CLOUD — Phase 1: Organization, Branches, RBAC Security & Audit Log',
+                'EL GOLEA CLOUD — Phase 1 : Organisation, Agences, Sécurité RBAC & Journal d’Audit'
               )}
             </span>
           </div>

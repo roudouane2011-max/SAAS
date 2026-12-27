@@ -80,7 +80,7 @@ export const VipMembershipCard: React.FC<{
           </div>
         </div>
         <span className="px-2.5 py-1 rounded-full text-[11px] font-bold tracking-wider bg-amber-400/15 text-amber-300 border border-amber-400/40">
-          VIP DIAMOND
+          DIAMOND
         </span>
       </div>
 
@@ -96,7 +96,7 @@ export const VipMembershipCard: React.FC<{
             {t(lang, 'معرّف العضوية الخاصة', 'Private Member ID')}
           </div>
           <div className="text-xs font-mono font-semibold tracking-widest text-amber-200/90" dir="ltr">
-            VIP-DZ-2026-088
+           -DZ-2026-088
           </div>
         </div>
       </div>

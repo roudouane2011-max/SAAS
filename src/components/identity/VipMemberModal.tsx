@@ -21,16 +21,16 @@ export const VipMemberModal: React.FC<VipMemberModalProps> = ({
 
   const privileges = [
     {
-      ar: 'وصول كامل إلى لوحة القيادة التنفيذية وإدارة العملاء VIP',
-      en: 'Full access to Executive Command Center & VIP CRM',
+      ar: 'وصول كامل إلى لوحة القيادة التنفيذية وإدارة العملاء',
+      en: 'Full access to Executive Command Center & CRM',
     },
     {
       ar: 'نظام فوترة متعدد الباقات جاهز للربط مع Stripe و Chargily Pay',
       en: 'Multi-tier recurring billing ready for Stripe & Chargily Pay',
     },
     {
-      ar: '4 ثيمات واجهة VIP فاخرة (الذهب الملكي، الزمرد، الياقوت، الرخام)',
-      en: '4 curated VIP luxury themes (Gold, Emerald, Sapphire, Ivory)',
+      ar: '4 ثيمات واجهة فاخرة (الذهب الملكي، الزمرد، الياقوت، الرخام)',
+      en: '4 curated luxury themes (Gold, Emerald, Sapphire, Ivory)',
     },
     {
       ar: 'خارطة طريق تنفيذية من 7 مراحل مع حفظ التقدم ومستشار ذكي',
@@ -51,7 +51,7 @@ export const VipMemberModal: React.FC<VipMemberModalProps> = ({
         <div className="flex items-center justify-between mb-5">
           <h3 className="text-lg font-extrabold flex items-center gap-2">
             <Crown className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
-            <span>{t(lang, 'بوابة العضوية التنفيذية VIP', 'VIP Executive Founder Suite')}</span>
+            <span>{t(lang, 'بوابة العضوية التنفيذية', 'Executive Founder Suite')}</span>
           </h3>
           <button onClick={onClose} className="p-1.5 rounded-lg opacity-75 hover:opacity-100">
             <X className="w-5 h-5" />
@@ -63,7 +63,7 @@ export const VipMemberModal: React.FC<VipMemberModalProps> = ({
         <div className="mt-5 space-y-2.5">
           <div className="text-xs font-bold flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            <span>{t(lang, 'مزايا اشتراكك التنفيذي المفعّل حالياً:', 'Your Active VIP Diamond Privileges:')}</span>
+            <span>{t(lang, 'مزايا اشتراكك التنفيذي المفعّل حالياً:', 'Your Active Diamond Privileges:')}</span>
           </div>
           {privileges.map((item, idx) => (
             <div
@@ -81,7 +81,7 @@ export const VipMemberModal: React.FC<VipMemberModalProps> = ({
           onClick={onClose}
           className="mt-5 w-full py-2.5 rounded-xl text-sm vip-btn-primary"
         >
-          {t(lang, 'العودة إلى لوحة القيادة VIP', 'Return to VIP Workspace')}
+          {t(lang, 'العودة إلى لوحة القيادة', 'Return to Workspace')}
         </button>
       </div>
     </div>

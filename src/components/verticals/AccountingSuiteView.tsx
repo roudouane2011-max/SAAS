@@ -203,7 +203,7 @@ export const AccountingSuiteView: React.FC<AccountingProps> = ({ state, onFullSt
             <span>{t(lang, 'البرنامج الثالث: المحاسبين والجباية + الميزانية وجدول الاهتلاكات التلقائي', 'Vertical 3: Accountants + Budget vs Actual & Fixed Assets Depreciation')}</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-black">
-            {t(lang, 'منظومة المحاسبة، إعداد الميزانية، وجدول اهتلاك الأصول الثابتة VIP', 'VIP Accounting, Budgeting & Fixed Assets Depreciation Suite')}
+            {t(lang, 'منظومة المحاسبة، إعداد الميزانية، وجدول اهتلاك الأصول الثابتة', 'Accounting, Budgeting & Fixed Assets Depreciation Suite')}
           </h2>
           <p className="text-xs sm:text-sm" style={{ color: 'var(--text-secondary)' }}>
             {t(
@@ -721,7 +721,7 @@ export const AccountingSuiteView: React.FC<AccountingProps> = ({ state, onFullSt
               <div className="flex justify-between items-start border-b-2 border-amber-600 pb-4">
                 <div>
                   <h1 className="text-xl font-black">{settings.brandNameAr}</h1>
-                  <div className="text-xs text-slate-600">{t(lang, 'تقرير محاسبي رسمي معتمد — منظومة نُخبة VIP', 'Official Certified Accounting Statement — Nokhba VIP')}</div>
+                  <div className="text-xs text-slate-600">{t(lang, 'تقرير محاسبي رسمي معتمد — منظومة EL GOLEA CLOUD', 'Official Certified Accounting Statement — EL GOLEA CLOUD')}</div>
                 </div>
                 <div className="text-end text-xs font-mono">
                   <div>{new Date().toISOString().slice(0, 10)}</div>
@@ -787,7 +787,7 @@ export const AccountingSuiteView: React.FC<AccountingProps> = ({ state, onFullSt
 
               <div className="flex justify-between pt-8 text-xs font-bold text-slate-700">
                 <div>{t(lang, 'توقيع المحاسب المعتمد', 'Certified Accountant')}</div>
-                <div>{t(lang, 'ختم المكتب المحاسبي VIP', 'Official CPA Seal')}</div>
+                <div>{t(lang, 'ختم المكتب المحاسبي', 'Official CPA Seal')}</div>
               </div>
             </div>
           </div>

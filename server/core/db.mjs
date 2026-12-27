@@ -592,6 +592,16 @@ export function computeSummaryMetrics(store, tenantId = 'tnt-founder') {
   const customSectorsRevUsd = customSectors.reduce((acc, s) => acc + Number(s.monthlyRevUsd || 0), 0);
   const sectorsCount = isHq ? 5 + customSectors.length : customSectors.length + 1;
 
+  const tenantRows = isHq ? (store.tenants || []) : (store.tenants || []).filter((t) => t.id === tenantId);
+  const retainedTenants = tenantRows.filter((t) => ['active', 'trial'].includes(t.subscriptionStatus)).length;
+  const retentionRate = tenantRows.length
+    ? Math.round((retainedTenants / tenantRows.length) * 1000) / 10
+    : null;
+  const historyPoints = (store.monthlyHistory || []).filter((h) => Number(h.mrrUsd) > 0);
+  const growthRate = historyPoints.length >= 2
+    ? Math.round(((Number(historyPoints.at(-1).mrrUsd) - Number(historyPoints.at(-2).mrrUsd)) / Number(historyPoints.at(-2).mrrUsd)) * 1000) / 10
+    : null;
+
   const monthlyHistory = (store.monthlyHistory || []).map((item, idx, arr) =>
     idx === arr.length - 1 ? { ...item, mrrUsd: totalMrrUsd, vipClients: Math.max(vipClientsCount, clients.length) } : item
   );
@@ -602,10 +612,19 @@ export function computeSummaryMetrics(store, tenantId = 'tnt-founder') {
     activeClientsCount: clients.length,
     vipClientsCount,
     totalSubscribers,
-    retentionRate: 98.6,
-    churnRate: 1.4,
-    growthRate: 31.2,
-    uptime: 99.98,
+    // Real figures only (owner decision 2026-12-27): retention = share of
+    // tenants with an active/trial subscription; growth = last two recorded
+    // monthly MRR points; uptime is not measured yet => null (غير مقاس),
+    // never a decorative constant.
+    retentionRate,
+    churnRate: retentionRate === null ? null : Math.round((100 - retentionRate) * 10) / 10,
+    growthRate,
+    uptime: null,
+    metricsMeasured: {
+      retentionRate: retentionRate !== null,
+      growthRate: growthRate !== null,
+      uptime: false,
+    },
     roadmapPercent,
     completedSteps,
     totalSteps: allSteps.length,

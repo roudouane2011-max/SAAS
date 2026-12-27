@@ -107,7 +107,7 @@ export const BookstoreSupermarketProView: React.FC<Props> = ({ state, onFullStat
 
   return (
     <div className="space-y-6">
-      {/* VIP Hero Banner */}
+      {/* Hero Banner */}
       <div
         className="rounded-3xl border p-6 relative overflow-hidden"
         style={{

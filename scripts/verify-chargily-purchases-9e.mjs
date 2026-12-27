@@ -38,7 +38,7 @@ assert(read('server/services/storefront.mjs').includes('activateProgramPurchase'
 assert(readApi().includes('purchaseProgram'), 'api.purchaseProgram present');
 assert(readApi().includes('getMyInvoices'), 'api.getMyInvoices present');
 const store9a = read('src/components/platform/DevStoreView.tsx');
-assert(store9a.includes('handlePurchase'), 'Storefront sheet buys for real now');
+assert(!store9a.includes('handlePurchase') && store9a.includes('إدارة الكتالوج'), 'Internal store is catalog management only (owner decision 2026-12-27); purchase flow stays on public storefront/account');
 assert(!store9a.includes('الدفع الإلكتروني يتوفر قريبًا'), 'Old payment-deferral toast removed from storefront');
 const mpv = read('src/components/portal/MyProgramsView.tsx');
 assert(mpv.includes('handleBuyLicense'), 'Account Buy/Renew runs the purchase flow');

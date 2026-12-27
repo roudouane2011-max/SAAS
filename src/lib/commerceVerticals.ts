@@ -344,7 +344,7 @@ export const COMMERCE_VERTICALS: CommerceVerticalPreset[] = [
     ],
     defaultUnit: 'قطعة',
     field1: { key: 'variantSize', ar: 'الأبعاد / الخامة / اللون', fr: 'Dimensions / Matière / Couleur', en: 'Dimensions / Material / Color', placeholderAr: '220×160 سم — خشب بلوط', placeholderEn: '220×160 cm — Oak Wood' },
-    field2: { key: 'authorOrBrand', ar: 'المجموعة / الورشة / الماركة', fr: 'Collection / Atelier / Marque', en: 'Collection / Brand', placeholderAr: 'تشكيلة كلاسيك VIP', placeholderEn: 'Classic VIP Line' },
+    field2: { key: 'authorOrBrand', ar: 'المجموعة / الورشة / الماركة', fr: 'Collection / Atelier / Marque', en: 'Collection / Brand', placeholderAr: 'تشكيلة كلاسيك', placeholderEn: 'Classic Line' },
     supportsWholesalePrice: true,
     supportsBarcode: false,
   },

@@ -62,7 +62,7 @@ export const SchoolsSuiteView: React.FC<SchoolsProps> = ({ state, onFullState, o
   const [printModal, setPrintModal] = useState<{ type: 'report_card' | 'certificate'; student: SchoolStudent } | null>(
     null
   );
-  const [honorTitleAr, setHonorTitleAr] = useState('شهادة التفوق والامتياز VIP');
+  const [honorTitleAr, setHonorTitleAr] = useState('شهادة التفوق والامتياز');
   const [honorBodyAr, setHonorBodyAr] = useState(
     'تُمنح هذه الشهادة تقديراً للتميز الأكاديمي والانضباط العالي خلال الفصل الدراسي'
   );
@@ -113,7 +113,7 @@ export const SchoolsSuiteView: React.FC<SchoolsProps> = ({ state, onFullState, o
       const res = await api.addSchoolStudent(form);
       onFullState({ ...state, ...res });
       setForm({ ...form, name: '', guardianName: '', guardianPhone: '', feePaidUsd: 0 });
-      onToast(t(lang, 'تم تسجيل التلميذ في السجل المدرسي VIP ✓', 'Student enrolled in VIP School Registry ✓'));
+      onToast(t(lang, 'تم تسجيل التلميذ في السجل المدرسي ✓', 'Student enrolled in School Registry ✓'));
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Error');
     }
@@ -166,13 +166,13 @@ export const SchoolsSuiteView: React.FC<SchoolsProps> = ({ state, onFullState, o
             </span>
           </div>
           <h2 className="text-xl sm:text-2xl font-black">
-            {settings.schoolNameAr || settings.brandNameAr} — {t(lang, 'نظام إدارة المدارس VIP', 'VIP School Management Suite')}
+            {settings.schoolNameAr || settings.brandNameAr} — {t(lang, 'نظام إدارة المدارس', 'School Management Suite')}
           </h2>
           <p className="text-xs sm:text-sm" style={{ color: 'var(--text-secondary)' }}>
             {t(
               lang,
               'إدارة التلاميذ، الأقسام، الحضور، تحصيل الرسوم، رصد النقاط حسب المعاملات، وطباعة كشوف النقاط وشهادات التفوق الرسمية بتصميم فاخر جاهز للطباعة A4.',
-              'Manage students, classes, attendance, tuition fees, weighted subject grades, and print official A4 report cards & VIP honor certificates.'
+              'Manage students, classes, attendance, tuition fees, weighted subject grades, and print official A4 report cards & honor certificates.'
             )}
           </p>
         </div>
@@ -308,7 +308,7 @@ export const SchoolsSuiteView: React.FC<SchoolsProps> = ({ state, onFullState, o
           <h3 className="text-base font-extrabold">
             {t(
               lang,
-              'سجل التلاميذ، النقاط والشهادات الرسمية (كشف نقاط A4 + شهادة تفوق VIP)',
+              'سجل التلاميذ، النقاط والشهادات الرسمية (كشف نقاط A4 + شهادة تفوق)',
               'Student Registry, Grades & Official A4 Report Cards / Certificates'
             )}
           </h3>
@@ -550,7 +550,7 @@ export const SchoolsSuiteView: React.FC<SchoolsProps> = ({ state, onFullState, o
         </div>
       )}
 
-      {/* Print Preview Modal (Report Card A4 & VIP Certificate A4) */}
+      {/* Print Preview Modal (Report Card A4 & Certificate A4) */}
       {printModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overflow-y-auto">
           <div
@@ -577,7 +577,7 @@ export const SchoolsSuiteView: React.FC<SchoolsProps> = ({ state, onFullState, o
                     color: printModal.type === 'certificate' ? 'var(--accent-btn-text)' : 'var(--text-primary)',
                   }}
                 >
-                  {t(lang, 'شهادة التفوق VIP A4', 'VIP Honor Certificate A4')}
+                  {t(lang, 'شهادة التفوق A4', 'Honor Certificate A4')}
                 </button>
               </div>
               <div className="flex items-center gap-2">
@@ -628,7 +628,7 @@ export const SchoolsSuiteView: React.FC<SchoolsProps> = ({ state, onFullState, o
                         {lang === 'ar' ? settings.schoolNameAr || settings.brandNameAr : settings.schoolNameEn || settings.brandNameEn}
                       </h1>
                       <div className="text-xs text-slate-600 mt-1">
-                        {lang === 'ar' ? 'كشف النقاط الرسمي وبطاقة التقييم الفصلي VIP' : 'Official Academic Report Card — VIP Edition'}
+                        {lang === 'ar' ? 'كشف النقاط الرسمي وبطاقة التقييم الفصلي' : 'Official Academic Report Card — Edition'}
                       </div>
                     </div>
                     <div className="text-end border border-amber-400 px-3 py-2 rounded-lg bg-amber-50">
@@ -700,7 +700,7 @@ export const SchoolsSuiteView: React.FC<SchoolsProps> = ({ state, onFullState, o
                     <div>{t(lang, 'توقيع الأستاذ(ة) الرئيسي(ة)', 'Head Teacher Signature')}</div>
                     <div className="text-center">
                       <div className="border-2 border-amber-600 rounded-full px-3 py-1 text-amber-800 inline-block mb-1">
-                        {t(lang, 'ختم المدرسة الرسمي VIP', 'Official VIP School Seal')}
+                        {t(lang, 'ختم المدرسة الرسمي', 'Official School Seal')}
                       </div>
                     </div>
                     <div>{t(lang, 'توقيع ولي الأمر', 'Parent Signature')}</div>
@@ -737,7 +737,7 @@ export const SchoolsSuiteView: React.FC<SchoolsProps> = ({ state, onFullState, o
                       <div className="mt-2 font-black">{settings.founderName}</div>
                     </div>
                     <div className="w-20 h-20 rounded-full border-4 border-dashed border-amber-600 flex items-center justify-center text-[10px] font-black text-amber-800">
-                      VIP HONOR
+                      HONOR
                     </div>
                     <div>
                       <div>{t(lang, 'الأستاذ المشرف', 'Class Supervisor')}</div>

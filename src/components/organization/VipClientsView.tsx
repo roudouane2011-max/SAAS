@@ -100,7 +100,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
       const res = await api.addClient({
         ...form,
         nameEn: form.nameEn.trim() || form.name.trim(),
-        contactEn: form.contact.trim() || 'VIP Director',
+        contactEn: form.contact.trim() || 'Director',
         mrrUsd: Number(form.mrrUsd) || 150,
       });
       onStatePatch({
@@ -128,8 +128,8 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
       onToast(
         t(
           lang,
-          'تمت إضافة المؤسسة VIP الجديدة وتحديث الإيراد الشهري بنجاح!',
-          'New VIP organization added and MRR updated live!'
+          'تمت إضافة المؤسسة الجديدة وتحديث الإيراد الشهري بنجاح!',
+          'New organization added and MRR updated live!'
         )
       );
     } catch (err) {
@@ -146,7 +146,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
       onStatePatch({ clients: res.clients, activity: res.activity, metrics: res.metrics });
       onToast(
         nextStatus === 'vip_concierge'
-          ? t(lang, 'تم تفعيل كونسيرج VIP الفوري لهذه المؤسسة', 'VIP Concierge priority activated')
+          ? t(lang, 'تم تفعيل كونسيرج الفوري لهذه المؤسسة', 'Concierge priority activated')
           : t(lang, 'تم تحديث الحالة إلى نشط', 'Account updated to Active')
       );
     } catch (err) {
@@ -166,7 +166,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
         status: nextTier === 'DIAMOND' ? 'vip_concierge' : 'active',
       });
       onStatePatch({ clients: res.clients, activity: res.activity, metrics: res.metrics });
-      onToast(t(lang, 'تمت ترقية باقة المؤسسة VIP بنجاح!', 'Organization upgraded to higher VIP tier!'));
+      onToast(t(lang, 'تمت ترقية باقة المؤسسة بنجاح!', 'Organization upgraded to higher tier!'));
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Error');
     }
@@ -192,8 +192,8 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
       onToast(
         t(
           lang,
-          `تم تسجيل طلب الكونسيرج VIP برمز ${res.ticket.code} (SLA < 1 ساعة)`,
-          `VIP Concierge ticket ${res.ticket.code} opened (<1h SLA)`
+          `تم تسجيل طلب الكونسيرج برمز ${res.ticket.code} (SLA < 1 ساعة)`,
+          `Concierge ticket ${res.ticket.code} opened (<1h SLA)`
         )
       );
     } catch (err) {
@@ -210,7 +210,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
           <div>
             <h2 className="text-lg sm:text-xl font-extrabold flex items-center gap-2">
               <Crown className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
-              <span>{t(lang, 'سجل المؤسسات والعملاء والكونسيرج VIP', 'Multi-Sector VIP Clients & Concierge CRM')}</span>
+              <span>{t(lang, 'سجل المؤسسات والعملاء والكونسيرج', 'Multi-Sector Clients & Concierge CRM')}</span>
             </h2>
             <p className="text-xs sm:text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
               {t(
@@ -225,7 +225,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
             className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm vip-btn-primary shrink-0"
           >
             <Plus className="w-4 h-4" />
-            <span>{t(lang, 'إضافة مؤسسة / عميل VIP', 'Add VIP Organization')}</span>
+            <span>{t(lang, 'إضافة مؤسسة / عميل', 'Add Organization')}</span>
           </button>
         </div>
 
@@ -385,7 +385,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
                     <button
                       onClick={() => handleUpgradeTier(client.id, client.tier)}
                       disabled={client.tier === 'DIAMOND'}
-                      title={t(lang, 'ترقية الباقة', 'Upgrade VIP Tier')}
+                      title={t(lang, 'ترقية الباقة', 'Upgrade Tier')}
                       className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold vip-btn-secondary disabled:opacity-40"
                     >
                       <Sparkles className="w-3.5 h-3.5" />
@@ -400,7 +400,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
                       }}
                     >
                       <ShieldCheck className="w-3.5 h-3.5" />
-                      <span>{isConcierge ? t(lang, 'كونسيرج VIP', 'VIP Desk') : t(lang, 'تفعيل VIP', 'Enable VIP')}</span>
+                      <span>{isConcierge ? t(lang, 'كونسيرج', 'Desk') : t(lang, 'تفعيل', 'Enable')}</span>
                     </button>
                     <button
                       onClick={() => handleDelete(client.id)}
@@ -416,7 +416,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
         </div>
       </div>
 
-      {/* VIP Concierge Priority Desk */}
+      {/* Concierge Priority Desk */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
         <div className="xl:col-span-5 vip-surface-gold p-5 sm:p-6">
           <div className="flex items-center gap-2.5 mb-2">
@@ -428,7 +428,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
             </div>
             <div>
               <h3 className="text-base font-extrabold">
-                {t(lang, 'مكتب الكونسيرج الخاص VIP 24/7', 'VIP 24/7 Private Concierge Desk')}
+                {t(lang, 'مكتب الكونسيرج الخاص 24/7', '24/7 Private Concierge Desk')}
               </h3>
               <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
                 {t(lang, 'تخصيص المدارس، طابعات POS، الجباية، و White-Label', 'Custom school SMS, POS printers, tax filings & domains')}
@@ -453,14 +453,14 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
               className="w-full py-2.5 px-4 rounded-xl text-sm vip-btn-primary flex items-center justify-center gap-2"
             >
               <Send className="w-4 h-4" />
-              <span>{t(lang, 'إرسال طلب كونسيرج فوري (SLA < 1 ساعة)', 'Submit VIP Concierge Request')}</span>
+              <span>{t(lang, 'إرسال طلب كونسيرج فوري (SLA < 1 ساعة)', 'Submit Concierge Request')}</span>
             </button>
           </form>
         </div>
 
         <div className="xl:col-span-7 vip-surface-gold p-5 sm:p-6">
           <h3 className="text-base font-extrabold mb-4">
-            {t(lang, 'سجل تذاكر الكونسيرج VIP', 'VIP Concierge Tickets')}
+            {t(lang, 'سجل تذاكر الكونسيرج', 'Concierge Tickets')}
           </h3>
           <div className="space-y-3">
             {conciergeTickets.map((ticket) => (
@@ -502,7 +502,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
         </div>
       </div>
 
-      {/* Add VIP Client Modal */}
+      {/* Add Client Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
           <div
@@ -516,7 +516,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-extrabold flex items-center gap-2">
                 <Crown className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
-                <span>{t(lang, 'إضافة مؤسسة / عميل VIP جديد', 'Onboard New VIP Organization')}</span>
+                <span>{t(lang, 'إضافة مؤسسة / عميل جديد', 'Onboard New Organization')}</span>
               </h3>
               <button onClick={closeModal} className="p-1.5 rounded-lg opacity-75 hover:opacity-100">
                 <X className="w-5 h-5" />
@@ -588,15 +588,15 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold mb-1">{t(lang, 'باقة VIP', 'VIP Tier')}</label>
+                  <label className="block text-xs font-bold mb-1">{t(lang, 'باقة', 'Tier')}</label>
                   <select
                     value={form.tier}
                     onChange={(e) => setForm({ ...form, tier: e.target.value as ClientTier })}
                     className="vip-input w-full px-3 py-2 text-sm"
                   >
-                    <option value="DIAMOND">VIP Diamond</option>
-                    <option value="PLATINUM">VIP Platinum</option>
-                    <option value="GOLD">VIP Gold</option>
+                    <option value="DIAMOND">Diamond</option>
+                    <option value="PLATINUM">Platinum</option>
+                    <option value="GOLD">Gold</option>
                     <option value="PRO">Pro Executive</option>
                   </select>
                 </div>
@@ -670,7 +670,7 @@ export const VipClientsView: React.FC<ClientsViewProps> = ({
                   {t(lang, 'إلغاء', 'Cancel')}
                 </button>
                 <button type="submit" disabled={submitting} className="px-5 py-2 rounded-xl text-sm vip-btn-primary">
-                  {submitting ? t(lang, 'جاري الحفظ...', 'Saving...') : t(lang, 'حفظ وإضافة VIP', 'Save VIP Account')}
+                  {submitting ? t(lang, 'جاري الحفظ...', 'Saving...') : t(lang, 'حفظ وإضافة', 'Save Account')}
                 </button>
               </div>
             </form>

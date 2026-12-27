@@ -186,7 +186,7 @@ export const CommerceProHubView: React.FC<Props> = ({ state, onFullState, onToas
 
   return (
     <div className="space-y-6">
-      {/* VIP Header Banner */}
+      {/* Header Banner */}
       <div
         className="p-5 rounded-3xl border relative overflow-hidden"
         style={{

@@ -202,7 +202,7 @@ export const VipBillingView: React.FC<BillingViewProps> = ({
         <div className="space-y-1.5">
           <div className="inline-flex items-center gap-1.5 text-xs font-bold" style={{ color: 'var(--accent-bright)' }}>
             <Crown className="w-4 h-4" />
-            <span>{t(lang, 'نظام الفوترة والاشتراكات VIP SaaS', 'VIP SaaS Subscriptions & Billing Engine')}</span>
+            <span>{t(lang, 'نظام الفوترة والاشتراكات SaaS', 'SaaS Subscriptions & Billing Engine')}</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-black">
             {t(
@@ -214,8 +214,8 @@ export const VipBillingView: React.FC<BillingViewProps> = ({
           <p className="text-xs sm:text-sm max-w-2xl" style={{ color: 'var(--text-secondary)' }}>
             {t(
               lang,
-              'تجربة محاكاة فعلية لترقية الاشتراك VIP ببوابات الدفع العالمية (Stripe) والمحلية في الجزائر (Chargily Pay — CIB والبطاقة الذهبية).',
-              'Test live VIP subscription upgrades with global Stripe and Algerian Chargily Pay (CIB / Edahabia) — watch your MRR update immediately.'
+              'تجربة محاكاة فعلية لترقية الاشتراك ببوابات الدفع العالمية (Stripe) والمحلية في الجزائر (Chargily Pay — CIB والبطاقة الذهبية).',
+              'Test live subscription upgrades with global Stripe and Algerian Chargily Pay (CIB / Edahabia) — watch your MRR update immediately.'
             )}
           </p>
         </div>
@@ -252,7 +252,7 @@ export const VipBillingView: React.FC<BillingViewProps> = ({
                 color: billingCycle === 'yearly' ? 'var(--accent-btn-text)' : 'var(--text-secondary)',
               }}
             >
-              <span>{t(lang, 'سنوي VIP', 'Yearly VIP')}</span>
+              <span>{t(lang, 'سنوي', 'Yearly')}</span>
               <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-black/20">
                 -20%
               </span>
@@ -275,14 +275,14 @@ export const VipBillingView: React.FC<BillingViewProps> = ({
               {t(
                 lang,
                 `آخر عملية فوترة تجريبية ناجحة — رقم الفاتورة ${lastInvoice} (تم تحديث MRR وعدد المشتركين في لوحة القيادة)`,
-                `Latest simulated VIP invoice ${lastInvoice} settled — MRR & subscriber count updated!`
+                `Latest simulated invoice ${lastInvoice} settled — MRR & subscriber count updated!`
               )}
             </span>
           </div>
         </div>
       )}
 
-      {/* 4 VIP Pricing Tiers */}
+      {/* 4 Pricing Tiers */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
         {plans.map((plan) => {
           const priceUsd = billingCycle === 'yearly' ? plan.priceYearlyUsd : plan.priceMonthlyUsd;
@@ -375,7 +375,7 @@ export const VipBillingView: React.FC<BillingViewProps> = ({
                 }`}
               >
                 {plan.vip
-                  ? t(lang, 'تفعيل تجريبي VIP', 'Simulate VIP Upgrade')
+                  ? t(lang, 'تفعيل تجريبي', 'Simulate Upgrade')
                   : t(lang, 'اشترك وجرّب الآن', 'Test Subscribe')}
               </button>
             </div>
@@ -450,7 +450,7 @@ export const VipBillingView: React.FC<BillingViewProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <div className="flex justify-between text-sm mb-1.5">
-                  <span className="font-bold">{t(lang, 'نسبة مشتركي VIP', 'VIP Tier Share %')}</span>
+                  <span className="font-bold">{t(lang, 'نسبة مشتركي', 'Tier Share %')}</span>
                   <span className="font-mono font-extrabold theme-amber-text">{simVipShare}%</span>
                 </div>
                 <input
@@ -537,7 +537,7 @@ export const VipBillingView: React.FC<BillingViewProps> = ({
         </div>
       </div>
 
-      {/* VIP Checkout Simulation Modal */}
+      {/* Checkout Simulation Modal */}
       {checkoutPlan && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
           <div
@@ -551,7 +551,7 @@ export const VipBillingView: React.FC<BillingViewProps> = ({
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-extrabold flex items-center gap-2">
                 <CreditCard className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
-                <span>{t(lang, 'إتمام اشتراك VIP التجريبي', 'Simulate VIP Checkout')}</span>
+                <span>{t(lang, 'إتمام اشتراك التجريبي', 'Simulate Checkout')}</span>
               </h3>
               <button onClick={() => setCheckoutPlan(null)} className="p-1.5 rounded-lg opacity-75 hover:opacity-100">
                 <X className="w-5 h-5" />
@@ -636,7 +636,7 @@ export const VipBillingView: React.FC<BillingViewProps> = ({
               <span>
                 {processing
                   ? t(lang, 'جاري تأكيد الاشتراك...', 'Processing...')
-                  : t(lang, 'تأكيد الاشتراك وتحديث MRR', 'Confirm VIP Subscription & Boost MRR')}
+                  : t(lang, 'تأكيد الاشتراك وتحديث MRR', 'Confirm Subscription & Boost MRR')}
               </span>
             </button>
           </div>

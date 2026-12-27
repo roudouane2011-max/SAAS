@@ -70,10 +70,10 @@ export const MultiSectorHubView: React.FC<HubProps> = ({
   }[] = [
     {
       tab: 'schools',
-      titleAr: 'برنامج المدارس الخاصة VIP',
-      titleEn: 'Private Schools VIP Suite',
+      titleAr: 'برنامج المدارس الخاصة',
+      titleEn: 'Private Schools Suite',
       descAr: 'إدارة التلاميذ، رصد النقاط حسب المعاملات، وطباعة كشوف النقاط وشهادات التفوق الرسمية A4',
-      descEn: 'Students, weighted subject grades, A4 printable Report Cards & VIP Honor Certificates',
+      descEn: 'Students, weighted subject grades, A4 printable Report Cards & Honor Certificates',
       metricLabelAr: 'تلميذ مسجل',
       metricLabelEn: 'Enrolled Students',
       metricValue: `${metrics.schoolStudentsCount}`,
@@ -96,8 +96,8 @@ export const MultiSectorHubView: React.FC<HubProps> = ({
     },
     {
       tab: 'accounting',
-      titleAr: 'برنامج المحاسبين والمالية VIP',
-      titleEn: 'Accountants & Financial VIP',
+      titleAr: 'برنامج المحاسبين والمالية',
+      titleEn: 'Accountants & Financial',
       descAr: 'إعداد الميزانية (Budget vs Actual)، جدول اهتلاك الأصول الثابتة والترحيل لليومية، وطباعة A4',
       descEn: 'Budget vs Actual, Fixed Assets Depreciation Schedule, auto-post to journal & A4 print',
       metricLabelAr: 'الميزانية المخططة',
@@ -109,8 +109,8 @@ export const MultiSectorHubView: React.FC<HubProps> = ({
     },
     {
       tab: 'clinics',
-      titleAr: 'برنامج العيادات والحجوزات VIP',
-      titleEn: 'Clinics & Appointments VIP',
+      titleAr: 'برنامج العيادات والحجوزات',
+      titleEn: 'Clinics & Appointments',
       descAr: 'إدارة مواعيد المرضى، جدول الأطباء، الكشوفات والفوترة السريعة',
       descEn: 'Patient appointments, doctor schedules, consultations & billing',
       metricLabelAr: 'موعد مجدول',
@@ -122,10 +122,10 @@ export const MultiSectorHubView: React.FC<HubProps> = ({
     },
     {
       tab: 'clients',
-      titleAr: 'الشركات والعملاء والكونسيرج VIP',
-      titleEn: 'Enterprises, CRM & VIP Concierge',
+      titleAr: 'الشركات والعملاء والكونسيرج',
+      titleEn: 'Enterprises, CRM & Concierge',
       descAr: 'إدارة اشتراكات الشركات، الوكالات، الحسابات الماسية، وتذاكر الدعم 24/7',
-      descEn: 'Enterprise subscriptions, agencies, Diamond VIP accounts & 24/7 desk',
+      descEn: 'Enterprise subscriptions, agencies, Diamond accounts & 24/7 desk',
       metricLabelAr: 'حسابات مؤسسات',
       metricLabelEn: 'Organizations',
       metricValue: `${metrics.activeClientsCount}`,
@@ -157,8 +157,8 @@ export const MultiSectorHubView: React.FC<HubProps> = ({
       const res = await api.addCustomSector({
         ...form,
         nameEn: form.nameEn.trim() || form.nameAr.trim(),
-        descAr: form.descAr.trim() || 'منظومة أعمال مخصصة بواجهة VIP',
-        descEn: form.descEn.trim() || 'Custom VIP business vertical module',
+        descAr: form.descAr.trim() || 'منظومة أعمال مخصصة بواجهة',
+        descEn: form.descEn.trim() || 'Custom business vertical module',
         monthlyRevUsd: Number(form.monthlyRevUsd) || 350,
         activeAccounts: Number(form.activeAccounts) || 4,
       });
@@ -179,8 +179,8 @@ export const MultiSectorHubView: React.FC<HubProps> = ({
       onToast(
         t(
           lang,
-          'تمت إضافة القطاع الجديد إلى منظومتك الشاملة VIP بنجاح! 🚀',
-          'New custom industry vertical added to your VIP Suite! 🚀'
+          'تمت إضافة القطاع الجديد إلى منظومتك الشاملة بنجاح! 🚀',
+          'New custom industry vertical added to your Suite! 🚀'
         )
       );
     } catch (err) {
@@ -222,7 +222,7 @@ export const MultiSectorHubView: React.FC<HubProps> = ({
             }}
           >
             <Crown className="w-3.5 h-3.5" />
-            <span>{t(lang, 'منظومة SaaS VIP الشاملة متعددة القطاعات', 'All-in-One Multi-Industry VIP SaaS Hub')}</span>
+            <span>{t(lang, 'منظومة SaaS الشاملة متعددة القطاعات', 'All-in-One Multi-Industry SaaS Hub')}</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-black">
             {t(
@@ -235,7 +235,7 @@ export const MultiSectorHubView: React.FC<HubProps> = ({
             {t(
               lang,
               'اختر أي برنامج للدخول المباشر وتجربته (المدارس الخاصة، المحلات التجارية وPOS، المحاسبين والمالية، العيادات، الشركات وCRM)، أو أضف أي قطاع إضافي تريده بالأسفل ("وغيرها").',
-              'Launch any integrated VIP operational suite below or build your own custom industry vertical in seconds.'
+              'Launch any integrated operational suite below or build your own custom industry vertical in seconds.'
             )}
           </p>
         </div>
@@ -398,7 +398,7 @@ export const MultiSectorHubView: React.FC<HubProps> = ({
               {t(
                 lang,
                 'يمكنك توسيع نفس المنصة لتشمل المطاعم، العقارات، النوادي، النقل، أو أي مجال آخر تختاره.',
-                'Scale the same VIP architecture into restaurants, real estate, gyms, logistics, or any niche you create.'
+                'Scale the same architecture into restaurants, real estate, gyms, logistics, or any niche you create.'
               )}
             </p>
           </div>
@@ -549,7 +549,7 @@ export const MultiSectorHubView: React.FC<HubProps> = ({
               className="w-full py-2.5 px-4 rounded-xl text-sm vip-btn-primary flex items-center justify-center gap-2 mt-1"
             >
               <Plus className="w-4 h-4" />
-              <span>{t(lang, 'إضافة القطاع إلى المنظومة الشاملة VIP', 'Add Vertical to VIP Suite')}</span>
+              <span>{t(lang, 'إضافة القطاع إلى المنظومة الشاملة', 'Add Vertical to Suite')}</span>
             </button>
           </form>
         </div>

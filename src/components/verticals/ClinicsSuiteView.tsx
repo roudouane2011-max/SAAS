@@ -65,13 +65,13 @@ export const ClinicsSuiteView: React.FC<ClinicsProps> = ({
   const [subTab, setSubTab] = useState<ClinicSubTab>('appointments');
   const [busy, setBusy] = useState(false);
 
-  // Existing VIP Appointment state
+  // Existing Appointment state
   const [form, setForm] = useState({
     patientName: '',
     doctorAr: 'د. مريم بوزيد',
     doctorEn: 'Dr. Meriem Bouzid',
-    specialtyAr: 'كشف VIP عام',
-    specialtyEn: 'VIP Consultation',
+    specialtyAr: 'كشف عام',
+    specialtyEn: 'Consultation',
     time: '14:30',
     feeUsd: 45,
   });
@@ -148,7 +148,7 @@ export const ClinicsSuiteView: React.FC<ClinicsProps> = ({
         metrics: res.metrics,
       });
       setForm({ ...form, patientName: '' });
-      onToast(t(lang, 'تم حجز موعد العيادة VIP بنجاح 🩺', 'VIP clinic appointment booked 🩺'));
+      onToast(t(lang, 'تم حجز موعد العيادة بنجاح 🩺', 'clinic appointment booked 🩺'));
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Error');
     }
@@ -181,7 +181,7 @@ export const ClinicsSuiteView: React.FC<ClinicsProps> = ({
       case 'cancelled':
         return { label: t(lang, 'ملغي', 'Cancelled'), cls: 'bg-rose-500/15 text-rose-400 border border-rose-500/35' };
       default:
-        return { label: t(lang, 'مؤكد VIP', 'Confirmed VIP'), cls: 'theme-diamond-badge' };
+        return { label: t(lang, 'مؤكد', 'Confirmed'), cls: 'theme-diamond-badge' };
     }
   };
 
@@ -218,7 +218,7 @@ export const ClinicsSuiteView: React.FC<ClinicsProps> = ({
       <div className="vip-hero-banner p-6">
         <div className="inline-flex items-center gap-1.5 text-xs font-bold mb-1.5" style={{ color: 'var(--accent-bright)' }}>
           <Stethoscope className="w-4 h-4" />
-          <span>{t(lang, 'برنامج العيادات الطبية والأسنان والحجوزات VIP — تراث ClinicPro (الموجة 6C)', 'Medical, Dental & VIP Clinics Suite — ClinicPro Heritage (Wave 6C)')}</span>
+          <span>{t(lang, 'برنامج العيادات الطبية والأسنان والحجوزات — تراث ClinicPro (الموجة 6C)', 'Medical, Dental & Clinics Suite — ClinicPro Heritage (Wave 6C)')}</span>
         </div>
         <h2 className="text-xl sm:text-2xl font-black">
           {t(
@@ -240,7 +240,7 @@ export const ClinicsSuiteView: React.FC<ClinicsProps> = ({
       <div className="flex flex-wrap gap-2">
         {(
           [
-            { id: 'appointments', ar: 'مواعيد العيادة VIP', en: 'VIP Appointments', icon: <UserCheck className="w-4 h-4" /> },
+            { id: 'appointments', ar: 'مواعيد العيادة', en: 'Appointments', icon: <UserCheck className="w-4 h-4" /> },
             { id: 'public_booking', ar: 'الحجز العام أونلاين (14 يوماً)', en: 'Public Self-Booking', icon: <Globe className="w-4 h-4" /> },
             { id: 'dental', ar: 'مخطط الأسنان FDI ومخابر الأسنان', en: 'FDI Odontogram & Dental Lab', icon: <Smile className="w-4 h-4" /> },
             { id: 'prescriptions', ar: 'الوصفات الطبية A4', en: 'Prescriptions A4', icon: <Pill className="w-4 h-4" /> },
@@ -353,7 +353,7 @@ export const ClinicsSuiteView: React.FC<ClinicsProps> = ({
           <div className="xl:col-span-4 vip-surface-gold p-5 sm:p-6">
             <h3 className="text-base font-extrabold flex items-center gap-2 mb-4">
               <CalendarPlus className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-              <span>{t(lang, 'حجز موعد جديد VIP', 'Book VIP Appointment')}</span>
+              <span>{t(lang, 'حجز موعد جديد', 'Book Appointment')}</span>
             </h3>
 
             <form onSubmit={handleBook} className="space-y-3.5">
@@ -408,7 +408,7 @@ export const ClinicsSuiteView: React.FC<ClinicsProps> = ({
                 </div>
               </div>
               <button type="submit" className="w-full py-2.5 rounded-xl text-sm vip-btn-primary">
-                {t(lang, 'تأكيد حجز الموعد VIP', 'Confirm VIP Booking')}
+                {t(lang, 'تأكيد حجز الموعد', 'Confirm Booking')}
               </button>
             </form>
           </div>

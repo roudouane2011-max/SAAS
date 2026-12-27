@@ -43,8 +43,8 @@ export const VipOperationsView: React.FC<OperationsProps> = ({
     },
     {
       id: 'in_progress',
-      titleAr: 'قيد التنفيذ VIP',
-      titleEn: 'In Progress VIP',
+      titleAr: 'قيد التنفيذ',
+      titleEn: 'In Progress',
       accent: 'theme-amber-text',
     },
     {
@@ -103,7 +103,7 @@ export const VipOperationsView: React.FC<OperationsProps> = ({
   const priorityBadge = (p: TaskPriority) => {
     if (p === 'vip') {
       return {
-        label: t(lang, 'VIP عاجل', 'VIP Critical'),
+        label: t(lang, 'عاجل', 'Critical'),
         style: { background: 'var(--accent-gradient)', color: 'var(--accent-btn-text)' },
       };
     }
@@ -144,9 +144,9 @@ export const VipOperationsView: React.FC<OperationsProps> = ({
     {
       icon: <Zap className="w-4 h-4" />,
       titleAr: 'أداء الواجهة وسرعة الاستجابة (Edge CDN)',
-      titleEn: 'VIP UI Performance & Edge Caching',
-      statusAr: 'ممتاز 99.98%',
-      statusEn: 'Optimal 99.98%',
+      titleEn: 'UI Performance & Edge Caching',
+      statusAr: 'غير مقاس',
+      statusEn: 'Not measured',
     },
   ];
 
@@ -158,7 +158,7 @@ export const VipOperationsView: React.FC<OperationsProps> = ({
           <div>
             <h2 className="text-lg sm:text-xl font-extrabold flex items-center gap-2">
               <Crown className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
-              <span>{t(lang, 'مركز العمليات وإطلاق الـ SaaS VIP', 'VIP SaaS Launch & Operations Board')}</span>
+              <span>{t(lang, 'مركز العمليات وإطلاق الـ SaaS', 'SaaS Launch & Operations Board')}</span>
             </h2>
             <p className="text-xs sm:text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
               {t(
@@ -180,7 +180,7 @@ export const VipOperationsView: React.FC<OperationsProps> = ({
             placeholder={t(
               lang,
               'أضف مهمة جديدة... مثال: ربط إشعارات الواتساب أو تفعيل الفواتير',
-              'Add a new SaaS milestone... e.g. Setup automated VIP onboarding emails'
+              'Add a new SaaS milestone... e.g. Setup automated onboarding emails'
             )}
             className="sm:col-span-6 vip-input px-3.5 py-2.5 text-sm"
           />
@@ -195,7 +195,7 @@ export const VipOperationsView: React.FC<OperationsProps> = ({
             onChange={(e) => setNewPriority(e.target.value as TaskPriority)}
             className="sm:col-span-2 vip-input px-3 py-2.5 text-sm"
           >
-            <option value="vip">{t(lang, 'VIP عاجل', 'VIP Critical')}</option>
+            <option value="vip">{t(lang, 'عاجل', 'Critical')}</option>
             <option value="high">{t(lang, 'مرتفع', 'High')}</option>
             <option value="medium">{t(lang, 'متوسط', 'Medium')}</option>
           </select>

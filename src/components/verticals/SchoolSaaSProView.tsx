@@ -96,7 +96,7 @@ export const SchoolSaaSProView: React.FC<Props> = ({ state, onFullState, onToast
 
   return (
     <div className="space-y-6">
-      {/* VIP Hero Banner */}
+      {/* Hero Banner */}
       <div
         className="rounded-3xl border p-6 relative overflow-hidden"
         style={{
