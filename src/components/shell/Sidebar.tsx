@@ -36,6 +36,7 @@ import {
 import type { AppState, NavTab } from '../../types';
 import { t, getLocalizedOrgName } from '../../lib/i18n';
 import { TenantBrandMark } from '../identity/TenantBrandMark';
+import { isHiddenNavTab } from '../../lib/hiddenFeatures';
 
 interface SidebarProps {
   state: AppState;
@@ -306,6 +307,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
   ];
 
+  // Owner decision 2026-12-27: fake/unneeded features hidden from nav (UI-only, reversible).
+  const visibleGroups = groups
+    .map((g) => ({ ...g, items: g.items.filter((i) => !isHiddenNavTab(i.id)) }))
+    .filter((g) => g.items.length > 0);
+
   const navContent = (
     <div
       className="flex flex-col h-full w-[278px] border-e"
@@ -410,7 +416,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Grouped Navigation Links */}
       <nav className="flex-1 px-3 py-3 space-y-4 overflow-y-auto">
-        {groups.map((group, gIdx) => (
+        {visibleGroups.map((group, gIdx) => (
           <div key={gIdx} className="space-y-1">
             <div
               className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider"
@@ -469,52 +475,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ))}
       </nav>
 
-      {/* Launch Readiness Widget */}
-      <div className="p-3.5 space-y-2.5 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-        <div
-          className="p-3 rounded-2xl border"
-          style={{
-            background: 'var(--bg-surface)',
-            borderColor: 'var(--accent-border)',
-          }}
-        >
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-bold flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
-              {t(lang, 'جاهزية إطلاق المنظومة', 'Suite Launch Readiness', 'Maturité Plateforme')}
-            </span>
-            <span className="text-xs font-mono font-bold" style={{ color: 'var(--accent-bright)' }}>
-              {metrics.launchReadiness}%
-            </span>
-          </div>
-          <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--bg-surface-elevated)' }}>
-            <div
-              className="h-full rounded-full transition-all duration-500"
-              style={{
-                width: `${metrics.launchReadiness}%`,
-                background: 'var(--accent-gradient)',
-              }}
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            onClick={onQuickConcierge}
-            className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-bold vip-btn-secondary"
-          >
-            <Headphones className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
-            <span>{t(lang, 'كونسيرج', 'Concierge', 'Concierge')}</span>
-          </button>
-          <button
-            onClick={onOpenMemberModal}
-            className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl text-xs font-bold vip-btn-primary"
-          >
-            <Crown className="w-3.5 h-3.5" />
-            <span>{t(lang, 'بطاقتي', 'Pass', 'Pass')}</span>
-          </button>
-        </div>
-      </div>
     </div>
   );
 

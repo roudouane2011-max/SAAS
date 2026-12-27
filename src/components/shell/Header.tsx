@@ -120,13 +120,11 @@ export const Header: React.FC<HeaderProps> = ({
   ];
 
   const quickSectors: { id: NavTab; labelAr: string; labelFr: string; labelEn: string; icon: React.ReactNode }[] = [
-    { id: 'marketplace', labelAr: 'متجر البرامج', labelFr: 'Marketplace', labelEn: 'Marketplace', icon: <Store className="w-3.5 h-3.5" /> },
-    { id: 'ai_builder', labelAr: 'AI Builder', labelFr: 'AI Builder', labelEn: 'AI Builder', icon: <Wand2 className="w-3.5 h-3.5" /> },
     { id: 'organization', labelAr: 'المؤسسة RBAC', labelFr: 'Org & RBAC', labelEn: 'Org/RBAC', icon: <Building2 className="w-3.5 h-3.5" /> },
-    { id: 'schools', labelAr: 'مدارس', labelFr: 'Écoles', labelEn: 'Schools', icon: <GraduationCap className="w-3.5 h-3.5" /> },
-    { id: 'retail', labelAr: 'محلات POS', labelFr: 'POS', labelEn: 'Retail', icon: <Store className="w-3.5 h-3.5" /> },
-    { id: 'accounting', labelAr: 'محاسبين', labelFr: 'Compta', labelEn: 'CPAs', icon: <Calculator className="w-3.5 h-3.5" /> },
-    { id: 'cloud', labelAr: 'السحابة والدفع', labelFr: 'Cloud/Paiement', labelEn: 'Cloud/Pay', icon: <Cloud className="w-3.5 h-3.5" /> },
+    { id: 'school_saas_pro', labelAr: 'مدارس', labelFr: 'Écoles', labelEn: 'Schools', icon: <GraduationCap className="w-3.5 h-3.5" /> },
+    { id: 'commerce_pro', labelAr: 'التجارة Pro', labelFr: 'Commerce Pro', labelEn: 'Commerce Pro', icon: <Store className="w-3.5 h-3.5" /> },
+    { id: 'accounting', labelAr: 'المحاسبة', labelFr: 'Compta', labelEn: 'Accounting', icon: <Calculator className="w-3.5 h-3.5" /> },
+    { id: 'owner_licensing', labelAr: 'التراخيص', labelFr: 'Licences', labelEn: 'Licensing', icon: <Cloud className="w-3.5 h-3.5" /> },
   ];
 
   return (
@@ -160,10 +158,6 @@ export const Header: React.FC<HeaderProps> = ({
               </span>
               <span className="px-1.5 py-0.5 rounded-md font-mono text-[10px] font-bold uppercase" style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }}>
                 {auth.user.role}
-              </span>
-              <span className="hidden sm:inline">•</span>
-              <span className="hidden sm:inline font-mono" dir="ltr">
-                MRR {metrics.mrrUsd.toLocaleString()}$
               </span>
             </div>
           </div>
@@ -213,30 +207,6 @@ export const Header: React.FC<HeaderProps> = ({
                     boxShadow: active ? '0 0 0 2px var(--bg-canvas), 0 0 0 3.5px var(--accent-primary)' : 'none',
                   }}
                 />
-              );
-            })}
-          </div>
-
-          {/* Currency Switcher: DZD / EUR / USD */}
-          <div
-            className="flex items-center rounded-xl p-0.5 border text-xs font-bold"
-            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-            title={t(lang, 'العملة (DZD / EUR / USD)', 'Currency (DZD / EUR / USD)', 'Devise (DZD / EUR / USD)')}
-          >
-            {currencies.map((c) => {
-              const active = settings.currency === c.id;
-              return (
-                <button
-                  key={c.id}
-                  onClick={() => onUpdateSettings({ currency: c.id })}
-                  className="px-2 py-1 rounded-lg transition-colors"
-                  style={{
-                    background: active ? 'var(--accent-soft)' : 'transparent',
-                    color: active ? 'var(--accent-bright)' : 'var(--text-muted)',
-                  }}
-                >
-                  {c.label}
-                </button>
               );
             })}
           </div>
@@ -374,29 +344,13 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="hidden sm:inline">{t(lang, 'دخول / شركاتي', 'My Orgs', 'Mes Orgs')}</span>
           </button>
 
-          {/* Founder Pass */}
-          <button
-            onClick={onOpenMemberModal}
-            className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors"
-            style={{
-              background: 'var(--accent-soft)',
-              borderColor: 'var(--accent-border)',
-              color: 'var(--accent-bright)',
-            }}
-          >
-            <Crown className="w-3.5 h-3.5" />
-            <span className="max-w-[110px] truncate">
-              {lang === 'ar' ? settings.founderName : lang === 'fr' ? settings.founderNameFr || settings.founderNameEn : settings.founderNameEn}
-            </span>
-          </button>
-
           {/* CTA */}
           <button
             onClick={onQuickAddClient}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm vip-btn-primary"
           >
             <Plus className="w-4 h-4" strokeWidth={2.5} />
-            <span>{t(lang, 'عميل / مؤسسة', 'New Account', 'Nouveau Compte')}</span>
+            <span>{t(lang, 'زبون وتفعيل', 'Customer & Activation', 'Client & Activation')}</span>
           </button>
         </div>
       </div>

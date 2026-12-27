@@ -84,7 +84,7 @@ export const VipOperationsView: React.FC<OperationsProps> = ({
         metrics: res.metrics,
       });
       if (nextStage === 'done') {
-        onToast(t(lang, 'أحسنت! تم إنجاز المهمة ورفع جاهزية الإطلاق ✓', 'Milestone completed! Readiness boosted ✓'));
+        onToast(t(lang, 'تم إنجاز المهمة ✓', 'Task completed ✓'));
       }
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Error');
@@ -119,37 +119,6 @@ export const VipOperationsView: React.FC<OperationsProps> = ({
     };
   };
 
-  const infraItems = [
-    {
-      icon: <Lock className="w-4 h-4" />,
-      titleAr: 'المصادقة وحماية المستأجرين (Auth & RLS)',
-      titleEn: 'Multi-Tenant Auth & Row-Level Security',
-      statusAr: 'جاهز للربط',
-      statusEn: 'Ready to Wire',
-    },
-    {
-      icon: <Database className="w-4 h-4" />,
-      titleAr: 'قاعدة البيانات السحابية (PostgreSQL / Supabase)',
-      titleEn: 'Cloud Database (PostgreSQL / Supabase)',
-      statusAr: 'نشط ومتصل',
-      statusEn: 'Active & Synced',
-    },
-    {
-      icon: <Server className="w-4 h-4" />,
-      titleAr: 'بوابة الدفع (Stripe + Chargily Pay CIB/الذهبية)',
-      titleEn: 'Billing Gateway (Stripe + Chargily Pay)',
-      statusAr: 'وضع تجريبي نشط',
-      statusEn: 'Sandbox Active',
-    },
-    {
-      icon: <Zap className="w-4 h-4" />,
-      titleAr: 'أداء الواجهة وسرعة الاستجابة (Edge CDN)',
-      titleEn: 'UI Performance & Edge Caching',
-      statusAr: 'غير مقاس',
-      statusEn: 'Not measured',
-    },
-  ];
-
   return (
     <div className="space-y-6">
       {/* Quick Add Task Bar */}
@@ -163,13 +132,10 @@ export const VipOperationsView: React.FC<OperationsProps> = ({
             <p className="text-xs sm:text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
               {t(
                 lang,
-                'نظّم مهام بناء منتجك ودمج بوابات الدفع والتسويق. كل مهمة تنجزها ترفع مؤشر جاهزية الإطلاق تلقائياً.',
-                'Track engineering, billing, and GTM milestones. Completing tasks dynamically boosts your SaaS Launch Readiness.'
+                'نظّم مهامك التشغيلية وتتبّع إنجازها.',
+                'Track your operational tasks and their completion.'
               )}
             </p>
-          </div>
-          <div className="text-xs font-mono font-bold px-3 py-1.5 rounded-xl self-start" style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }}>
-            {metrics.launchReadiness}% {t(lang, 'جاهزية الإطلاق', 'Launch Ready')}
           </div>
         </div>
 
@@ -301,35 +267,6 @@ export const VipOperationsView: React.FC<OperationsProps> = ({
         })}
       </div>
 
-      {/* Infrastructure Readiness Grid */}
-      <div className="vip-surface-gold p-5 sm:p-6">
-        <h3 className="text-base font-extrabold flex items-center gap-2 mb-4">
-          <ShieldCheck className="w-5 h-5" style={{ color: 'var(--accent-primary)' }} />
-          <span>{t(lang, 'جاهزية البنية التحتية للـ SaaS الإنتاجي', 'Production SaaS Infrastructure Readiness')}</span>
-        </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-          {infraItems.map((item, idx) => (
-            <div
-              key={idx}
-              className="p-4 rounded-xl border"
-              style={{
-                background: 'var(--bg-surface-elevated)',
-                borderColor: 'var(--border-subtle)',
-              }}
-            >
-              <div className="flex items-center justify-between mb-2">
-                <span style={{ color: 'var(--accent-bright)' }}>{item.icon}</span>
-                <span className="text-[11px] font-bold theme-emerald-text">
-                  {lang === 'ar' ? item.statusAr : item.statusEn}
-                </span>
-              </div>
-              <div className="text-xs font-bold leading-relaxed">
-                {lang === 'ar' ? item.titleAr : item.titleEn}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
     </div>
   );
 };
