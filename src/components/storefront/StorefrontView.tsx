@@ -126,6 +126,9 @@ function Particles({ accent, reduced }: { accent: string; reduced: boolean }) {
 
   useEffect(() => {
     if (reduced) return;
+    // Phone smoothness: no particle canvas at all on small screens
+    // (owner field verdict); desktop keeps the living background.
+    if (window.matchMedia('(max-width: 920px)').matches) return;
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
