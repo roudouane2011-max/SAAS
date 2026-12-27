@@ -216,34 +216,6 @@ export const AccountingSuiteView: React.FC<AccountingProps> = ({ state, onFullSt
         </div>
       </div>
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="vip-surface-gold p-4">
-          <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'الميزانية التقديرية (المخطط)', 'Planned Budget')}</div>
-          <div className="text-2xl font-black mt-1" style={{ color: 'var(--accent-bright)' }} dir="ltr">
-            {formatMoney(metrics.budgetPlannedUsd, currency, lang)}
-          </div>
-        </div>
-        <div className="vip-surface-gold p-4">
-          <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'المصروف الفعلي للميزانية', 'Actual Budget Spend')}</div>
-          <div className="text-2xl font-black mt-1" dir="ltr">
-            {formatMoney(metrics.budgetActualUsd, currency, lang)}
-          </div>
-        </div>
-        <div className="vip-surface-gold p-4">
-          <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'القيمة الدفترية الصافية للأصول', 'Fixed Assets Net Book Value')}</div>
-          <div className="text-2xl font-black mt-1 theme-emerald-text" dir="ltr">
-            {formatMoney(metrics.fixedAssetsNetBookUsd, currency, lang)}
-          </div>
-        </div>
-        <div className="vip-surface-gold p-4">
-          <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'صافي أرباح اليومية', 'Ledger Net Profit')}</div>
-          <div className="text-2xl font-black mt-1" style={{ color: 'var(--accent-bright)' }} dir="ltr">
-            {formatMoney(metrics.accountingNetProfitUsd, currency, lang)}
-          </div>
-        </div>
-      </div>
-
       {/* Sub-Navigation Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
@@ -252,9 +224,6 @@ export const AccountingSuiteView: React.FC<AccountingProps> = ({ state, onFullSt
         >
           {[
             { id: 'journal' as const, labelAr: '⚖️ قيود مزدوجة وميزان مراجعة (دج)', labelEn: '⚖️ Double-Entry Journal & Trial Balance (DZD)' },
-            { id: 'budgets' as const, labelAr: '📊 الميزانية التقديرية القديمة ($)', labelEn: '📊 Legacy Budget vs Actual ($)' },
-            { id: 'assets' as const, labelAr: '🏢 اهتلاك الأصول القديم ($)', labelEn: '🏢 Legacy Fixed Assets ($)' },
-            { id: 'ledger' as const, labelAr: '📚 اليومية القديمة والتصريحات الجبائية ($)', labelEn: '📚 Legacy Ledger & Tax Filings ($)' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -270,22 +239,6 @@ export const AccountingSuiteView: React.FC<AccountingProps> = ({ state, onFullSt
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowPrintReport('budget')}
-            className="px-3.5 py-2 rounded-xl text-xs vip-btn-secondary flex items-center gap-1.5"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>{t(lang, 'طباعة تقرير الميزانية A4', 'Print Budget A4')}</span>
-          </button>
-          <button
-            onClick={() => setShowPrintReport('depreciation')}
-            className="px-3.5 py-2 rounded-xl text-xs vip-btn-primary flex items-center gap-1.5"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>{t(lang, 'طباعة جدول الاهتلاكات A4', 'Print Depreciation A4')}</span>
-          </button>
-        </div>
       </div>
 
       {/* SUB-TAB 0: ACCOUNTING ENGINE — double-entry journal (DZD) */}

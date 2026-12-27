@@ -132,7 +132,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
     icon: React.ReactNode;
   }[] = [
     {
-      tab: 'schools',
+      tab: 'school_saas_pro',
       titleAr: 'المدارس الخاصة',
       titleEn: 'Private Schools',
       statAr: `${metrics.schoolStudentsCount} تلميذ`,
@@ -142,7 +142,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
       icon: <GraduationCap className="w-5 h-5" />,
     },
     {
-      tab: 'retail',
+      tab: 'commerce_pro',
       titleAr: 'التجارة والمحلات (مطاعم، ملابس، حلويات، خردوات)',
       titleEn: 'Commerce & Shops (Dining, Fashion, Pastry, Retail)',
       statAr: formatMoney(metrics.retailTotalSalesUsd, currency, lang),
@@ -170,16 +170,6 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
       subAr: `إيراد الكشوفات: ${formatMoney(metrics.clinicRevenueUsd, currency, lang)}`,
       subEn: `Revenue: ${formatMoney(metrics.clinicRevenueUsd, currency, lang)}`,
       icon: <Stethoscope className="w-5 h-5" />,
-    },
-    {
-      tab: 'hub',
-      titleAr: 'قطاعات إضافية ("وغيرها")',
-      titleEn: 'More Verticals (& Custom)',
-      statAr: `${metrics.sectorsCount} قطاعات`,
-      statEn: `${metrics.sectorsCount} Sectors`,
-      subAr: 'مطاعم، عقارات، أندية + إضافة قطاعك',
-      subEn: 'Dining, Real Estate, Gyms + Build Yours',
-      icon: <Grid2x2 className="w-5 h-5" />,
     },
   ];
 
@@ -229,21 +219,21 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
 
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <button
-                onClick={() => onNavigate('hub')}
+                onClick={() => onNavigate('owner_licensing')}
                 className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm vip-btn-primary"
               >
                 <Grid2x2 className="w-4 h-4" />
-                <span>{t(lang, 'تصفح كل القطاعات والبرامج', 'Explore All Suites & Verticals')}</span>
+                <span>{t(lang, 'الزبون والتفعيل', 'Customer & Activation')}</span>
               </button>
               <button
-                onClick={() => onNavigate('schools')}
+                onClick={() => onNavigate('school_saas_pro')}
                 className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm vip-btn-secondary"
               >
                 <GraduationCap className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
                 <span>{t(lang, 'المدارس', 'Schools')}</span>
               </button>
               <button
-                onClick={() => onNavigate('retail')}
+                onClick={() => onNavigate('commerce_pro')}
                 className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm vip-btn-secondary"
               >
                 <Store className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
@@ -256,23 +246,9 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
                 <Calculator className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
                 <span>{t(lang, 'المحاسبين', 'Accountants')}</span>
               </button>
-              <button
-                onClick={() => onNavigate('studio')}
-                className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm vip-btn-secondary"
-              >
-                <Palette className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-                <span>{t(lang, 'تخصيص الهوية', 'Brand Studio')}</span>
-              </button>
             </div>
           </div>
 
-          <div className="w-full lg:w-[340px] shrink-0">
-            <VipMembershipCard
-              settings={settings}
-              readinessScore={metrics.launchReadiness}
-              compact
-            />
-          </div>
         </div>
       </section>
 
@@ -329,11 +305,11 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
 
         <div className="flex items-center gap-2 flex-wrap">
           <button
-            onClick={() => onNavigate('marketplace')}
+            onClick={() => onNavigate('owner_licensing')}
             className="px-3.5 py-2 rounded-xl text-xs font-bold vip-btn-primary flex items-center gap-1.5"
           >
             <Store className="w-3.5 h-3.5" />
-            <span>{t(lang, 'متجر EL GOLEA CLOUD والتخصيص', 'EL GOLEA Marketplace & AI', 'Marketplace & IA EL GOLEA')}</span>
+            <span>{t(lang, 'إدارة الكتالوج والتراخيص', 'Catalog & Licensing', 'Catalogue & Licences')}</span>
           </button>
           <button
             onClick={() => onNavigate('organization')}
@@ -343,11 +319,11 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
             <span>{t(lang, 'المؤسسة و RBAC والتدقيق', 'Org, RBAC & Audit', 'Org, RBAC & Audit')}</span>
           </button>
           <button
-            onClick={() => onNavigate('cloud')}
+            onClick={() => onNavigate('organization')}
             className="px-3.5 py-2 rounded-xl text-xs font-bold vip-btn-secondary flex items-center gap-1.5"
           >
             <Cloud className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} />
-            <span>{t(lang, 'تبديل الشركات و Chargily/Stripe', 'Switch Org & Payments', 'Changer d’Org & Paiements')}</span>
+            <span>{t(lang, 'المؤسسة والفروع', 'Organization & Branches', 'Organisation & Agences')}</span>
           </button>
         </div>
       </section>
@@ -472,7 +448,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-                {t(lang, 'الاحتفاظ وجاهزية الإطلاق', 'Retention & Launch Score')}
+                {t(lang, 'الاحتفاظ', 'Retention')}
               </div>
               <div className="mt-2 text-2xl font-black font-mono tracking-tight theme-emerald-text">
                 {metrics.retentionRate === null ? t(lang, 'غير مقاس', 'Not measured') : `${metrics.retentionRate}%`}
@@ -483,9 +459,6 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
             </div>
           </div>
           <div className="mt-3 flex items-center justify-between text-xs">
-            <span className="font-mono font-bold theme-emerald-text">
-              {t(lang, 'جاهزية', 'Ready')} {metrics.launchReadiness}%
-            </span>
             <span style={{ color: 'var(--text-muted)' }}>
               {metrics.uptime === null ? t(lang, 'التوفر غير مقاس', 'Uptime not measured') : `SLA ${metrics.uptime}%`}
             </span>
@@ -698,20 +671,12 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
             </div>
           </div>
 
-          <div className="mt-4 grid grid-cols-2 gap-2">
+          <div className="mt-4">
             <button
-              onClick={() => onNavigate('roadmap')}
-              className="py-2.5 px-3 rounded-xl text-xs font-bold vip-btn-secondary flex items-center justify-center gap-1.5"
+              onClick={() => onNavigate('owner_licensing')}
+              className="w-full py-2.5 px-3 rounded-xl text-xs font-bold vip-btn-primary flex items-center justify-center gap-1.5"
             >
-              <Compass className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
-              <span>{t(lang, 'خارطة الإطلاق', 'Playbook')}</span>
-            </button>
-            <button
-              onClick={onOpenConcierge}
-              className="py-2.5 px-3 rounded-xl text-xs font-bold vip-btn-primary flex items-center justify-center gap-1.5"
-            >
-              <Crown className="w-4 h-4" />
-              <span>{t(lang, 'كونسيرج', 'Desk')}</span>
+              <span>{t(lang, 'الزبون والتفعيل', 'Customer & Activation')}</span>
             </button>
           </div>
         </div>
@@ -730,7 +695,7 @@ export const ExecutiveDashboard: React.FC<DashboardProps> = ({
               </p>
             </div>
             <button
-              onClick={() => onNavigate('clients')}
+              onClick={() => onNavigate('owner_licensing')}
               className="text-xs font-bold px-3 py-1.5 rounded-xl vip-btn-secondary"
             >
               {t(lang, 'إدارة الكل', 'Manage All')}

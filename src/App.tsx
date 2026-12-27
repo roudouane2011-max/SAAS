@@ -44,6 +44,7 @@ import { VipMemberModal } from './components/identity/VipMemberModal';
 import { VipAuthModal } from './components/identity/VipAuthModal';
 const StorefrontView = lazy(() => import('./components/storefront/StorefrontView').then((m) => ({ default: m.StorefrontView })));
 import { getCurrentHostMode } from './lib/hostMode';
+import { isBlockedNavTab } from './lib/hiddenFeatures';
 
 export default function App() {
   const [state, setState] = useState<AppState | null>(null);
@@ -52,6 +53,11 @@ export default function App() {
     catch { return 'dashboard'; }
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  // Owner decision 2026-12-27: blocked fake tabs never render; any stale
+  // shortcut or notification target falls back to the dashboard.
+  const navigateTab = useCallback((tab: NavTab) => {
+    setActiveTab(isBlockedNavTab(tab) ? 'dashboard' : tab);
+  }, []);
   const [memberModalOpen, setMemberModalOpen] = useState(false);
   // Phase 8S — Day/Light (نهاري) vs Night/Dark (ليلي) interface mode.
   // Orthogonal to the tenant accent theme (gold/emerald/sapphire/ivory):
@@ -230,20 +236,11 @@ export default function App() {
   };
 
   const handleQuickAddClient = () => {
-    setActiveTab('clients');
-    setOpenAddClientOnMount(true);
+    navigateTab('owner_licensing');
   };
 
   const handleQuickConcierge = () => {
-    setActiveTab('clients');
-    showToast(
-      t(
-        state?.settings.language || 'ar',
-        'يمكنك إرسال طلب كونسيرج جديد من صندوق الكونسيرج أدناه',
-        'Submit a new Concierge request in the Concierge Desk below',
-        'Soumettez une nouvelle demande au Concierge ci-dessous'
-      )
-    );
+    navigateTab('owner_licensing');
   };
 
   const handleOpenShopVertical = async (verticalId: CommerceVerticalId, createDedicatedOrg = false) => {
@@ -262,7 +259,7 @@ export default function App() {
         });
         if (res.tenant) setAuthCredentials(res.token || null, res.tenant.id);
         setState(res.state);
-        setActiveTab('retail');
+        navigateTab('commerce_pro');
         showToast(
           t(
             lang,
@@ -274,7 +271,7 @@ export default function App() {
         return;
       }
       if (!canManageOrg) {
-        setActiveTab('retail');
+        navigateTab('commerce_pro');
         showToast(
           t(
             lang,
@@ -286,7 +283,7 @@ export default function App() {
       }
       const res = await api.updateShopVertical({ shopVertical: verticalId, seedStarterCatalog: true });
       setState(res.state);
-      setActiveTab('retail');
+      navigateTab('commerce_pro');
       showToast(
         t(
           lang,
@@ -407,7 +404,7 @@ export default function App() {
           state={state}
           activeTab={activeTab}
           onSelectTab={(tab) => {
-            setActiveTab(tab);
+            navigateTab(tab);
             setOpenAddClientOnMount(false);
           }}
           onOpenMemberModal={() => setMemberModalOpen(true)}
@@ -422,7 +419,7 @@ export default function App() {
         <Header
           state={state}
           activeTab={activeTab}
-          onNavigate={setActiveTab}
+          onNavigate={navigateTab}
           onFullState={handleFullState}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onUpdateSettings={handleUpdateSettings}
@@ -445,7 +442,7 @@ export default function App() {
             {activeTab === 'dashboard' && (
               <ExecutiveDashboard
                 state={state}
-                onNavigate={setActiveTab}
+                onNavigate={navigateTab}
                 onOpenConcierge={handleQuickConcierge}
               />
             )}
@@ -454,7 +451,7 @@ export default function App() {
               <MarketplacePortalView
                 state={state}
                 onFullState={handleFullState}
-                onNavigate={setActiveTab}
+                onNavigate={navigateTab}
                 onOpenShopVertical={handleOpenShopVertical}
                 onToast={showToast}
               />
@@ -464,7 +461,7 @@ export default function App() {
               <AiBuilderStudioView
                 state={state}
                 onFullState={handleFullState}
-                onNavigate={setActiveTab}
+                onNavigate={navigateTab}
                 onOpenShopVertical={handleOpenShopVertical}
                 onToast={showToast}
               />
@@ -482,7 +479,7 @@ export default function App() {
             {activeTab === 'hub' && (
               <MultiSectorHubView
                 state={state}
-                onNavigate={setActiveTab}
+                onNavigate={navigateTab}
                 onOpenShopVertical={handleOpenShopVertical}
                 onStatePatch={handleStatePatch}
                 onToast={showToast}
@@ -577,7 +574,7 @@ export default function App() {
               <VipBillingView
                 state={state}
                 onStatePatch={handleStatePatch}
-                onNavigate={setActiveTab}
+                onNavigate={navigateTab}
                 onToast={showToast}
               />
             )}
@@ -586,7 +583,7 @@ export default function App() {
               <PricingView
                 lang={state.settings.language}
                 onToast={showToast}
-                onNavigate={setActiveTab}
+                onNavigate={navigateTab}
                 onRequireAuth={() => setAuthModalOpen(true)}
               />
             )}
@@ -626,7 +623,7 @@ export default function App() {
               <DevStoreView
                 state={state}
                 onToast={showToast}
-                onNavigate={setActiveTab}
+                onNavigate={navigateTab}
                 onRequireAuth={() => setAuthModalOpen(true)}
               />
             )}
@@ -635,7 +632,7 @@ export default function App() {
               <MyProgramsView
                 state={state}
                 onToast={showToast}
-                onNavigate={setActiveTab}
+                onNavigate={navigateTab}
                 onRequireAuth={() => setAuthModalOpen(true)}
               />
             )}
@@ -652,7 +649,7 @@ export default function App() {
               <CustomerPortalView
                 state={state}
                 onToast={showToast}
-                onNavigate={setActiveTab}
+                onNavigate={navigateTab}
                 onRequireAuth={() => setAuthModalOpen(true)}
               />
             )}
@@ -692,11 +689,6 @@ export default function App() {
         </main>
       </div>
 
-      <VipMemberModal
-        open={memberModalOpen}
-        onClose={() => setMemberModalOpen(false)}
-        state={state}
-      />
 
       <VipAuthModal
         open={authModalOpen}
