@@ -619,6 +619,10 @@ export function computeSummaryMetrics(store, tenantId = 'tnt-founder') {
   );
 
   const schoolCollectedUsd = schoolStudents.reduce((acc, s) => acc + Number(s.feePaidUsd || 0), 0);
+  // DZD-native metrics: only dinar-entered records; legacy USD never converted.
+  const schoolCollectedDzd = schoolStudents.reduce((acc, s) => acc + Number(s.feePaidDzd || 0), 0);
+  const schoolRemainingDzd = schoolStudents.reduce(
+    (acc, s) => acc + Math.max(0, Number(s.feeTotalDzd || 0) - Number(s.feePaidDzd || 0)), 0);
   const schoolRemainingUsd = schoolStudents.reduce(
     (acc, s) => acc + Math.max(0, Number(s.feeTotalUsd || 0) - Number(s.feePaidUsd || 0)),
     0
@@ -627,6 +631,8 @@ export function computeSummaryMetrics(store, tenantId = 'tnt-founder') {
   const schoolAttendanceRate = schoolStudents.length ? Math.round((presentCount / schoolStudents.length) * 100) : 100;
 
   const retailTotalSalesUsd = retailSales.reduce((acc, s) => acc + Number(s.totalUsd || 0), 0);
+  const retailTotalSalesDzd = retailSales.reduce((acc, s) => acc + Number(s.totalDzd || 0), 0);
+  const retailTotalProfitDzd = retailSales.reduce((acc, s) => acc + Number(s.profitDzd || 0), 0);
   const retailTotalProfitUsd = retailSales.reduce((acc, s) => acc + Number(s.profitUsd || 0), 0);
   const retailLowStockCount = retailProducts.filter((p) => Number(p.stock) <= Number(p.minStockAlert || 5)).length;
 
@@ -655,6 +661,10 @@ export function computeSummaryMetrics(store, tenantId = 'tnt-founder') {
   const clinicRevenueUsd = clinicAppointments
     .filter((a) => a.status !== 'cancelled')
     .reduce((acc, a) => acc + Number(a.feeUsd || 0), 0);
+  const clinicRevenueDzd = clinicAppointments
+    .filter((a) => a.status !== 'cancelled')
+    .reduce((acc, a) => acc + Number(a.feeDzd || 0), 0);
+  const customSectorsRevDzd = customSectors.reduce((acc, s) => acc + Number(s.monthlyRevDzd || 0), 0);
 
   const customSectorsRevUsd = customSectors.reduce((acc, s) => acc + Number(s.monthlyRevUsd || 0), 0);
   const sectorsCount = isHq ? 5 + customSectors.length : customSectors.length + 1;
@@ -700,9 +710,13 @@ export function computeSummaryMetrics(store, tenantId = 'tnt-founder') {
     sectorsCount,
     schoolStudentsCount: schoolStudents.length,
     schoolCollectedUsd,
+    schoolCollectedDzd,
+    schoolRemainingDzd,
     schoolRemainingUsd,
     schoolAttendanceRate,
     retailTotalSalesUsd,
+    retailTotalSalesDzd,
+    retailTotalProfitDzd,
     retailTotalProfitUsd,
     retailLowStockCount,
     accountingIncomeUsd,
@@ -714,6 +728,8 @@ export function computeSummaryMetrics(store, tenantId = 'tnt-founder') {
     fixedAssetsNetBookUsd,
     clinicAppointmentsCount,
     clinicRevenueUsd,
+    clinicRevenueDzd,
     customSectorsRevUsd,
+    customSectorsRevDzd,
   };
 }

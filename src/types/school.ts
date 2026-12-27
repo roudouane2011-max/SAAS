@@ -14,6 +14,7 @@ export interface SchoolClass {
   teacherEn: string;
   room: string;
   monthlyFeeUsd: number;
+  monthlyFeeDzd?: number;
 }
 
 export interface SchoolStudent {
@@ -26,7 +27,9 @@ export interface SchoolStudent {
   guardianName: string;
   guardianPhone: string;
   feeTotalUsd: number;
+  feeTotalDzd?: number;
   feePaidUsd: number;
+  feePaidDzd?: number;
   attendance: 'present' | 'absent' | 'late';
   enrolledAt: string;
   academicYear?: string;

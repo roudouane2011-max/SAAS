@@ -14,7 +14,7 @@ app.post('/api/clinics/appointments', (req, res) => {
   if (!authCtx) return;
   if (!assertAppProvisioned(req, res, store, authCtx, 'app-booking-saas')) return;
   const { tenant } = authCtx;
-  const { patientName, doctorAr = 'د. مريم بوزيد', doctorEn = 'Dr. Meriem Bouzid', specialtyAr = 'كشف VIP عام', specialtyEn = 'VIP Consultation', time = '14:00', feeUsd = 40 } = req.body;
+  const { patientName, doctorAr = 'د. مريم بوزيد', doctorEn = 'Dr. Meriem Bouzid', specialtyAr = 'كشف VIP عام', specialtyEn = 'VIP Consultation', time = '14:00', feeUsd = 40, feeDzd } = req.body;
   if (!patientName || !String(patientName).trim()) return res.status(400).json({ error: 'اسم المريض مطلوب' });
 
   const appointment = {
@@ -26,7 +26,9 @@ app.post('/api/clinics/appointments', (req, res) => {
     specialtyAr: String(specialtyAr).trim(),
     specialtyEn: String(specialtyEn || specialtyAr).trim(),
     time: String(time || '14:00'),
-    feeUsd: Math.max(10, Number(feeUsd) || 40),
+    currency: Number(feeDzd) > 0 ? 'DZD' : 'USD',
+    feeUsd: Number(feeDzd) > 0 ? 0 : Math.max(10, Number(feeUsd) || 40),
+    ...(Number(feeDzd) > 0 ? { feeDzd: Math.max(0, Number(feeDzd)) } : {}),
     status: 'confirmed',
   };
   store.clinicAppointments.unshift(appointment);
@@ -43,6 +45,7 @@ app.patch('/api/clinics/appointments/:id', (req, res) => {
   const apt = store.clinicAppointments.find((a) => a.id === req.params.id);
   if (!assertSameTenantOrHq(req, res, authCtx, apt)) return;
   if (req.body.status && ['confirmed', 'waiting', 'completed', 'cancelled'].includes(req.body.status)) apt.status = req.body.status;
+  if (req.body.feeDzd !== undefined) { apt.feeDzd = Math.max(0, Number(req.body.feeDzd)); apt.currency = 'DZD'; }
   writeStore(store);
   res.json({ appointment: apt, clinicAppointments: filterByTenant(store.clinicAppointments, authCtx.tenant.id), metrics: computeSummaryMetrics(store, authCtx.tenant.id) });
 });
@@ -64,7 +67,7 @@ app.post('/api/sectors', (req, res) => {
   const authCtx = authorizeRequest(req, res, store, { permission: 'org.manage', requireWriteActive: true });
   if (!authCtx) return;
   const { tenant } = authCtx;
-  const { nameAr, nameEn, descAr, descEn, iconKey = 'sparkles', monthlyRevUsd = 350, activeAccounts = 5 } = req.body;
+  const { nameAr, nameEn, descAr, descEn, iconKey = 'sparkles', monthlyRevUsd = 350, monthlyRevDzd, activeAccounts = 5 } = req.body;
   if (!nameAr && !nameEn) return res.status(400).json({ error: 'اسم القطاع مطلوب' });
 
   const sector = {
@@ -75,7 +78,9 @@ app.post('/api/sectors', (req, res) => {
     descAr: String(descAr || 'منظومة أعمال مخصصة بواجهة VIP').trim(),
     descEn: String(descEn || 'Custom VIP business vertical module').trim(),
     iconKey: String(iconKey || 'sparkles'),
-    monthlyRevUsd: Math.max(20, Number(monthlyRevUsd) || 350),
+    currency: Number(monthlyRevDzd) > 0 ? 'DZD' : 'USD',
+    monthlyRevUsd: Number(monthlyRevDzd) > 0 ? 0 : Math.max(20, Number(monthlyRevUsd) || 350),
+    ...(Number(monthlyRevDzd) > 0 ? { monthlyRevDzd: Math.max(0, Number(monthlyRevDzd)) } : {}),
     activeAccounts: Math.max(1, Number(activeAccounts) || 5),
     growthPct: Math.floor(14 + Math.random() * 22),
     status: 'active',

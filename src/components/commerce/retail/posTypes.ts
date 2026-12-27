@@ -14,9 +14,9 @@ export interface NewProdForm {
   nameAr: string;
   nameEn: string;
   sku: string;
-  sellPriceUsd: number;
-  costPriceUsd: number;
-  wholesalePriceUsd: string;
+  sellPriceDzd: number;
+  costPriceDzd: number;
+  wholesalePriceDzd: string;
   stock: number;
   minStockAlert: number;
   unit: string;
@@ -28,7 +28,7 @@ export interface QuoteForm {
   clientName: string;
   productId: string;
   qty: number;
-  unitPriceUsd: number;
+  unitPriceDzd: number;
   notes: string;
 }
 
@@ -36,7 +36,7 @@ export interface PurchaseForm {
   supplierName: string;
   productId: string;
   qty: number;
-  unitCostUsd: number;
+  unitCostDzd: number;
   tvaPct: number;
 }
 

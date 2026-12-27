@@ -259,6 +259,7 @@ export function pushSyncOperations(store, tenantId, operations, createdBy = 'sys
           clientName: payload.clientName || '',
           paymentMethod: payload.paymentMethod || 'cash',
           createdBy,
+          clientOpId,
         });
         receipt.status = 'applied';
         receipt.refId = sale.id;

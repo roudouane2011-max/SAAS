@@ -12,7 +12,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import type { AppState, PhoneRepairStatus } from '../../types';
-import { formatMoney } from '../../lib/format';
+import { formatDzd, formatDzdFirst } from '../../lib/format';
 import { t } from '../../lib/i18n';
 import { api } from '../../lib/api';
 import { POS_PAYMENT_LABELS } from '../../lib/commerceVerticals';
@@ -47,7 +47,6 @@ export const CommerceInstallmentsRepairView: React.FC<InstallmentsRepairProps> =
   onToast,
 }) => {
   const lang = state.settings.language;
-  const currency = state.settings.currency;
   const isRtl = lang === 'ar';
   const NextArrow = isRtl ? ArrowLeft : ArrowRight;
   const { clients, retailProducts, bizflowInstallments, bizflowPhoneRepairs, commerceAnalytics } = state;
@@ -62,8 +61,8 @@ export const CommerceInstallmentsRepairView: React.FC<InstallmentsRepairProps> =
     clientPhone: '',
     productId: '',
     productNameAr: '',
-    totalAmountUsd: 300,
-    downPaymentUsd: 100,
+    totalAmountDzd: 45000,
+    downPaymentDzd: 10000,
     installmentsCount: 3,
     firstDueDate: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
     deductStock: true,
@@ -81,9 +80,9 @@ export const CommerceInstallmentsRepairView: React.FC<InstallmentsRepairProps> =
     deviceModel: '',
     imei: '',
     faultDescription: '',
-    repairCostUsd: 35,
-    partsCostUsd: 15,
-    advanceDepositUsd: 0,
+    repairCostDzd: 4500,
+    partsCostDzd: 2000,
+    advanceDepositDzd: 0,
     warrantyDays: 30,
     technicianName: 'الفني طارق',
     spareProductId: '',
@@ -100,8 +99,8 @@ export const CommerceInstallmentsRepairView: React.FC<InstallmentsRepairProps> =
         clientId: instForm.clientId || undefined,
         productId: instForm.productId || undefined,
         deductStock: Boolean(instForm.productId && instForm.deductStock),
-        totalAmountUsd: Number(instForm.totalAmountUsd),
-        downPaymentUsd: Number(instForm.downPaymentUsd),
+        totalAmountDzd: Number(instForm.totalAmountDzd),
+        downPaymentDzd: Number(instForm.downPaymentDzd),
         installmentsCount: Number(instForm.installmentsCount),
         verticalType: state.auth.tenant.shopVertical || 'wholesale',
       });
@@ -136,12 +135,12 @@ export const CommerceInstallmentsRepairView: React.FC<InstallmentsRepairProps> =
     }
   };
 
-  const handlePayInstallment = async (planId: string, defaultAmount: number) => {
+  const handlePayInstallment = async (planId: string, defaultAmount: number, isDzdPlan = true) => {
     setBusy(true);
     try {
-      const amountUsd = payAmountMap[planId] ?? defaultAmount;
+      const amount = payAmountMap[planId] ?? defaultAmount;
       const method = payMethodMap[planId] || 'cash';
-      const res = await api.payInstallment(planId, { amountUsd, method });
+      const res = await api.payInstallment(planId, isDzdPlan ? { amountDzd: amount, method } : { amountUsd: amount, method });
       onFullState({
         ...state,
         bizflowInstallments: res.bizflowInstallments,
@@ -151,8 +150,8 @@ export const CommerceInstallmentsRepairView: React.FC<InstallmentsRepairProps> =
       onToast(
         t(
           lang,
-          `تم تحصيل دفعة ${formatMoney(amountUsd, currency, lang)} (${POS_PAYMENT_LABELS[method][lang]}) ✓`,
-          `Collected ${formatMoney(amountUsd, currency, lang)} installment ✓`
+          `تم تحصيل دفعة ${isDzdPlan ? formatDzd(amount, lang) : `$${amount} (قديم)`} (${POS_PAYMENT_LABELS[method][lang]}) ✓`,
+          `Collected ${isDzdPlan ? formatDzd(amount, lang) : `$${amount} (legacy)`} installment ✓`
         )
       );
     } catch (err) {
@@ -169,9 +168,9 @@ export const CommerceInstallmentsRepairView: React.FC<InstallmentsRepairProps> =
     try {
       const res = await api.createPhoneRepair({
         ...repForm,
-        repairCostUsd: Number(repForm.repairCostUsd),
-        partsCostUsd: Number(repForm.partsCostUsd),
-        advanceDepositUsd: Number(repForm.advanceDepositUsd),
+        repairCostDzd: Number(repForm.repairCostDzd),
+        partsCostDzd: Number(repForm.partsCostDzd),
+        advanceDepositDzd: Number(repForm.advanceDepositDzd),
         warrantyDays: Number(repForm.warrantyDays),
         spareProductId: repForm.spareProductId || undefined,
       });
@@ -280,7 +279,7 @@ export const CommerceInstallmentsRepairView: React.FC<InstallmentsRepairProps> =
           <div className="vip-surface-gold p-4">
             <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'متبقي أقساط لدى الزبائن', 'Open Installments Balance')}</div>
             <div className="text-xl font-black font-mono mt-1 text-amber-400" dir="ltr">
-              {formatMoney(commerceAnalytics?.totalInstallmentRemainingUsd ?? 0, currency, lang)}
+              {formatDzdFirst(commerceAnalytics?.totalInstallmentRemainingDzd, commerceAnalytics?.totalInstallmentRemainingUsd ?? 0, lang)}
             </div>
             <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
               {commerceAnalytics?.activeInstallmentsCount ?? 0} {t(lang, 'عقود تقسيط نشطة', 'active plans')}
@@ -364,14 +363,14 @@ export const CommerceInstallmentsRepairView: React.FC<InstallmentsRepairProps> =
                         ...instForm,
                         productId: e.target.value,
                         productNameAr: p ? p.nameAr : instForm.productNameAr,
-                        totalAmountUsd: p ? p.sellPriceUsd : instForm.totalAmountUsd,
+                        totalAmountDzd: p?.sellPriceDzd ? p.sellPriceDzd : instForm.totalAmountDzd,
                       });
                     }}
                     className="vip-input w-full px-2.5 py-2 text-xs"
                   >
                     <option value="">{t(lang, 'بضاعة / سلعة حرة', 'Custom Item')}</option>
                     {retailProducts.map((p) => (
-                      <option key={p.id} value={p.id}>{p.nameAr} ({formatMoney(p.sellPriceUsd, currency, lang)})</option>
+                      <option key={p.id} value={p.id}>{p.nameAr} ({formatDzdFirst(p.sellPriceDzd, p.sellPriceUsd, lang)})</option>
                     ))}
                   </select>
                 </div>
@@ -390,12 +389,12 @@ export const CommerceInstallmentsRepairView: React.FC<InstallmentsRepairProps> =
 
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="block font-bold mb-1">{t(lang, 'الإجمالي ($)', 'Total ($)')}</label>
-                  <input type="number" min={1} step="1" value={instForm.totalAmountUsd} onChange={(e) => setInstForm({ ...instForm, totalAmountUsd: Number(e.target.value) })} className="vip-input w-full px-2.5 py-1.5 font-mono" />
+                  <label className="block font-bold mb-1">{t(lang, 'الإجمالي (دج)', 'Total (دج)')}</label>
+                  <input type="number" min={1} step="1" value={instForm.totalAmountDzd} onChange={(e) => setInstForm({ ...instForm, totalAmountDzd: Number(e.target.value) })} className="vip-input w-full px-2.5 py-1.5 font-mono" />
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">{t(lang, 'العربون ($)', 'Down Pay ($)')}</label>
-                  <input type="number" min={0} step="1" value={instForm.downPaymentUsd} onChange={(e) => setInstForm({ ...instForm, downPaymentUsd: Number(e.target.value) })} className="vip-input w-full px-2.5 py-1.5 font-mono" />
+                  <label className="block font-bold mb-1">{t(lang, 'العربون (دج)', 'Down Pay (دج)')}</label>
+                  <input type="number" min={0} step="1" value={instForm.downPaymentDzd} onChange={(e) => setInstForm({ ...instForm, downPaymentDzd: Number(e.target.value) })} className="vip-input w-full px-2.5 py-1.5 font-mono" />
                 </div>
                 <div>
                   <label className="block font-bold mb-1">{t(lang, 'عدد الأقساط', 'Months')}</label>
@@ -421,15 +420,14 @@ export const CommerceInstallmentsRepairView: React.FC<InstallmentsRepairProps> =
                 <div>
                   <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>{t(lang, 'المتبقي بعد العربون:', 'Remaining after down payment:')}</div>
                   <div className="font-black font-mono text-sm" dir="ltr">
-                    {formatMoney(Math.max(0, instForm.totalAmountUsd - instForm.downPaymentUsd), currency, lang)}
+                    {formatDzd(Math.max(0, instForm.totalAmountDzd - instForm.downPaymentDzd), lang)}
                   </div>
                 </div>
                 <div className="text-end">
                   <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>{t(lang, 'قيمة القسط الشهري:', 'Monthly Installment:')}</div>
                   <div className="font-black font-mono text-sm text-emerald-400" dir="ltr">
-                    {formatMoney(
-                      Math.round((Math.max(0, instForm.totalAmountUsd - instForm.downPaymentUsd) / Math.max(1, instForm.installmentsCount)) * 100) / 100,
-                      currency,
+                    {formatDzd(
+                      Math.round((Math.max(0, instForm.totalAmountDzd - instForm.downPaymentDzd) / Math.max(1, instForm.installmentsCount)) * 100) / 100,
                       lang
                     )}
                   </div>
@@ -448,9 +446,14 @@ export const CommerceInstallmentsRepairView: React.FC<InstallmentsRepairProps> =
             <h3 className="text-base font-extrabold">{t(lang, 'سجل عقود التقسيط والتحصيل الفوري', 'Installment Contracts & Instant Collection')}</h3>
             <div className="space-y-3 max-h-[540px] overflow-y-auto pe-1">
               {bizflowInstallments.map((plan) => {
-                const pct = plan.totalAmountUsd > 0 ? Math.min(100, Math.round((plan.paidAmountUsd / plan.totalAmountUsd) * 100)) : 100;
-                const isDone = plan.status === 'completed' || plan.remainingUsd <= 0;
-                const nextPayAmt = Math.min(plan.remainingUsd, plan.installmentAmountUsd);
+                const isDzdPlan = Number(plan.totalAmountDzd || 0) > 0;
+                const pct = isDzdPlan
+                  ? Math.min(100, Math.round((Number(plan.paidAmountDzd || 0) / Number(plan.totalAmountDzd)) * 100))
+                  : plan.totalAmountUsd > 0 ? Math.min(100, Math.round((plan.paidAmountUsd / plan.totalAmountUsd) * 100)) : 100;
+                const isDone = plan.status === 'completed' || (isDzdPlan ? Number(plan.remainingDzd || 0) <= 0 : plan.remainingUsd <= 0);
+                const nextPayAmt = isDzdPlan
+                  ? Math.min(Number(plan.remainingDzd || 0), Number(plan.installmentAmountDzd || 0))
+                  : Math.min(plan.remainingUsd, plan.installmentAmountUsd);
                 return (
                   <div key={plan.id} className="p-4 rounded-2xl border space-y-3 text-xs" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
                     <div className="flex items-start justify-between gap-2 flex-wrap">
@@ -473,17 +476,17 @@ export const CommerceInstallmentsRepairView: React.FC<InstallmentsRepairProps> =
                     <div className="space-y-1">
                       <div className="flex justify-between text-[11px]">
                         <span>
-                          {t(lang, 'المدفوع:', 'Paid:')} <strong className="font-mono text-emerald-400">{formatMoney(plan.paidAmountUsd, currency, lang)}</strong> / {formatMoney(plan.totalAmountUsd, currency, lang)}
+                          {t(lang, 'المدفوع:', 'Paid:')} <strong className="font-mono text-emerald-400">{formatDzdFirst(plan.paidAmountDzd, plan.paidAmountUsd, lang)}</strong> / {formatDzdFirst(plan.totalAmountDzd, plan.totalAmountUsd, lang)}
                         </span>
                         <span>
-                          {t(lang, 'المتبقي:', 'Remaining:')} <strong className="font-mono text-amber-400">{formatMoney(plan.remainingUsd, currency, lang)}</strong>
+                          {t(lang, 'المتبقي:', 'Remaining:')} <strong className="font-mono text-amber-400">{formatDzdFirst(plan.remainingDzd, plan.remainingUsd, lang)}</strong>
                         </span>
                       </div>
                       <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--bg-surface-elevated)' }}>
                         <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: 'var(--accent-gradient)' }} />
                       </div>
                       <div className="flex justify-between text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                        <span>{t(lang, 'الأقساط المسددة:', 'Paid installments:')} {plan.paidInstallmentsCount} / {plan.installmentsCount} ({formatMoney(plan.installmentAmountUsd, currency, lang)}/{t(lang, 'شهر', 'mo')})</span>
+                        <span>{t(lang, 'الأقساط المسددة:', 'Paid installments:')} {plan.paidInstallmentsCount} / {plan.installmentsCount} ({formatDzdFirst(plan.installmentAmountDzd, plan.installmentAmountUsd, lang)}/{t(lang, 'شهر', 'mo')})</span>
                         <span className="flex items-center gap-1"><Calendar className="w-3 h-3" /> {t(lang, 'الاستحقاق:', 'Due:')} {plan.nextDueDate}</span>
                       </div>
                     </div>
@@ -512,7 +515,7 @@ export const CommerceInstallmentsRepairView: React.FC<InstallmentsRepairProps> =
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => handlePayInstallment(plan.id, nextPayAmt)}
+                          onClick={() => handlePayInstallment(plan.id, nextPayAmt, isDzdPlan)}
                           className="px-3.5 py-1.5 rounded-xl text-xs font-extrabold vip-btn-primary flex items-center gap-1"
                         >
                           <Banknote className="w-3.5 h-3.5" />
@@ -526,7 +529,7 @@ export const CommerceInstallmentsRepairView: React.FC<InstallmentsRepairProps> =
                         <span className="font-bold">{t(lang, 'آخر الدفعات:', 'History:')}</span>
                         {plan.paymentHistory.slice(-3).map((h) => (
                           <span key={h.id} className="px-1.5 py-0.5 rounded font-mono" style={{ background: 'var(--bg-surface-elevated)' }}>
-                            {h.paidAt}: ${h.amountUsd} ({h.method})
+                            {h.paidAt}: {Number(h.amountDzd || 0) > 0 ? formatDzd(Number(h.amountDzd), lang) : `$${h.amountUsd} (قديم)`} ({h.method})
                           </span>
                         ))}
                       </div>
@@ -579,16 +582,16 @@ export const CommerceInstallmentsRepairView: React.FC<InstallmentsRepairProps> =
 
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="block font-bold mb-1">{t(lang, 'أجرة التصليح ($)', 'Repair Price ($)')}</label>
-                  <input type="number" min={0} value={repForm.repairCostUsd} onChange={(e) => setRepForm({ ...repForm, repairCostUsd: Number(e.target.value) })} className="vip-input w-full px-2.5 py-1.5 font-mono" />
+                  <label className="block font-bold mb-1">{t(lang, 'أجرة التصليح (دج)', 'Repair Price (دج)')}</label>
+                  <input type="number" min={0} value={repForm.repairCostDzd} onChange={(e) => setRepForm({ ...repForm, repairCostDzd: Number(e.target.value) })} className="vip-input w-full px-2.5 py-1.5 font-mono" />
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">{t(lang, 'تكلفة القطعة ($)', 'Part Cost ($)')}</label>
-                  <input type="number" min={0} value={repForm.partsCostUsd} onChange={(e) => setRepForm({ ...repForm, partsCostUsd: Number(e.target.value) })} className="vip-input w-full px-2.5 py-1.5 font-mono" />
+                  <label className="block font-bold mb-1">{t(lang, 'تكلفة القطعة (دج)', 'Part Cost (دج)')}</label>
+                  <input type="number" min={0} value={repForm.partsCostDzd} onChange={(e) => setRepForm({ ...repForm, partsCostDzd: Number(e.target.value) })} className="vip-input w-full px-2.5 py-1.5 font-mono" />
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">{t(lang, 'التسبيق ($)', 'Deposit ($)')}</label>
-                  <input type="number" min={0} value={repForm.advanceDepositUsd} onChange={(e) => setRepForm({ ...repForm, advanceDepositUsd: Number(e.target.value) })} className="vip-input w-full px-2.5 py-1.5 font-mono" />
+                  <label className="block font-bold mb-1">{t(lang, 'التسبيق (دج)', 'Deposit (دج)')}</label>
+                  <input type="number" min={0} value={repForm.advanceDepositDzd} onChange={(e) => setRepForm({ ...repForm, advanceDepositDzd: Number(e.target.value) })} className="vip-input w-full px-2.5 py-1.5 font-mono" />
                 </div>
               </div>
 
@@ -626,7 +629,10 @@ export const CommerceInstallmentsRepairView: React.FC<InstallmentsRepairProps> =
               {bizflowPhoneRepairs.map((rep) => {
                 const stMeta = REPAIR_STATUS_LABELS[rep.status];
                 const nextSt = NEXT_REPAIR_STATUS[rep.status];
-                const dueOnDelivery = Math.max(0, rep.repairCostUsd - rep.advanceDepositUsd);
+                const isDzdRep = Number(rep.repairCostDzd || 0) > 0;
+                const dueOnDelivery = isDzdRep
+                  ? Math.max(0, Number(rep.repairCostDzd || 0) - Number(rep.advanceDepositDzd || 0))
+                  : Math.max(0, rep.repairCostUsd - rep.advanceDepositUsd);
                 return (
                   <div key={rep.id} className="p-4 rounded-2xl border space-y-2.5 text-xs" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}>
                     <div className="flex items-start justify-between gap-2 flex-wrap">
@@ -649,9 +655,9 @@ export const CommerceInstallmentsRepairView: React.FC<InstallmentsRepairProps> =
 
                     <div className="flex items-center justify-between gap-2 flex-wrap pt-2 border-t text-[11px]" style={{ borderColor: 'var(--border-subtle)' }}>
                       <div className="flex items-center gap-3 flex-wrap">
-                        <span>{t(lang, 'الأجرة:', 'Fee:')} <strong className="font-mono" dir="ltr">{formatMoney(rep.repairCostUsd, currency, lang)}</strong></span>
-                        {rep.advanceDepositUsd > 0 && <span className="text-emerald-400">{t(lang, 'التسبيق:', 'Dep:')} <strong className="font-mono" dir="ltr">{formatMoney(rep.advanceDepositUsd, currency, lang)}</strong></span>}
-                        <span className="text-amber-300">{t(lang, 'عند التسليم:', 'Due:')} <strong className="font-mono" dir="ltr">{formatMoney(dueOnDelivery, currency, lang)}</strong></span>
+                        <span>{t(lang, 'الأجرة:', 'Fee:')} <strong className="font-mono" dir="ltr">{formatDzdFirst(rep.repairCostDzd, rep.repairCostUsd, lang)}</strong></span>
+                        {(Number(rep.advanceDepositDzd || 0) > 0 || rep.advanceDepositUsd > 0) && <span className="text-emerald-400">{t(lang, 'التسبيق:', 'Dep:')} <strong className="font-mono" dir="ltr">{formatDzdFirst(rep.advanceDepositDzd, rep.advanceDepositUsd, lang)}</strong></span>}
+                        <span className="text-amber-300">{t(lang, 'عند التسليم:', 'Due:')} <strong className="font-mono" dir="ltr">{isDzdRep ? formatDzd(dueOnDelivery, lang) : `$${dueOnDelivery} (قديم)`}</strong></span>
                         <span className="opacity-70">👨‍🔧 {rep.technicianName} • 🛡️ {rep.warrantyDays} {t(lang, 'يوم', 'd')}</span>
                         {rep.deliveredInvoiceNo && <span className="font-mono text-emerald-400">🧾 {rep.deliveredInvoiceNo}</span>}
                       </div>

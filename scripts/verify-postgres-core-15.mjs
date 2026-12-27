@@ -66,6 +66,13 @@ const sample = {
     lines: [{ account: 'الصندوق', debitMinor: 1500000, creditMinor: 0 }, { account: 'إيراد المبيعات', debitMinor: 0, creditMinor: 1500000 }] }],
   accountingBudgetsV2: [{ id: 'bud-a', tenantId: 'tnt-a', account: 'الصندوق', period: '2026-12', plannedMinor: 2000000, createdAt: '2026-12-01T00:00:00Z' }],
   fixedAssetsV2: [{ id: 'ast-a', tenantId: 'tnt-a', nameAr: 'حاسوب', costMinor: 12000000, salvageMinor: 0, lifeMonths: 12, accumulatedMinor: 1000000, postedPeriods: ['2026-12'], createdAt: '2026-12-01T00:00:00Z' }],
+  autoParts: [
+    { id: 'apt-a', tenantId: 'tnt-a', sku: 'FLT-1', nameAr: 'فلتر', salePriceDzd: 1500, purchasePriceDzd: 900, stockQty: 10, coreChargeDzd: 500 },
+    { id: 'apt-b', tenantId: 'tnt-b', sku: 'FLT-1', nameAr: 'فلتر ب', salePriceDzd: 1600, purchasePriceDzd: 950, stockQty: 4 },
+  ],
+  autoVehicles: [{ id: 'veh-a', tenantId: 'tnt-a', make: 'Hyundai', model: 'Elantra', year: 2019 }],
+  autoPartSales: [{ id: 'aps-a', tenantId: 'tnt-a', invoiceNo: 'APT-A', vehicleId: 'veh-a', subtotalDzd: 3000, coreTotalDzd: 500, totalDzd: 3500, profitDzd: 1200, clientOpId: 'op-aps-a', lines: [] }],
+  autoCoreReturns: [{ id: 'core-a', tenantId: 'tnt-a', saleId: 'aps-a', partId: 'apt-a', qty: 1, grade: 'rebuildable', creditDzd: 500, idempotencyKey: 'core-k-a' }],
 };
 const plan1 = planEtl(sample);
 const plan2 = planEtl(JSON.parse(JSON.stringify(sample)));
@@ -75,12 +82,18 @@ assert(plan1.issues.some((i) => i.record_id === 'lic-x'), 'unknown-organization 
 assert(plan1.summary.sumsMinor.invoices_total === 1800000 + 2000, 'unified invoices sum (DZD+USD minor units)');
 assert(plan1.summary.sumsMinor.gaming_sessions_total === 60000, 'gaming sessions sum minor');
 assert(plan1.summary.sumsMinor.shop_orders_total === 2000, 'shop orders sum minor');
-assert(plan1.legacy.length === 16, `legacy landing holds every record (${plan1.legacy.length})`);
+assert(plan1.legacy.length === 21, `legacy landing holds every record (${plan1.legacy.length})`);
 assert(plan1.summary.counts.journal_entries === 1 && plan1.summary.counts.journal_lines === 2
   && plan1.summary.counts.accounting_budgets === 1 && plan1.summary.counts.fixed_assets === 1,
   'accounting typed rows (journal/budget/asset)');
 assert(plan1.summary.sumsMinor.journal_debit === 1500000 && plan1.summary.sumsMinor.journal_credit === 1500000,
   'journal debit=credit in ETL plan');
+assert(plan1.summary.counts.auto_parts === 2 && plan1.summary.counts.auto_vehicles === 1
+  && plan1.summary.counts.auto_part_sales === 1 && plan1.summary.counts.auto_core_returns === 1,
+  'spare-parts typed rows (0006)');
+assert(plan1.summary.sumsMinor.auto_part_sales_total === 350000
+  && plan1.summary.sumsMinor.auto_core_credit === 50000,
+  'spare-parts sums in DZD minor units');
 
 /* ---- real Postgres acceptance (isolated) ---- */
 if (process.env.PG_TEST_URL) {
@@ -109,9 +122,9 @@ if (process.env.PG_TEST_URL) {
     assert(role.rows[0]?.rolbypassrls === false, 'elgolea_app is NOBYPASSRLS in catalog');
     const forced = await client.query(
       `SELECT COUNT(*)::int AS c FROM pg_class WHERE relnamespace='public'::regnamespace
-       AND relname IN ('licenses','invoices','gaming_sessions','clinic_appointments','shop_orders')
+       AND relname IN ('licenses','invoices','gaming_sessions','clinic_appointments','shop_orders','auto_parts')
        AND relforcerowsecurity`);
-    assert(forced.rows[0].c === 5, 'FORCE RLS on core/vertical tenant tables');
+    assert(forced.rows[0].c === 6, 'FORCE RLS on core/vertical tenant tables');
 
     await client.query('BEGIN');
     await client.query('SET LOCAL ROLE elgolea_app');

@@ -38,7 +38,7 @@ import type {
   RetailProduct,
   RetailSale,
 } from '../../types';
-import { formatMoney } from '../../lib/format';
+import { formatDzdFirst } from '../../lib/format';
 import { t, getLocalizedOrgName } from '../../lib/i18n';
 import { api } from '../../lib/api';
 import {
@@ -105,7 +105,7 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
   const [selectedClientId, setSelectedClientId] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PosPaymentMethod>('cash');
   const [useWholesalePrice, setUseWholesalePrice] = useState(false);
-  const [installmentDownPayment, setInstallmentDownPayment] = useState(50);
+  const [installmentDownPayment, setInstallmentDownPayment] = useState(5000);
   const [installmentMonths, setInstallmentMonths] = useState(3);
   const [discountPct, setDiscountPct] = useState(0);
   const [tvaPct, setTvaPct] = useState(auth.tenant.tvaRate ?? 19);
@@ -119,9 +119,9 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
     nameAr: '',
     nameEn: '',
     sku: '',
-    sellPriceUsd: 25,
-    costPriceUsd: 12,
-    wholesalePriceUsd: '',
+    sellPriceDzd: 2500,
+    costPriceDzd: 1500,
+    wholesalePriceDzd: '',
     stock: 20,
     minStockAlert: 5,
     unit: activePreset.defaultUnit,
@@ -134,14 +134,14 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
     clientName: '',
     productId: retailProducts[0]?.id || '',
     qty: 2,
-    unitPriceUsd: retailProducts[0]?.sellPriceUsd || 25,
+    unitPriceDzd: retailProducts[0]?.sellPriceDzd || 2500,
     notes: '',
   });
   const [purchaseForm, setPurchaseForm] = useState<PurchaseForm>({
     supplierName: '',
     productId: retailProducts[0]?.id || '',
     qty: 10,
-    unitCostUsd: retailProducts[0]?.costPriceUsd || 12,
+    unitCostDzd: retailProducts[0]?.costPriceDzd || 1500,
     tvaPct: 19,
   });
 
@@ -171,6 +171,12 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
     );
   }, [retailProducts, posSearch]);
 
+  // DZD-first pricing: dinar-entered products price in DZD; legacy USD
+  // products keep their USD price (labelled legacy, never converted).
+  const getEffectiveUnitPriceDzd = (prod: RetailProduct) =>
+    useWholesalePrice && prod.wholesalePriceDzd && prod.wholesalePriceDzd > 0
+      ? prod.wholesalePriceDzd
+      : Number(prod.sellPriceDzd || 0);
   const getEffectiveUnitPrice = (prod: RetailProduct) =>
     useWholesalePrice && prod.wholesalePriceUsd && prod.wholesalePriceUsd > 0
       ? prod.wholesalePriceUsd
@@ -211,11 +217,19 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
     );
   };
 
-  const subtotalPreview = cart.reduce((acc, l) => acc + getEffectiveUnitPrice(l.product) * l.qty, 0);
-  const discountPreview = subtotalPreview * (Math.min(100, Math.max(0, discountPct)) / 100);
-  const taxablePreview = subtotalPreview - discountPreview;
-  const tvaPreview = taxablePreview * (Math.min(35, Math.max(0, tvaPct)) / 100);
-  const totalPreview = taxablePreview + tvaPreview;
+  const previewFor = (subtotal: number) => {
+    const discount = subtotal * (Math.min(100, Math.max(0, discountPct)) / 100);
+    const taxable = subtotal - discount;
+    const tva = taxable * (Math.min(35, Math.max(0, tvaPct)) / 100);
+    return { subtotal, discount, tva, total: taxable + tva };
+  };
+  // Mixed carts preview both currencies separately — never converted.
+  const previewDzd = previewFor(cart.reduce((acc, l) => acc + getEffectiveUnitPriceDzd(l.product) * l.qty, 0));
+  const previewUsd = previewFor(cart.reduce((acc, l) => acc + (getEffectiveUnitPriceDzd(l.product) > 0 ? 0 : getEffectiveUnitPrice(l.product)) * l.qty, 0));
+  const subtotalPreview = previewDzd.subtotal;
+  const discountPreview = previewDzd.discount;
+  const tvaPreview = previewDzd.tva;
+  const totalPreview = previewDzd.total;
 
   const handleSwitchVertical = async (verticalId: CommerceVerticalId, seedStarterCatalog = false) => {
     if (!canManageOrg) {
@@ -270,7 +284,7 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
         clientId: selectedClientId || undefined,
         paymentMethod,
         useWholesalePrice,
-        downPaymentUsd: paymentMethod === 'installment' ? Number(installmentDownPayment) : undefined,
+        downPaymentDzd: paymentMethod === 'installment' ? Number(installmentDownPayment) : undefined,
         installmentsCount: paymentMethod === 'installment' ? Number(installmentMonths) : undefined,
         discountPct,
         tvaPct,
@@ -304,8 +318,8 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
             )
           : t(
               lang,
-              `تم إصدار الفاتورة ${res.sale.invoiceNo} بقيمة ${formatMoney(res.sale.totalUsd, currency, lang)} بنجاح! 🧾`,
-              `Invoice ${res.sale.invoiceNo} issued (${formatMoney(res.sale.totalUsd, currency, lang)}) 🧾`,
+              `تم إصدار الفاتورة ${res.sale.invoiceNo} بقيمة ${formatDzdFirst(res.sale.totalDzd, res.sale.totalUsd, lang)} بنجاح! 🧾`,
+              `Invoice ${res.sale.invoiceNo} issued (${formatDzdFirst(res.sale.totalDzd, res.sale.totalUsd, lang)}) 🧾`,
               `Facture ${res.sale.invoiceNo} émise avec succès 🧾`
             )
       );
@@ -325,9 +339,9 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
         nameAr: newProd.nameAr.trim(),
         nameEn: (newProd.nameEn || newProd.nameAr).trim(),
         sku: newProd.sku.trim() || undefined,
-        sellPriceUsd: Number(newProd.sellPriceUsd),
-        costPriceUsd: Number(newProd.costPriceUsd),
-        wholesalePriceUsd: newProd.wholesalePriceUsd ? Number(newProd.wholesalePriceUsd) : undefined,
+        sellPriceDzd: Number(newProd.sellPriceDzd),
+        costPriceDzd: Number(newProd.costPriceDzd),
+        wholesalePriceDzd: newProd.wholesalePriceDzd ? Number(newProd.wholesalePriceDzd) : undefined,
         stock: Number(newProd.stock),
         minStockAlert: Number(newProd.minStockAlert),
         unit: newProd.unit,
@@ -376,9 +390,9 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
         nameAr: '',
         nameEn: '',
         sku: '',
-        sellPriceUsd: 25,
-        costPriceUsd: 12,
-        wholesalePriceUsd: '',
+        sellPriceDzd: 2500,
+        costPriceDzd: 1500,
+        wholesalePriceDzd: '',
         stock: 20,
         minStockAlert: 5,
         unit: activePreset.defaultUnit,
@@ -436,7 +450,7 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
             nameAr: prod.nameAr,
             nameEn: prod.nameEn,
             qty: Number(quoteForm.qty),
-            unitPriceUsd: Number(quoteForm.unitPriceUsd || prod.sellPriceUsd),
+            unitPriceDzd: Number(quoteForm.unitPriceDzd || prod.sellPriceDzd || 0),
           },
         ],
       });
@@ -485,7 +499,7 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
         supplierName: purchaseForm.supplierName.trim(),
         productId: prod.id,
         qty: Number(purchaseForm.qty),
-        unitCostUsd: Number(purchaseForm.unitCostUsd || prod.costPriceUsd),
+        unitCostDzd: Number(purchaseForm.unitCostDzd || prod.costPriceDzd || 0),
         tvaPct: Number(purchaseForm.tvaPct),
         branchId: selectedBranchId || undefined,
       });
@@ -660,19 +674,19 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
         <div className="vip-surface-gold p-4">
           <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'إجمالي مبيعات المحل', 'Shop Revenue', 'Chiffre d’Affaires')}</div>
           <div className="text-xl font-black mt-1" style={{ color: 'var(--accent-bright)' }} dir="ltr">
-            {formatMoney(commerceAnalytics?.totalRevenueUsd ?? metrics.retailTotalSalesUsd, currency, lang)}
+            {formatDzdFirst(commerceAnalytics?.totalRevenueDzd ?? metrics.retailTotalSalesDzd, commerceAnalytics?.totalRevenueUsd ?? metrics.retailTotalSalesUsd, lang)}
           </div>
         </div>
         <div className="vip-surface-gold p-4">
           <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'صافي أرباح التجارة', 'Net Margin / Profit', 'Bénéfice Net')}</div>
           <div className="text-xl font-black mt-1 theme-emerald-text" dir="ltr">
-            {formatMoney(commerceAnalytics?.totalProfitUsd ?? metrics.retailTotalProfitUsd, currency, lang)}
+            {formatDzdFirst(commerceAnalytics?.totalProfitDzd ?? metrics.retailTotalProfitDzd, commerceAnalytics?.totalProfitUsd ?? metrics.retailTotalProfitUsd, lang)}
           </div>
         </div>
         <div className="vip-surface-gold p-4">
           <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'قيمة المخزون الحالية', 'Inventory Value', 'Valeur du Stock')}</div>
           <div className="text-xl font-black mt-1" dir="ltr">
-            {formatMoney(commerceAnalytics?.inventoryRetailValueUsd ?? 0, currency, lang)}
+            {formatDzdFirst(commerceAnalytics?.inventoryRetailValueDzd, commerceAnalytics?.inventoryRetailValueUsd ?? 0, lang)}
           </div>
         </div>
         <div className="vip-surface-gold p-4">
@@ -761,7 +775,9 @@ export const RetailPosSuiteView: React.FC<RetailProps> = ({ state, onFullState, 
           discountPreview={discountPreview}
           tvaPreview={tvaPreview}
           totalPreview={totalPreview}
+          previewUsd={previewUsd}
           getEffectiveUnitPrice={getEffectiveUnitPrice}
+          getEffectiveUnitPriceDzd={getEffectiveUnitPriceDzd}
           addToCart={addToCart}
           updateCartQty={updateCartQty}
           handleCheckoutCart={handleCheckoutCart}

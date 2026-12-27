@@ -41,7 +41,7 @@ updateShopVertical: (payload: {
       commerceAnalytics: CommerceAnalytics;
     }>('/api/bizflow/installments', payload),
 
-  payInstallment: (id: string, payload: { amountUsd?: number; method?: string; note?: string }) =>
+  payInstallment: (id: string, payload: { amountUsd?: number; amountDzd?: number; method?: string; note?: string }) =>
     reqJson<{
       ok: boolean;
       installment: BizFlowInstallment;

@@ -134,6 +134,7 @@ app.post('/api/auto-parts/sales', (req, res) => {
       clientName: req.body?.clientName || '',
       paymentMethod: req.body?.paymentMethod || 'cash',
       createdBy: authCtx.user.email || 'system',
+      clientOpId: req.body?.clientOpId || null,
     });
   } catch (err) {
     return handleAutoPartsError(res, err);

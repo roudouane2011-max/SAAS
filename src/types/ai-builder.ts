@@ -154,18 +154,25 @@ export interface AiBuilderBlueprint {
 export interface CommerceAnalytics {
   activeVertical: CommerceVerticalId | 'all_commerce';
   totalRevenueUsd: number;
+  totalRevenueDzd?: number;
   totalProfitUsd: number;
+  totalProfitDzd?: number;
   inventoryCostValueUsd: number;
+  inventoryCostValueDzd?: number;
   inventoryRetailValueUsd: number;
+  inventoryRetailValueDzd?: number;
   lowStockItemsCount: number;
   openQuotesCount: number;
   convertedQuotesCount: number;
   totalPurchasesCostUsd: number;
+  totalPurchasesCostDzd?: number;
   topProducts: { nameAr: string; nameEn: string; qtySold: number; revenueUsd: number; verticalType?: string }[];
   paymentBreakdown: Record<string, { count: number; totalUsd: number }>;
   verticalsBreakdown: Record<string, { count: number; totalUsd: number }>;
   totalClientCreditUsd: number;
+  totalClientCreditDzd?: number;
   totalInstallmentRemainingUsd?: number;
+  totalInstallmentRemainingDzd?: number;
   activeInstallmentsCount?: number;
   openRepairsCount?: number;
   stockMovementsCount?: number;

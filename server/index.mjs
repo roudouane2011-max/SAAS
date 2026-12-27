@@ -46,6 +46,7 @@ import {
 } from './core/rbac.mjs';
 import { recordAudit, getOrgAuditLogs } from './core/audit.mjs';
 import { getDatabaseStatus, initPostgresConnection, syncStoreToPostgres } from './core/pg-store.mjs';
+import { startEtlScheduler } from './services/etlScheduler.mjs';
 import {
   ensurePhase6Store,
   formatArabicTafqeet,
@@ -1401,6 +1402,7 @@ await initStoreBackend();
       console.warn(`[security] WARNING: DEVELOPMENT mode bound to non-loopback HOST=${HOST} — demo-founder fallback, unauthenticated reset and unverified webhooks are OPEN on this address. Set NODE_ENV=production for any exposed deployment.`);
     }
     startAiCompanyScheduler();
+    startEtlScheduler({ readStore });
   });
 }
 

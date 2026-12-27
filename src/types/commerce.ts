@@ -10,7 +10,9 @@ export interface RetailProduct {
   categoryAr: string;
   categoryEn: string;
   sellPriceUsd: number;
+  sellPriceDzd?: number;
   costPriceUsd: number;
+  costPriceDzd?: number;
   stock: number;
   minStockAlert: number;
   verticalType?: CommerceVerticalId;
@@ -20,6 +22,7 @@ export interface RetailProduct {
   menuSection?: string;
   prepMinutes?: number;
   wholesalePriceUsd?: number;
+  wholesalePriceDzd?: number;
   minWholesaleQty?: number;
   barcode?: string;
   batchExpiry?: string;
@@ -38,8 +41,11 @@ export interface RetailSaleItemLine {
   qty: number;
   unit?: string;
   unitPriceUsd: number;
+  unitPriceDzd?: number;
   costPriceUsd: number;
+  costPriceDzd?: number;
   lineTotalUsd: number;
+  lineTotalDzd?: number;
   variantNote?: string;
 }
 
@@ -52,12 +58,17 @@ export interface RetailSale {
   items?: RetailSaleItemLine[];
   qty: number;
   unitPriceUsd?: number;
+  unitPriceDzd?: number;
   subtotalUsd?: number;
+  subtotalDzd?: number;
   discountPct?: number;
   tvaPct?: number;
   tvaAmountUsd?: number;
+  tvaAmountDzd?: number;
   totalUsd: number;
+  totalDzd?: number;
   profitUsd?: number;
+  profitDzd?: number;
   customerName: string;
   clientName?: string;
   date?: string;
@@ -80,6 +91,7 @@ export interface RetailSale {
 export interface InstallmentPaymentRecord {
   id: string;
   amountUsd: number;
+  amountDzd?: number;
   method: 'cash' | 'cib' | 'edahabia' | 'card';
   paidAt: string;
   note?: string;
@@ -98,11 +110,16 @@ export interface BizFlowInstallment {
   productNameAr: string;
   verticalType?: CommerceVerticalId;
   totalAmountUsd: number;
+  totalAmountDzd?: number;
   downPaymentUsd: number;
+  downPaymentDzd?: number;
   paidAmountUsd: number;
+  paidAmountDzd?: number;
   remainingUsd: number;
+  remainingDzd?: number;
   installmentsCount: number;
   installmentAmountUsd: number;
+  installmentAmountDzd?: number;
   paidInstallmentsCount: number;
   nextDueDate: string;
   status: 'active' | 'completed' | 'overdue' | 'cancelled';
@@ -124,8 +141,11 @@ export interface BizFlowPhoneRepair {
   imei?: string;
   faultDescription: string;
   repairCostUsd: number;
+  repairCostDzd?: number;
   partsCostUsd: number;
+  partsCostDzd?: number;
   advanceDepositUsd: number;
+  advanceDepositDzd?: number;
   warrantyDays: number;
   technicianName: string;
   status: PhoneRepairStatus;
@@ -153,6 +173,7 @@ export interface BizFlowStockMovement {
   toBranchId?: string;
   reason: string;
   unitCostUsd?: number;
+  unitCostDzd?: number;
   createdBy?: string;
   createdAt: string;
 }
@@ -166,8 +187,10 @@ export interface BizFlowQuote {
   verticalType?: CommerceVerticalId;
   items: { productId?: string; nameAr: string; nameEn: string; qty: number; unitPriceUsd: number; lineTotalUsd: number }[];
   subtotalUsd: number;
+  subtotalDzd?: number;
   tvaPct: number;
   totalUsd: number;
+  totalDzd?: number;
   status: 'draft' | 'sent' | 'accepted' | 'converted' | 'rejected';
   validUntil: string;
   convertedInvoiceNo?: string;
@@ -185,7 +208,9 @@ export interface BizFlowPurchase {
   productNameEn: string;
   qty: number;
   unitCostUsd: number;
+  unitCostDzd?: number;
   totalCostUsd: number;
+  totalCostDzd?: number;
   tvaPct: number;
   verticalType?: CommerceVerticalId;
   branchId?: string;

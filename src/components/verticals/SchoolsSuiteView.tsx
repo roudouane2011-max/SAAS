@@ -15,7 +15,7 @@ import {
   Save,
 } from 'lucide-react';
 import type { AppState, Language, SchoolGradeItem, SchoolStudent } from '../../types';
-import { formatMoney } from '../../lib/format';
+import { formatDzdFirst } from '../../lib/format';
 import { t } from '../../lib/i18n';
 import { api } from '../../lib/api';
 
@@ -50,7 +50,8 @@ export const SchoolsSuiteView: React.FC<SchoolsProps> = ({ state, onFullState, o
     classId: schoolClasses[0]?.id || '',
     guardianName: '',
     guardianPhone: '',
-    feePaidUsd: 200,
+    feeTotalDzd: 15000,
+    feePaidDzd: 5000,
   });
 
   // Grades editor modal
@@ -112,7 +113,7 @@ export const SchoolsSuiteView: React.FC<SchoolsProps> = ({ state, onFullState, o
     try {
       const res = await api.addSchoolStudent(form);
       onFullState({ ...state, ...res });
-      setForm({ ...form, name: '', guardianName: '', guardianPhone: '', feePaidUsd: 0 });
+      setForm({ ...form, name: '', guardianName: '', guardianPhone: '', feePaidDzd: 0 });
       onToast(t(lang, 'تم تسجيل التلميذ في السجل المدرسي ✓', 'Student enrolled in School Registry ✓'));
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Error');
@@ -130,7 +131,7 @@ export const SchoolsSuiteView: React.FC<SchoolsProps> = ({ state, onFullState, o
 
   const handleCollectFee = async (st: SchoolStudent) => {
     try {
-      const res = await api.updateSchoolStudent(st.id, { feePaidUsd: st.feeTotalUsd });
+      const res = await api.updateSchoolStudent(st.id, Number(st.feeTotalDzd || 0) > 0 ? { feePaidDzd: st.feeTotalDzd } : { feePaidUsd: st.feeTotalUsd });
       onFullState({ ...state, schoolStudents: res.schoolStudents, activity: res.activity, metrics: res.metrics });
       onToast(t(lang, `تم تحصيل كامل رسوم التلميذ ${st.name} ✓`, `Full tuition collected for ${st.name} ✓`));
     } catch (err) {
@@ -191,7 +192,7 @@ export const SchoolsSuiteView: React.FC<SchoolsProps> = ({ state, onFullState, o
             {t(lang, 'الرسوم المحصلة', 'Tuition Collected')}
           </div>
           <div className="text-2xl font-black mt-1 theme-emerald-text" dir="ltr">
-            {formatMoney(metrics.schoolCollectedUsd, currency, lang)}
+            {formatDzdFirst(metrics.schoolCollectedDzd, metrics.schoolCollectedUsd, lang)}
           </div>
         </div>
         <div className="vip-surface-gold p-4">
@@ -199,7 +200,7 @@ export const SchoolsSuiteView: React.FC<SchoolsProps> = ({ state, onFullState, o
             {t(lang, 'الرسوم المتبقية', 'Pending Tuition')}
           </div>
           <div className="text-2xl font-black mt-1 theme-amber-text" dir="ltr">
-            {formatMoney(metrics.schoolRemainingUsd, currency, lang)}
+            {formatDzdFirst(metrics.schoolRemainingDzd, metrics.schoolRemainingUsd, lang)}
           </div>
         </div>
         <div className="vip-surface-gold p-4">
@@ -259,10 +260,10 @@ export const SchoolsSuiteView: React.FC<SchoolsProps> = ({ state, onFullState, o
               <input
                 type="number"
                 min={0}
-                value={form.feePaidUsd}
-                onChange={(e) => setForm({ ...form, feePaidUsd: Number(e.target.value) })}
+                value={form.feePaidDzd}
+                onChange={(e) => setForm({ ...form, feePaidDzd: Number(e.target.value) })}
                 className="vip-input w-full px-3 py-2 text-xs font-mono"
-                placeholder={t(lang, 'الدفعة الأولى ($)', 'Initial payment ($)')}
+                placeholder={t(lang, 'الدفعة الأولى (دج)', 'Initial payment (دج)')}
               />
               <button type="submit" className="px-4 py-2 rounded-xl text-xs vip-btn-primary shrink-0">
                 {t(lang, 'تسجيل', 'Enroll')}
@@ -290,7 +291,7 @@ export const SchoolsSuiteView: React.FC<SchoolsProps> = ({ state, onFullState, o
                 </div>
                 <div className="text-end">
                   <div className="text-sm font-mono font-black" style={{ color: 'var(--accent-bright)' }} dir="ltr">
-                    {formatMoney(c.monthlyFeeUsd, currency, lang)}
+                    {formatDzdFirst(c.monthlyFeeDzd, c.monthlyFeeUsd, lang)}
                   </div>
                   <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
                     {schoolStudents.filter((s) => s.classId === c.id).length} {t(lang, 'تلميذ', 'students')}
@@ -331,7 +332,7 @@ export const SchoolsSuiteView: React.FC<SchoolsProps> = ({ state, onFullState, o
             <tbody>
               {schoolStudents.map((st) => {
                 const gpa = computeGpa(st.grades);
-                const fullyPaid = st.feePaidUsd >= st.feeTotalUsd;
+                const fullyPaid = Number(st.feeTotalDzd || 0) > 0 ? Number(st.feePaidDzd || 0) >= Number(st.feeTotalDzd) : st.feePaidUsd >= st.feeTotalUsd;
                 return (
                   <tr key={st.id} className="border-b last:border-0" style={{ borderColor: 'var(--border-subtle)' }}>
                     <td className="py-3">
@@ -356,7 +357,7 @@ export const SchoolsSuiteView: React.FC<SchoolsProps> = ({ state, onFullState, o
                     </td>
                     <td className="py-3">
                       <div className="font-mono font-bold text-xs" dir="ltr">
-                        {formatMoney(st.feePaidUsd, currency, lang)} / {formatMoney(st.feeTotalUsd, currency, lang)}
+                        {formatDzdFirst(st.feePaidDzd, st.feePaidUsd, lang)} / {formatDzdFirst(st.feeTotalDzd, st.feeTotalUsd, lang)}
                       </div>
                       {!fullyPaid && (
                         <button
