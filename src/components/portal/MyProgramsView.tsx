@@ -17,6 +17,7 @@ import {
   MessageCircle,
   Phone,
   Headphones,
+  Gamepad2,
 } from 'lucide-react';
 import type { AppState, MyProgramLicense, NavTab, ProgramInvoice, StorefrontPublicSettings } from '../../types';
 import { t } from '../../lib/i18n';
@@ -36,6 +37,7 @@ const ICONS: Record<string, React.ReactNode> = {
   clinic: <Stethoscope className="w-7 h-7" />,
   sofa: <Sofa className="w-7 h-7" />,
   shirt: <Shirt className="w-7 h-7" />,
+  gamepad: <Gamepad2 className="w-7 h-7" />,
 };
 
 function fmtDate(ts: string | null | undefined, lang: string): string {
@@ -182,6 +184,26 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
     ));
   };
 
+  // Wave 14B: download goes through the permanent license-gated link with
+  // the session header; the server re-checks the license and audits it.
+  const handleDownload = async (l: MyProgramLicense) => {
+    setBusyId(`dl-${l.id}`);
+    try {
+      const { blob, fileName } = await api.downloadProgramInstaller(l.programId);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      a.click();
+      URL.revokeObjectURL(url);
+      onToast(t(lang, 'بدأ تنزيل المثبّت — تحقق من بصمة SHA-256 قبل التسطيب', 'Installer download started — verify the SHA-256 fingerprint before installing', 'Téléchargement démarré — vérifiez l’empreinte SHA-256'));
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : t(lang, 'تعذّر التنزيل', 'Download failed', 'Échec du téléchargement'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   if (needsAuth) {
     return (
       <div className="glass-panel rounded-2xl p-8 text-center space-y-3">
@@ -280,8 +302,18 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
                       <p className="text-[12px] font-bold" style={{ color: 'var(--text-muted)' }}>{p ? (lang === 'ar' ? p.activityAr : p.activityEn) : '—'}</p>
                     </div>
                   </div>
-                  <div>
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className={`inline-block text-[11px] font-extrabold px-2.5 py-1 rounded-full border ${badgeCls(l.effectiveStatus)}`}>{statusLabel(l)}</span>
+                    {l.entitlement?.state === 'grace' && (
+                      <span className="inline-block text-[11px] font-extrabold px-2.5 py-1 rounded-full border bg-amber-500/15 text-amber-300 border-amber-400/30">
+                        {t(lang, `مهلة سماح: ${l.entitlement.graceDaysRemaining} أيام`, `Grace: ${l.entitlement.graceDaysRemaining} days`, `Grâce : ${l.entitlement.graceDaysRemaining} jours`)}
+                      </span>
+                    )}
+                    {l.entitlement?.sectorKey && (
+                      <span className="inline-block text-[11px] font-bold px-2.5 py-1 rounded-full border" style={{ borderColor: 'var(--glass-border-soft)', color: 'var(--text-muted)' }} dir="ltr">
+                        {l.entitlement.sectorKey}
+                      </span>
+                    )}
                   </div>
                   <p className="text-[12.5px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
                     {l.effectiveStatus === 'expired'
@@ -321,11 +353,11 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
                           : `${t(lang, 'تجديد مبكر', 'Renew early', 'Renouveler tôt')}${p ? ` — ${fmtDzd(p.priceDzd, lang)}` : ''}`}
                     </button>
                     <div className="grid grid-cols-2 gap-2.5">
-                      {p?.installerUrl && p?.installerSha256 ? (
-                        <a href={p.installerUrl} target="_blank" rel="noreferrer" className="vip-btn-secondary min-h-[44px] rounded-xl font-bold text-[13px] flex items-center justify-center gap-1.5">
+                      {p?.installerAvailable && l.entitlement?.licenseValid ? (
+                        <button type="button" disabled={busyId === `dl-${l.id}`} onClick={() => void handleDownload(l)} className="vip-btn-secondary min-h-[44px] rounded-xl font-bold text-[13px] flex items-center justify-center gap-1.5 disabled:opacity-60">
                           <Download className="w-4 h-4" />
-                          {t(lang, 'تحميل المثبّت', 'Download installer', 'Télécharger')}
-                        </a>
+                          {busyId === `dl-${l.id}` ? t(lang, 'جارٍ التنزيل…', 'Downloading…', 'Téléchargement…') : t(lang, 'تحميل المثبّت', 'Download installer', 'Télécharger')}
+                        </button>
                       ) : (
                         <button type="button" onClick={installerComingToast} className="vip-btn-secondary min-h-[44px] rounded-xl font-bold text-[13px] flex items-center justify-center gap-1.5">
                           <Download className="w-4 h-4" />
@@ -458,7 +490,7 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
           {t(lang, 'التحميل والتحديثات', 'Downloads & Updates', 'Téléchargements & mises à jour')}
         </h4>
         <p className="text-[12px] mb-3" style={{ color: 'var(--text-secondary)' }}>
-          {t(lang, 'مثبّتات سطح المكتب مع بصمة SHA-256 للتحقق من سلامة التنزيل، وآخر إصدار لكل برنامج تملكه أو تجرّبه. فعّل الترخيص من تطبيق سطح المكتب بعد التسطيب.', 'Desktop installers with a SHA-256 fingerprint to verify download integrity, and the latest version of each program you own or trial. Activate your license from the desktop app after installing.', 'Installateurs desktop avec empreinte SHA-256 de vérification, et dernière version de chaque programme. Activez votre licence depuis l’application desktop après l’installation.')}
+          {t(lang, 'رابط تنزيل دائم لكل برنامج: يتحقق من دخولك وصلاحية ترخيصك عند كل تنزيل (مع مهلة سماح 7 أيام بعد الانتهاء) ويُسجَّل في التدقيق. بصمة SHA-256 للتحقق من سلامة الملف قبل التسطيب.', 'Desktop installers with a SHA-256 fingerprint to verify download integrity, and the latest version of each program you own or trial. Activate your license from the desktop app after installing.', 'Installateurs desktop avec empreinte SHA-256 de vérification, et dernière version de chaque programme. Activez votre licence depuis l’application desktop après l’installation.')}
         </p>
         {licenses.length === 0 ? (
           <p className="text-[13px] py-2" style={{ color: 'var(--text-muted)' }}>
@@ -479,11 +511,11 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
                     )}
                   </p>
                 </div>
-                {l.program?.installerUrl && l.program?.installerSha256 ? (
-                  <a href={l.program.installerUrl} target="_blank" rel="noreferrer" className="vip-btn-secondary px-3.5 py-2 rounded-lg text-[12.5px] font-bold flex items-center gap-1.5">
+                {l.program?.installerAvailable && l.entitlement?.licenseValid ? (
+                  <button type="button" disabled={busyId === `dl-${l.id}`} onClick={() => void handleDownload(l)} className="vip-btn-secondary px-3.5 py-2 rounded-lg text-[12.5px] font-bold flex items-center gap-1.5 disabled:opacity-60">
                     <Download className="w-4 h-4" />
-                    {t(lang, 'تحميل', 'Download', 'Télécharger')}
-                  </a>
+                    {busyId === `dl-${l.id}` ? t(lang, 'جارٍ التنزيل…', 'Downloading…', 'Téléchargement…') : t(lang, 'تحميل', 'Download', 'Télécharger')}
+                  </button>
                 ) : (
                   <button type="button" onClick={installerComingToast} className="vip-btn-secondary px-3.5 py-2 rounded-lg text-[12.5px] font-bold flex items-center gap-1.5">
                     <Download className="w-4 h-4" />

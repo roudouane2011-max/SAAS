@@ -89,10 +89,16 @@ export const MarketplacePortalView: React.FC<MarketplacePortalProps> = ({
   };
 
   // No-Code Customizer state
+  const subLive = (sub: { status: string; endsAt?: string; expiresAt?: string; trialEndsAt?: string }) => {
+    if (sub.status === 'cancelled' || sub.status === 'expired' || sub.status === 'suspended') return false;
+    const endsMs = Date.parse(sub.endsAt || sub.expiresAt || sub.trialEndsAt || '');
+    return !Number.isFinite(endsMs) || Date.now() <= endsMs + 7 * 86400000;
+  };
   const provisionedApps = useMemo(() => {
     return appsCatalog.filter((app) =>
-      tenantApps.some((sub) => sub.appId === app.id && sub.status !== 'cancelled')
+      tenantApps.some((sub) => sub.appId === app.id && subLive(sub))
     );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appsCatalog, tenantApps]);
 
   const [selectedConfigAppId, setSelectedConfigAppId] = useState<string>(
@@ -101,7 +107,7 @@ export const MarketplacePortalView: React.FC<MarketplacePortalProps> = ({
   const activeConfigApp =
     provisionedApps.find((a) => a.id === selectedConfigAppId) || provisionedApps[0] || appsCatalog[0];
   const activeSub =
-    tenantApps.find((s) => s.appId === activeConfigApp?.id && s.status !== 'cancelled') || null;
+    tenantApps.find((s) => s.appId === activeConfigApp?.id && subLive(s)) || null;
 
   const [draftModules, setDraftModules] = useState<string[] | null>(null);
   const [draftFields, setDraftFields] = useState<NoCodeCustomField[] | null>(null);
@@ -433,8 +439,9 @@ export const MarketplacePortalView: React.FC<MarketplacePortalProps> = ({
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {appsCatalog.map((app) => {
-              const sub = tenantApps.find((s) => s.appId === app.id && s.status !== 'cancelled') || null;
+              const sub = tenantApps.find((s) => s.appId === app.id && subLive(s)) || null;
               const isEnabled = Boolean(sub);
+              const isProgramApp = Boolean(app.programId);
               const isBusy = busyAppId === app.id || busyAppId === `${app.id}:ded`;
               const cat = categoryLabels[app.category] || categoryLabels.business;
 
@@ -550,20 +557,36 @@ export const MarketplacePortalView: React.FC<MarketplacePortalProps> = ({
                     style={{ borderColor: 'var(--border-subtle)' }}
                   >
                     <div>
-                      <div className="text-sm font-black font-mono" style={{ color: 'var(--accent-bright)' }} dir="ltr">
-                        {formatMoney(app.monthlyPriceUsd, currency, lang)}{' '}
-                        <span className="text-[10px] font-normal" style={{ color: 'var(--text-muted)' }}>
-                          / {t(lang, 'شهرياً', 'mo', 'mois')}
-                        </span>
-                      </div>
-                      <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                        {t(
-                          lang,
-                          `تجربة مجانية ${app.trialDays} يوماً • ${formatMoney(app.yearlyPriceUsd, currency, lang)} سنوياً`,
-                          `${app.trialDays}-day free trial • ${formatMoney(app.yearlyPriceUsd, currency, lang)}/yr`,
-                          `Essai ${app.trialDays}j • ${formatMoney(app.yearlyPriceUsd, currency, lang)}/an`
-                        )}
-                      </div>
+                      {isProgramApp ? (
+                        <>
+                          <div className="text-sm font-black font-mono" style={{ color: 'var(--accent-bright)' }} dir="ltr">
+                            {(app.priceDzd || 0).toLocaleString('en-US')} {lang === 'ar' ? 'دج' : 'DZD'}{' '}
+                            <span className="text-[10px] font-normal" style={{ color: 'var(--text-muted)' }}>
+                              / {t(lang, 'سنة', 'year', 'an')}{app.sample ? ` · ${t(lang, 'سعر تجريبي', 'sample price', 'prix d’essai')}` : ''}
+                            </span>
+                          </div>
+                          <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                            {t(lang, `تجربة مجانية ${app.trialDays} يوماً من المتجر • قطاع: ${app.sectorKey || ''}`, `${app.trialDays}-day free trial from the store • sector: ${app.sectorKey || ''}`, `Essai ${app.trialDays}j depuis la boutique • secteur : ${app.sectorKey || ''}`)}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="text-sm font-black font-mono" style={{ color: 'var(--accent-bright)' }} dir="ltr">
+                            {formatMoney(app.monthlyPriceUsd, currency, lang)}{' '}
+                            <span className="text-[10px] font-normal" style={{ color: 'var(--text-muted)' }}>
+                              / {t(lang, 'شهرياً', 'mo', 'mois')}
+                            </span>
+                          </div>
+                          <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                            {t(
+                              lang,
+                              `تجربة مجانية ${app.trialDays} يوماً • ${formatMoney(app.yearlyPriceUsd, currency, lang)} سنوياً`,
+                              `${app.trialDays}-day free trial • ${formatMoney(app.yearlyPriceUsd, currency, lang)}/yr`,
+                              `Essai ${app.trialDays}j • ${formatMoney(app.yearlyPriceUsd, currency, lang)}/an`
+                            )}
+                          </div>
+                        </>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-1.5 flex-wrap">
@@ -574,6 +597,16 @@ export const MarketplacePortalView: React.FC<MarketplacePortalProps> = ({
                         >
                           <Play className="w-3.5 h-3.5" />
                           <span>{t(lang, 'فتح', 'Open', 'Ouvrir')}</span>
+                        </button>
+                      )}
+
+                      {isEnabled && isProgramApp && (
+                        <button
+                          onClick={() => onNavigate('my_programs')}
+                          className="px-2.5 py-1.5 rounded-xl text-xs font-bold vip-btn-secondary flex items-center gap-1"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{t(lang, 'برامجي والتنزيل', 'My programs & download', 'Mes programmes')}</span>
                         </button>
                       )}
 
@@ -595,18 +628,20 @@ export const MarketplacePortalView: React.FC<MarketplacePortalProps> = ({
 
                       {!isEnabled ? (
                         <button
-                          disabled={isBusy || !canManageOrg}
-                          onClick={() => handleProvision(app.id, false)}
+                          disabled={isBusy || (!isProgramApp && !canManageOrg)}
+                          onClick={() => (isProgramApp ? onNavigate('dev_store') : handleProvision(app.id, false))}
                           className="px-3.5 py-1.5 rounded-xl text-xs font-bold vip-btn-primary flex items-center gap-1.5 disabled:opacity-50"
                         >
                           <Rocket className="w-3.5 h-3.5" />
                           <span>
                             {isBusy
                               ? t(lang, 'جاري التفعيل...', 'Provisioning...', 'Activation...')
-                              : t(lang, `تفعيل تجربة ${app.trialDays} يوم`, `Start ${app.trialDays}d Trial`, `Essai ${app.trialDays}j`)}
+                              : isProgramApp
+                                ? t(lang, `تجربة ${app.trialDays} يوم من المتجر`, `${app.trialDays}d trial in store`, `Essai ${app.trialDays}j en boutique`)
+                                : t(lang, `تفعيل تجربة ${app.trialDays} يوم`, `Start ${app.trialDays}d Trial`, `Essai ${app.trialDays}j`)}
                           </span>
                         </button>
-                      ) : app.id !== 'app-bizflow' && canManageOrg ? (
+                      ) : app.id !== 'app-bizflow' && !isProgramApp && canManageOrg ? (
                         <button
                           disabled={isBusy}
                           onClick={() => handleDeactivateApp(app.id)}
@@ -616,7 +651,7 @@ export const MarketplacePortalView: React.FC<MarketplacePortalProps> = ({
                         </button>
                       ) : null}
 
-                      {canManageOrg && (
+                      {canManageOrg && !isProgramApp && (
                         <button
                           disabled={isBusy}
                           onClick={() => handleProvision(app.id, true)}

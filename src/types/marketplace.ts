@@ -32,13 +32,22 @@ export interface SaasAppDefinition {
   supportedModules: { id: string; labelAr: string; labelFr: string; labelEn: string; defaultOn: boolean }[];
   launchTab?: NavTab;
   legacyServerNote?: { ar: string; fr: string; en: string };
+  name?: string;
+  programId?: string;
+  storeProgramId?: string;
+  sectorKey?: string;
+  shopVertical?: string | null;
+  entitlementKey?: string;
+  downloadPath?: string;
+  priceDzd?: number;
+  sample?: boolean;
 }
 
 export interface TenantAppSubscription {
   id: string;
   organizationId: string;
   appId: string;
-  status: 'trial' | 'active' | 'suspended' | 'cancelled';
+  status: 'trial' | 'active' | 'suspended' | 'cancelled' | 'expired';
   version: string;
   isolationTier: IsolationTier;
   enabledModules: string[];
@@ -46,6 +55,16 @@ export interface TenantAppSubscription {
   provisionedAt: string;
   trialEndsAt?: string;
   expiresAt?: string;
+  endsAt?: string;
+  entitlementState?: string;
+  access?: string;
+  programId?: string;
+  programName?: string;
+  licenseId?: string;
+  entitlementKey?: string;
+  sectorKey?: string;
+  shopVertical?: string | null;
+  downloadPath?: string;
 }
 
 export interface MarketplaceAppItem extends SaasAppDefinition {

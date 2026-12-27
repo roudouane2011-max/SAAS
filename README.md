@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/Node.js-%E2%89%A520-5FA04E?style=flat-square&logo=node.js&logoColor=white" alt="Node.js >= 20" />
   <img src="https://img.shields.io/badge/React-18.3-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 18.3" />
   <img src="https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 5.7" />
-  <img src="https://img.shields.io/badge/verification-47%20suites-8250df?style=flat-square" alt="47 verification suites" />
+  <img src="https://img.shields.io/badge/verification-51%20suites-8250df?style=flat-square" alt="51 verification suites" />
   <img src="https://img.shields.io/badge/license-private-lightgrey?style=flat-square" alt="Private repository" />
 </p>
 
@@ -204,10 +204,10 @@ Defaults work out of the box (`PORT=3000`, `HOST=0.0.0.0`). For production copy 
 
 ## 🧪 Verification
 
-The project is guarded by **47 automated verification suites** (source assertions + live HTTP flows against a throwaway server), run locally and in CI:
+The project is guarded by **51 automated verification suites** (source assertions + live HTTP flows against a throwaway server), run locally and in CI:
 
 ```bash
-npm run verify     # full battery — 44/44 suites
+npm run verify     # full battery — 51/51 suites
 npm test           # alias of the above
 npm run check      # tsc + build + verify
 ```
@@ -247,7 +247,7 @@ data/                  runtime store (created on first boot, git-ignored)
 
 ## 🤝 Contributing
 
-Private repository. Work happens in wave branches (`arena/*`) through pull requests; CI (`verify`) must pass and `npm run verify` stay at **47/47** before merge. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+Private repository. Work happens in wave branches (`arena/*`) through pull requests; CI (`verify`) must pass and `npm run verify` stay at **51/51** before merge. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## 🔒 License
 

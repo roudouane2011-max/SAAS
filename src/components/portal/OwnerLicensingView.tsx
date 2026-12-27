@@ -15,6 +15,7 @@ import {
   X,
   Trash2,
   MessageCircle,
+  Upload,
 } from 'lucide-react';
 import type { AppState, EntitlementInventory, OwnerLicensingOverview, OwnerLicenseRow, StoreProgram, StoreTestimonial } from '../../types';
 import { t } from '../../lib/i18n';
@@ -80,6 +81,7 @@ export function OwnerLicensingView({ state, onToast, onRequireAuth }: Props) {
   const [search, setSearch] = useState('');
   const [drafts, setDrafts] = useState<Record<string, { price?: string; version?: string; sha?: string; url?: string; sizeMb?: string }>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [issueFor, setIssueFor] = useState<OwnerLicenseRow | null>(null);
   const [issueMonths, setIssueMonths] = useState(12);
   const [issueDevice, setIssueDevice] = useState('');
@@ -230,6 +232,41 @@ export function OwnerLicensingView({ state, onToast, onRequireAuth }: Props) {
       onToast(e instanceof Error ? e.message : 'error');
     } finally {
       setSavingId(null);
+    }
+  }
+
+  // Wave 14B: upload the installer to the server (512 MB ceiling,
+  // .exe/.msi/.zip/.7z); SHA-256 is computed server-side and customers
+  // download only through the license-gated permanent link.
+  async function uploadRelease(p: StoreProgram, file: File | undefined) {
+    if (!file) return;
+    if (file.size > 512 * 1024 * 1024) {
+      onToast(t(lang as never, 'الملف يتجاوز حد 512 MB', 'File exceeds the 512 MB limit', 'Fichier trop volumineux (512 Mo max)'));
+      return;
+    }
+    setUploadingId(p.id);
+    try {
+      const version = drafts[p.id]?.version?.trim() || undefined;
+      await api.uploadOwnerRelease(p.id, file, version);
+      onToast(t(lang as never, `نُشر إصدار ${p.name} على السيرفر — التنزيل مشروط بالترخيص`, `${p.name} release published on the server — downloads are license-gated`, `Version ${p.name} publiée — téléchargement sous licence`));
+      await load();
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : 'error');
+    } finally {
+      setUploadingId(null);
+    }
+  }
+
+  async function deleteRelease(p: StoreProgram) {
+    setUploadingId(p.id);
+    try {
+      await api.deleteOwnerRelease(p.id);
+      onToast(t(lang as never, `أُلغي نشر مثبّت ${p.name} من السيرفر`, `${p.name} server installer unpublished`, `Installateur ${p.name} retiré`));
+      await load();
+    } catch (e) {
+      onToast(e instanceof Error ? e.message : 'error');
+    } finally {
+      setUploadingId(null);
     }
   }
 
@@ -510,10 +547,33 @@ export function OwnerLicensingView({ state, onToast, onRequireAuth }: Props) {
                         className="vip-input w-20 rounded-lg px-2 py-1.5 text-sm"
                       />
                     </label>
-                    {p.installerUrl && p.installerSha256 ? (
+                    {p.installerAvailable ? (
                       <span className="glass-chip px-2 py-0.5 rounded-full text-[11px] font-bold text-emerald-300">
-                        {t(lang as never, 'مثبّت منشور', 'Installer published', 'Installateur publié')}
+                        {p.releaseFile
+                          ? t(lang as never, `مثبّت على السيرفر: ${p.releaseFile.fileName}`, `Server installer: ${p.releaseFile.fileName}`, `Installateur serveur : ${p.releaseFile.fileName}`)
+                          : t(lang as never, 'مثبّت منشور (رابط خارجي يُبث عبر البوابة)', 'Installer published (external, streamed via gate)', 'Installateur publié (externe, via la passerelle)')}
                       </span>
+                    ) : null}
+                    <label className="glass-chip px-2.5 py-1.5 rounded-full text-[11px] font-bold cursor-pointer inline-flex items-center gap-1.5" title={t(lang as never, 'رفع ملف إصدار إلى السيرفر (حد 512 MB: exe/msi/zip/7z)', 'Upload a release file to the server (512 MB max: exe/msi/zip/7z)', 'Téléverser une version (512 Mo max)')}>
+                      <Upload className="w-3.5 h-3.5" />
+                      {uploadingId === p.id
+                        ? t(lang as never, 'جارٍ الرفع…', 'Uploading…', 'Téléversement…')
+                        : t(lang as never, 'رفع إصدار للسيرفر', 'Upload release', 'Téléverser')}
+                      <input
+                        type="file"
+                        accept=".exe,.msi,.zip,.7z"
+                        className="hidden"
+                        disabled={uploadingId === p.id}
+                        onChange={(e) => { void uploadRelease(p, e.target.files?.[0]); e.target.value = ''; }}
+                      />
+                    </label>
+                    {p.releaseFile ? (
+                      <button type="button" disabled={uploadingId === p.id} onClick={() => void deleteRelease(p)} className="glass-chip px-2.5 py-1.5 rounded-full text-[11px] font-bold text-rose-300 disabled:opacity-50">
+                        {t(lang as never, 'إلغاء نشر المثبّت', 'Unpublish installer', 'Retirer l’installateur')}
+                      </button>
+                    ) : null}
+                    {p.downloadPath ? (
+                      <span className="text-[11px] opacity-60" dir="ltr">{p.downloadPath}</span>
                     ) : null}
                     <button
                       type="button"

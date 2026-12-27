@@ -2,7 +2,8 @@
 // Behavior-preserving split: registration order and handler bodies are unchanged.
 import { writeStore } from '../core/db.mjs';
 import { recordAudit } from '../core/audit.mjs';
-import { ensureStorefrontStore, updateStoreProgram, issueManualLicense, summarizeOwnerLicensing, StorefrontError } from '../services/storefront.mjs';
+import { ensureStorefrontStore, updateStoreProgram, issueManualLicense, summarizeOwnerLicensing, StorefrontError, publishProgramRelease, clearProgramRelease, publicProgram } from '../services/storefront.mjs';
+import { storeUploadedRelease, removeReleaseFile, RELEASE_MAX_BYTES, RELEASE_ALLOWED_EXTENSIONS } from '../services/programDownloads.mjs';
 
 export function registerOwnerConsoleRoutes(app, ctx) {
   const { getClientIp, requireAiCompanyHq } = ctx;
@@ -51,6 +52,82 @@ app.patch('/api/storefront/owner/programs/:id', (req, res) => {
   });
   writeStore(store);
   res.json({ ok: true, program });
+});
+
+
+// Wave 14B — owner release upload: the installer file lands on the server
+// (<DATA_DIR>/releases, persistent volume) with a server-computed SHA-256;
+// customers then download it only through the license-gated stable link.
+// Explicit ceiling + extension allowlist; oversized/partial uploads refuse.
+app.post('/api/storefront/owner/programs/:id/release', async (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) { req.resume(); return; }
+  const { store, authCtx } = ctx;
+  ensureStorefrontStore(store);
+  const existing = (store.storePrograms || []).find((x) => x.id === req.params.id && x.status !== 'archived');
+  if (!existing) { req.resume(); return res.status(404).json({ error: 'البرنامج غير موجود (404)' }); }
+  const oldStoredName = existing.releaseFile?.storedName || null;
+  let uploaded;
+  try {
+    uploaded = await storeUploadedRelease(req, {
+      programId: req.params.id,
+      fileName: String(req.query.fileName || req.headers['x-file-name'] || ''),
+    });
+  } catch (err) {
+    const status = err instanceof StorefrontError && err.code === 'release_too_large' ? 413 : 400;
+    return res.status(status).json({
+      error: err instanceof StorefrontError && err.code === 'release_too_large'
+        ? `ملف الإصدار يتجاوز الحد المسموح (${Math.round(RELEASE_MAX_BYTES / 1048576)} MB) (413)`
+        : `ملف إصدار غير صالح — الامتدادات المسموحة: ${RELEASE_ALLOWED_EXTENSIONS.join('، ')} (400)`,
+      code: err instanceof StorefrontError ? err.code : 'invalid_release_file',
+      maxBytes: RELEASE_MAX_BYTES,
+    });
+  }
+  const version = String(req.query.version || '').trim() || null;
+  const program = publishProgramRelease(store, { programId: req.params.id, ...uploaded, version });
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'storefront.release_published',
+    entity: 'store_program',
+    entityId: program.id,
+    summaryAr: `نشر إصدار ${program.name} ${program.version} على السيرفر (${uploaded.fileName}، ${(uploaded.sizeBytes / 1048576).toFixed(1)} MB)`,
+    summaryFr: `Version ${program.name} ${program.version} publiée sur le serveur`,
+    summaryEn: `Published ${program.name} ${program.version} release on server (${uploaded.fileName})`,
+    details: { programId: program.id, version: program.version, fileName: uploaded.fileName, sizeBytes: uploaded.sizeBytes, sha256: uploaded.sha256 },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  if (oldStoredName && oldStoredName !== uploaded.storedName) await removeReleaseFile(oldStoredName);
+  res.status(201).json({ ok: true, program: publicProgram(program, { owner: true }), maxBytes: RELEASE_MAX_BYTES });
+});
+
+app.delete('/api/storefront/owner/programs/:id/release', async (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  let cleared;
+  try {
+    cleared = clearProgramRelease(store, req.params.id);
+  } catch (err) {
+    if (err instanceof StorefrontError && err.code === 'program_not_found') return res.status(404).json({ error: 'البرنامج غير موجود (404)' });
+    throw err;
+  }
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: 'storefront.release_unpublished',
+    entity: 'store_program',
+    entityId: cleared.program.id,
+    summaryAr: `إلغاء نشر مثبّت ${cleared.program.name} من السيرفر`,
+    summaryFr: `Installateur ${cleared.program.name} retiré du serveur`,
+    summaryEn: `Unpublished ${cleared.program.name} server installer`,
+    details: { programId: cleared.program.id, fileName: cleared.old?.fileName || null },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  if (cleared.old?.storedName) await removeReleaseFile(cleared.old.storedName);
+  res.json({ ok: true, program: publicProgram(cleared.program, { owner: true }) });
 });
 
 app.post('/api/storefront/owner/licenses/issue', (req, res) => {

@@ -4,7 +4,8 @@ import { default as path } from 'node:path';
 import { readStore, writeStore } from '../core/db.mjs';
 import { recordAudit } from '../core/audit.mjs';
 import { createChargilyCheckout, GatewayNotConfiguredError } from '../services/billing.mjs';
-import { ensureStorefrontStore, listStorefrontPrograms, getStorefrontProgram, startProgramTrial, listTenantLicenses, linkLicenseDevice, transferLicenseDevice, activateProgramLicense, installerManifestFor, programPurchasePrice, listTenantProgramInvoices, updateStorefrontSettings, getPublicStorefrontSettings, addStoreTestimonial, removeStoreTestimonial, LICENSE_TRANSFER_LIMIT, StorefrontError, STORE_CATEGORIES, TRIAL_DAYS } from '../services/storefront.mjs';
+import { ensureStorefrontStore, listStorefrontPrograms, getStorefrontProgram, startProgramTrial, listTenantLicenses, linkLicenseDevice, transferLicenseDevice, activateProgramLicense, installerManifestFor, programPurchasePrice, listTenantProgramInvoices, updateStorefrontSettings, getPublicStorefrontSettings, addStoreTestimonial, removeStoreTestimonial, LICENSE_TRANSFER_LIMIT, StorefrontError, STORE_CATEGORIES, TRIAL_DAYS, authorizeProgramDownload, publicProgram } from '../services/storefront.mjs';
+import { streamProgramInstaller } from '../services/programDownloads.mjs';
 
 export function registerStorefrontRoutes(app, ctx) {
   const { getBaseUrl, getClientIp, authorizeRequest, requireAiCompanyHq, activatePaidTransaction } = ctx;
@@ -72,6 +73,86 @@ app.post('/api/storefront/programs/:id/trial', (req, res) => {
   });
   writeStore(store);
   res.status(201).json({ ok: true, license });
+});
+
+
+// Wave 14B — permanent license-gated download link (stable per program).
+// Every request re-checks login + this tenant's license for THIS program
+// (trial/active, incl. the 7-day grace) and is audited, granted or denied.
+// The direct installer source (server file / external URL) is streamed
+// through here and never exposed to the customer.
+app.get('/api/storefront/programs/:id/download', async (req, res) => {
+  const store = readStore();
+  const programId = req.params.id;
+  const auditDownload = (authCtx, status, code, extra = {}) => recordAudit(store, {
+    organizationId: authCtx?.tenant?.id || 'unknown',
+    user: authCtx?.token ? authCtx.user : null,
+    action: status === 'success' ? 'storefront.program_downloaded' : 'storefront.program_download_denied',
+    entity: 'program_license',
+    entityId: extra.licenseId || programId,
+    summaryAr: status === 'success'
+      ? `تنزيل ${extra.programName || programId} (إصدار ${extra.version || '—'}) بترخيص صالح`
+      : `رفض تنزيل ${extra.programName || programId}: ${code}`,
+    summaryFr: status === 'success' ? `Téléchargement ${extra.programName || programId} (licence valide)` : `Téléchargement refusé ${extra.programName || programId} : ${code}`,
+    summaryEn: status === 'success' ? `Downloaded ${extra.programName || programId} (valid license)` : `Download denied for ${extra.programName || programId}: ${code}`,
+    details: { programId, code, ...extra },
+    ip: getClientIp(req),
+    status,
+  });
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) {
+    // Guest denial is durable in the append-only audit JSONL; the JSON
+    // store is not rewritten for unauthenticated hits.
+    auditDownload(authCtx, 'denied', 'login_required');
+    return res.status(401).json({ error: 'تنزيل البرنامج يتطلب تسجيل الدخول وترخيصًا صالحًا (401)', code: 'login_required', programId });
+  }
+  let granted;
+  try {
+    granted = authorizeProgramDownload(store, { programId, tenantId: authCtx.tenant.id });
+  } catch (err) {
+    if (err instanceof StorefrontError) {
+      const status = err.code === 'program_not_found' ? 404 : err.code === 'installer_not_published' ? 409 : 403;
+      const messages = {
+        program_not_found: 'البرنامج غير موجود (404)',
+        license_required: 'لا يوجد ترخيص لهذا البرنامج في حسابك — ابدأ تجربة أو اشترِ أولًا (403)',
+        license_expired: 'انتهى ترخيص هذا البرنامج (بعد مهلة السماح) — جدّد للتنزيل (403)',
+        installer_not_published: 'مثبّت هذا البرنامج لم يُنشر بعد — ترخيصك صالح وسيظهر التنزيل فور النشر (409)',
+      };
+      auditDownload(authCtx, 'denied', err.code, {
+        programName: err.program?.name || programId,
+        licenseId: err.license?.id || null,
+      });
+      writeStore(store);
+      return res.status(status).json({ error: messages[err.code] || err.message, code: err.code, programId, program: err.program || null });
+    }
+    throw err;
+  }
+  const { program, license, entitlement } = granted;
+  license.downloadCount = Number(license.downloadCount || 0) + 1;
+  license.lastDownloadAt = new Date().toISOString();
+  program.downloadCount = Number(program.downloadCount || 0) + 1;
+  auditDownload(authCtx, 'success', entitlement.state, {
+    programName: program.name,
+    licenseId: license.id,
+    version: program.version || null,
+    entitlementState: entitlement.state,
+    source: program.releaseFile?.storedName ? 'server' : 'external',
+    downloadCount: license.downloadCount,
+  });
+  writeStore(store);
+  try {
+    await streamProgramInstaller(req, res, program);
+  } catch (err) {
+    if (!res.headersSent) {
+      auditDownload(authCtx, 'denied', err instanceof StorefrontError ? err.code : 'download_failed', {
+        programName: program.name, licenseId: license.id,
+      });
+      writeStore(store);
+      return res.status(502).json({ error: 'تعذّر جلب ملف المثبّت حاليًا — حاول لاحقًا (502)', code: err instanceof StorefrontError ? err.code : 'download_failed', programId });
+    }
+    res.destroy();
+  }
 });
 
 // Wave 9B — customer account: my licenses (tenant-scoped), device link and

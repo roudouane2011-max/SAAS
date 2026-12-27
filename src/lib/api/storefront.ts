@@ -68,6 +68,29 @@ getStorefrontPrograms: () =>
     reqJson<{ ok: boolean; program: StoreProgram }>(`/api/storefront/owner/programs/${id}`, patch, 'PATCH'),
   issueOwnerLicense: (payload: { programId: string; tenantId: string; months?: number; deviceLabel?: string }) =>
     reqJson<{ ok: boolean; license: ProgramLicense; mode: string }>('/api/storefront/owner/licenses/issue', payload, 'POST'),
+  // Wave 14B — permanent gated download: authenticated fetch (the license is
+  // re-checked server-side on every request), saved via object URL.
+  downloadProgramInstaller: async (programId: string): Promise<{ blob: Blob; fileName: string }> => {
+    const res = await fetch(`/api/storefront/programs/${encodeURIComponent(programId)}/download`, { headers: buildHeaders() });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({} as { error?: string }));
+      throw new Error(body.error || `Download failed (${res.status})`);
+    }
+    const disposition = res.headers.get('content-disposition') || '';
+    const match = /filename="([^"]+)"/.exec(disposition);
+    return { blob: await res.blob(), fileName: match?.[1] || `${programId}-installer.exe` };
+  },
+  uploadOwnerRelease: (programId: string, file: File, version?: string) => {
+    const q = new URLSearchParams({ fileName: file.name });
+    if (version?.trim()) q.set('version', version.trim());
+    return fetch(`/api/storefront/owner/programs/${encodeURIComponent(programId)}/release?${q.toString()}`, {
+      method: 'POST',
+      headers: buildHeaders({ 'Content-Type': 'application/octet-stream' }),
+      body: file,
+    }).then((r) => handleJson<{ ok: boolean; program: StoreProgram; maxBytes: number }>(r));
+  },
+  deleteOwnerRelease: (programId: string) =>
+    reqJson<{ ok: boolean; program: StoreProgram }>(`/api/storefront/owner/programs/${encodeURIComponent(programId)}/release`, {}, 'DELETE'),
 
   // Phase 8I: cloud AI provider configuration (HQ; key is write-only).
   };

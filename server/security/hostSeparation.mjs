@@ -28,7 +28,7 @@ export const STOREFRONT_API_ALLOWLIST = [
   // Public catalog + customer licenses/downloads (owner routes excluded)
   /^\/api\/storefront\/programs$/,
   /^\/api\/storefront\/programs\/[^/]+$/,
-  /^\/api\/storefront\/programs\/[^/]+\/(installer|purchase|trial)$/,
+  /^\/api\/storefront\/programs\/[^/]+\/(installer|purchase|trial|download)$/,
   /^\/api\/storefront\/settings$/,
   /^\/api\/storefront\/my-licenses$/,
   /^\/api\/storefront\/my-invoices$/,

@@ -383,6 +383,7 @@ const ENTITLEMENT_WRITE_EXEMPT = [
   /^\/api\/billing\/checkout$/,
   /^\/api\/billing\/webhooks\//,
   /^\/api\/storefront\/programs\/[^/]+\/purchase$/,
+  /^\/api\/storefront\/programs\/[^/]+\/trial$/,
 ];
 const LIFECYCLE_BODY_KEYS = ['subscriptionStatus', 'subscriptionEndsAt', 'trialEndsAt', 'trialDays'];
 app.use('/api', (req, res, next) => {
@@ -584,15 +585,22 @@ function assertSameTenantOrHq(req, res, authCtx, record) {
   return true;
 }
 
+function appEntitlementLive(a, now = Date.now()) {
+  if (!a || a.status === 'cancelled' || a.status === 'expired' || a.status === 'suspended') return false;
+  const endsMs = Date.parse(a.endsAt || a.expiresAt || a.trialEndsAt || '');
+  // Wave 14B/10: full access through endsAt + 7-day grace, then read-only.
+  return !Number.isFinite(endsMs) || now <= endsMs + 7 * 86400000;
+}
+
 function getOrgApps(store, orgId) {
-  return (store.tenantAppSubscriptions || []).filter((a) => a.organizationId === orgId && a.status !== 'cancelled');
+  return (store.tenantAppSubscriptions || []).filter((a) => a.organizationId === orgId && appEntitlementLive(a));
 }
 
 function isOrgAppEnabled(store, orgId, appId) {
   const sub = (store.tenantAppSubscriptions || []).find(
-    (a) => a.organizationId === orgId && a.appId === appId && a.status !== 'cancelled'
+    (a) => a.organizationId === orgId && a.appId === appId
   );
-  return Boolean(sub);
+  return appEntitlementLive(sub);
 }
 
 function assertAppProvisioned(req, res, store, authCtx, appId) {
@@ -691,6 +699,8 @@ function buildOrgOverview(store, authCtx) {
 }
 
 function buildHydratedResponse(store, authCtx, req) {
+  // Wave 14B: same-named program apps/entitlements are present in state.
+  if (ensureStorefrontStore(store)) writeStore(store);
   const tenantId = authCtx.tenant.id;
   const isHq = tenantId === 'tnt-founder';
   const settings = getTenantSettings(store, tenantId);

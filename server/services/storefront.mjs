@@ -20,12 +20,34 @@
 
 import { issueOfflineLicense, OFFLINE_GRACE_DAYS } from '../sync/offlineLicense.mjs';
 import { normalizeAlgerianPhone } from './launchCenter.mjs';
+import { deriveEntitlement, ENTITLEMENT_GRACE_DAYS_DEFAULT } from '../core/entitlement.mjs';
 
 export const TRIAL_DAYS = 14;
 /* Wave 9B: device transfers per license are capped to protect the license
    (the approved model: "عدد مرات النقل مضبوط لحماية الترخيص"). */
 export const LICENSE_TRANSFER_LIMIT = 3;
 export const STORE_CATEGORIES = ['تجارة', 'صحة', 'تجهيز وبناء', 'ترفيه'];
+
+/**
+ * Wave 14B — explicit catalog → platform mapping (single source).
+ * Every storefront program is the SAME named platform app/entitlement:
+ * trial, manual issue and paid purchase all open/extend the matching
+ * tenantAppSubscriptions row, so the customer account, marketplace and
+ * download gate read one entitlement instead of parallel guesses.
+ */
+export const PROGRAM_PLATFORM_MAP = {
+  phonepro: { platformAppId: 'app-phonepro', sectorKey: 'phones_repair', shopVertical: 'phones_repair', launchTab: 'retail', entitlementKey: 'program:phonepro' },
+  smartstore: { platformAppId: 'app-smartstore', sectorKey: 'grocery', shopVertical: 'grocery', launchTab: 'retail', entitlementKey: 'program:smartstore' },
+  quincaillerie: { platformAppId: 'app-quincaillerie', sectorKey: 'hardware', shopVertical: 'hardware', launchTab: 'retail', entitlementKey: 'program:quincaillerie' },
+  clinicpro: { platformAppId: 'app-clinicpro', sectorKey: 'clinics', shopVertical: null, launchTab: 'clinics', entitlementKey: 'program:clinicpro' },
+  electro: { platformAppId: 'app-electro', sectorKey: 'furniture_decor', shopVertical: 'furniture_decor', launchTab: 'retail', entitlementKey: 'program:electro' },
+  fashion: { platformAppId: 'app-fashion', sectorKey: 'clothing', shopVertical: 'clothing', launchTab: 'retail', entitlementKey: 'program:fashion' },
+  gaming: { platformAppId: 'app-gaming', sectorKey: 'gaming', shopVertical: null, launchTab: 'gaming', entitlementKey: 'program:gaming' },
+};
+export const PROGRAM_DOWNLOAD_GRACE_DAYS = ENTITLEMENT_GRACE_DAYS_DEFAULT;
+export function programDownloadPath(programId) {
+  return `/api/storefront/programs/${encodeURIComponent(programId)}/download`;
+}
 
 export class StorefrontError extends Error {
   constructor(code, message) {
@@ -102,6 +124,251 @@ export const STORE_PROGRAM_SEEDS = [
   },
 ];
 
+
+function setIfChanged(obj, key, value) {
+  if (JSON.stringify(obj[key] ?? null) === JSON.stringify(value ?? null)) return false;
+  obj[key] = value;
+  return true;
+}
+
+export function programMapping(programId) {
+  return PROGRAM_PLATFORM_MAP[programId] || null;
+}
+
+function applyProgramMapping(program) {
+  const map = programMapping(program.id);
+  if (!map) return false;
+  let changed = false;
+  for (const [k, v] of Object.entries(map)) changed = setIfChanged(program, k, v) || changed;
+  changed = setIfChanged(program, 'downloadPath', programDownloadPath(program.id)) || changed;
+  return changed;
+}
+
+export function installerAvailable(program) {
+  return Boolean(program?.installerSha256 && (program.installerUrl || program.releaseFile?.storedName));
+}
+
+/** Public/customer shape: the direct installer source NEVER leaves the server. */
+export function publicProgram(program, { owner = false } = {}) {
+  if (!program) return null;
+  const map = programMapping(program.id) || {};
+  const out = { ...program, ...map, downloadPath: programDownloadPath(program.id), installerAvailable: installerAvailable(program) };
+  if (!owner) delete out.installerUrl;
+  if (out.releaseFile) {
+    const { storedName, ...rest } = out.releaseFile;
+    out.releaseFile = rest;
+  }
+  return out;
+}
+
+function platformAppSeed(program) {
+  const map = programMapping(program.id);
+  return {
+    id: map.platformAppId,
+    slug: program.id,
+    name: program.name,
+    nameAr: program.name,
+    nameFr: program.name,
+    nameEn: program.name,
+    taglineAr: program.activityAr,
+    taglineFr: program.activityEn,
+    taglineEn: program.activityEn,
+    descriptionAr: program.descAr,
+    descriptionFr: program.descEn,
+    descriptionEn: program.descEn,
+    category: program.id === 'clinicpro' ? 'healthcare' : 'retail',
+    version: program.version || '1.0.0',
+    status: 'available',
+    isFlagship: false,
+    monthlyPriceUsd: 0,
+    yearlyPriceUsd: 0,
+    priceDzd: program.priceDzd,
+    sample: program.sample !== false,
+    trialDays: TRIAL_DAYS,
+    launchTab: map.launchTab,
+    programId: program.id,
+    storeProgramId: program.id,
+    sectorKey: map.sectorKey,
+    shopVertical: map.shopVertical,
+    entitlementKey: map.entitlementKey,
+    downloadPath: programDownloadPath(program.id),
+    supportedModules: [{ id: map.sectorKey, labelAr: program.activityAr, labelFr: program.activityEn, labelEn: program.activityEn, defaultOn: true }],
+  };
+}
+
+/**
+ * Append-only platform catalog seed: adds the seven same-named program
+ * apps when missing and fills linkage fields when absent. Owner edits to
+ * price/version on the store program are derived into the app row; no
+ * other existing app record is overwritten.
+ */
+export function ensureProgramPlatformCatalog(store) {
+  if (!Array.isArray(store.appsCatalog)) store.appsCatalog = [];
+  if (!Array.isArray(store.tenantAppSubscriptions)) store.tenantAppSubscriptions = [];
+  let changed = false;
+  for (const program of store.storePrograms || []) {
+    if (!programMapping(program.id)) continue;
+    changed = applyProgramMapping(program) || changed;
+    const seed = platformAppSeed(program);
+    let app = store.appsCatalog.find((a) => a.id === seed.id);
+    if (!app) {
+      store.appsCatalog.push(seed);
+      changed = true;
+      continue;
+    }
+    for (const key of ['name', 'programId', 'storeProgramId', 'sectorKey', 'shopVertical', 'entitlementKey', 'downloadPath', 'launchTab']) {
+      if (app[key] === undefined || app[key] === null) changed = setIfChanged(app, key, seed[key]) || changed;
+    }
+    // Derived mirrors of the owner-edited store program (same name/version/price).
+    for (const key of ['nameAr', 'nameFr', 'nameEn', 'version', 'priceDzd', 'sample']) {
+      changed = setIfChanged(app, key, seed[key]) || changed;
+    }
+  }
+  return changed;
+}
+
+export function licenseEntitlementState(license, now = Date.now()) {
+  if (!license || !['trial', 'active'].includes(license.status)) {
+    return { state: 'readonly', access: 'readonly', endsAt: license?.endsAt || null, daysRemaining: 0, graceDaysRemaining: 0 };
+  }
+  const d = deriveEntitlement({ endsAt: license.endsAt, now, graceDays: PROGRAM_DOWNLOAD_GRACE_DAYS });
+  return { ...d, access: d.state === 'active' || d.state === 'grace' ? 'full' : 'readonly' };
+}
+
+/**
+ * Open/extend the platform entitlement for one program license. This is
+ * the ONLY writer of program tenantAppSubscriptions rows; marketplace
+ * provisioning cannot mint them (see marketplace route guard).
+ */
+export function syncProgramEntitlement(store, license, { now = Date.now() } = {}) {
+  if (!license?.tenantId || !programMapping(license.programId)) return null;
+  ensureProgramPlatformCatalog(store);
+  const map = programMapping(license.programId);
+  const program = (store.storePrograms || []).find((x) => x.id === license.programId) || {};
+  const ent = licenseEntitlementState(license, now);
+  let sub = store.tenantAppSubscriptions.find(
+    (x) => x.organizationId === license.tenantId && x.appId === map.platformAppId
+  );
+  if (!sub) {
+    sub = {
+      id: `tapp-${license.tenantId}-${license.programId}`,
+      organizationId: license.tenantId,
+      appId: map.platformAppId,
+      enabledModules: [map.sectorKey],
+      customFields: [],
+      isolationTier: 'shared_rls',
+      provisionedAt: (license.startedAt || license.createdAt || new Date(now).toISOString()).slice(0, 10),
+    };
+    store.tenantAppSubscriptions.push(sub);
+  }
+  const desired = {
+    status: ent.state === 'readonly' ? 'expired' : license.status,
+    entitlementState: ent.state,
+    access: ent.access,
+    version: program.version || sub.version || '1.0.0',
+    programId: license.programId,
+    storeProgramId: license.programId,
+    programName: program.name || license.programId,
+    licenseId: license.id,
+    entitlementKey: map.entitlementKey,
+    sectorKey: map.sectorKey,
+    shopVertical: map.shopVertical,
+    launchTab: map.launchTab,
+    downloadPath: programDownloadPath(license.programId),
+    source: license.source || null,
+    startsAt: license.startedAt || license.createdAt || null,
+    endsAt: license.endsAt || null,
+    expiresAt: license.endsAt || null,
+    trialEndsAt: license.status === 'trial' ? license.endsAt || null : null,
+    graceDays: PROGRAM_DOWNLOAD_GRACE_DAYS,
+    graceDaysRemaining: ent.graceDaysRemaining,
+  };
+  let changed = false;
+  for (const [k, v] of Object.entries(desired)) changed = setIfChanged(sub, k, v) || changed;
+  if (!Array.isArray(sub.enabledModules) || sub.enabledModules.length === 0) {
+    sub.enabledModules = [map.sectorKey];
+    changed = true;
+  }
+  if (changed) sub.updatedAt = new Date(now).toISOString();
+  // Stamp the linkage back onto the license itself (same name everywhere).
+  license.platformAppId = map.platformAppId;
+  license.entitlementKey = map.entitlementKey;
+  license.sectorKey = map.sectorKey;
+  license.shopVertical = map.shopVertical;
+  license.programName = program.name || license.programId;
+  return sub;
+}
+
+function syncAllProgramEntitlements(store) {
+  const before = JSON.stringify(store.tenantAppSubscriptions || []);
+  const latest = new Map();
+  for (const license of store.programLicenses || []) {
+    if (!license.tenantId || !programMapping(license.programId)) continue;
+    const key = `${license.tenantId}:${license.programId}`;
+    const prev = latest.get(key);
+    const score = (l) => Math.max(Date.parse(l.endsAt || 0) || 0, Date.parse(l.createdAt || 0) || 0);
+    if (!prev || score(license) >= score(prev)) latest.set(key, license);
+  }
+  for (const license of latest.values()) syncProgramEntitlement(store, license);
+  return JSON.stringify(store.tenantAppSubscriptions || []) !== before;
+}
+
+/**
+ * Download gate (Wave 14B): a signed-in tenant may download only while its
+ * own license for THIS program is trial/active, including the Wave 10
+ * 7-day grace; past grace (read-only) or without a license it refuses.
+ */
+export function authorizeProgramDownload(store, { programId, tenantId, now = Date.now() } = {}) {
+  ensureStorefrontStore(store);
+  const program = store.storePrograms.find((x) => x.id === programId && x.status !== 'archived');
+  if (!program) throw new StorefrontError('program_not_found', `Unknown program: ${programId}`);
+  const mine = store.programLicenses
+    .filter((l) => l.programId === programId && l.tenantId === tenantId)
+    .sort((a, b) => (Date.parse(b.endsAt || 0) || 0) - (Date.parse(a.endsAt || 0) || 0));
+  const license = mine.find((l) => licenseEntitlementState(l, now).access === 'full') || null;
+  if (!license) {
+    const err = new StorefrontError(mine.length ? 'license_expired' : 'license_required',
+      mine.length ? `License for ${program.name} expired (past grace)` : `No license for ${program.name} in this account`);
+    err.program = publicProgram(program);
+    throw err;
+  }
+  if (!installerAvailable(program)) {
+    const err = new StorefrontError('installer_not_published', `Installer for ${program.name} is not published yet`);
+    err.program = publicProgram(program);
+    err.license = license;
+    throw err;
+  }
+  return { program, license, entitlement: licenseEntitlementState(license, now) };
+}
+
+export function publishProgramRelease(store, { programId, fileName, storedName, sizeBytes, sha256, version = null } = {}) {
+  ensureStorefrontStore(store);
+  const program = store.storePrograms.find((x) => x.id === programId && x.status !== 'archived');
+  if (!program) throw new StorefrontError('program_not_found', `Unknown program: ${programId}`);
+  const now = new Date().toISOString();
+  program.releaseFile = { fileName, storedName, sizeBytes, sha256, uploadedAt: now, version: version || program.version || null };
+  program.installerSha256 = sha256;
+  program.installerSizeMb = Math.round((sizeBytes / 1048576) * 10) / 10;
+  if (version) program.version = String(version).trim().slice(0, 30);
+  program.installerPublishedAt = now;
+  program.updatedAt = now;
+  ensureProgramPlatformCatalog(store);
+  return program;
+}
+
+export function clearProgramRelease(store, programId) {
+  ensureStorefrontStore(store);
+  const program = store.storePrograms.find((x) => x.id === programId);
+  if (!program) throw new StorefrontError('program_not_found', `Unknown program: ${programId}`);
+  const old = program.releaseFile || null;
+  program.releaseFile = null;
+  program.installerSha256 = null;
+  program.installerSizeMb = null;
+  program.installerPublishedAt = null;
+  program.updatedAt = new Date().toISOString();
+  return { program, old };
+}
+
 export function ensureStorefrontStore(store) {
   let seededNow = false;
   if (!Array.isArray(store.storePrograms)) store.storePrograms = [];
@@ -124,6 +391,11 @@ export function ensureStorefrontStore(store) {
       }
     }
   }
+  // Wave 14B: same-named platform apps + entitlement backfill for every
+  // existing license (append-only; owner price/version/installer edits and
+  // sample prices are never overwritten).
+  if (ensureProgramPlatformCatalog(store)) seededNow = true;
+  if (syncAllProgramEntitlements(store)) seededNow = true;
   // Wave 9F: human sales channel settings + owner-curated testimonials
   // (lazy defaults — empty channel stays hidden until the owner sets it).
   if (!store.storefrontSettings || typeof store.storefrontSettings !== 'object') {
@@ -154,18 +426,18 @@ export function ensureStorefrontStore(store) {
   return seededNow;
 }
 
-export function listStorefrontPrograms(store) {
+export function listStorefrontPrograms(store, { owner = false } = {}) {
   ensureStorefrontStore(store);
   return [...store.storePrograms]
     .filter((p) => p.status !== 'archived')
     .sort((a, b) => (a.sortOrder || 99) - (b.sortOrder || 99))
-    .map((p) => ({ ...p }));
+    .map((p) => publicProgram(p, { owner }));
 }
 
 export function getStorefrontProgram(store, id) {
   ensureStorefrontStore(store);
   const program = store.storePrograms.find((p) => p.id === id && p.status !== 'archived');
-  return program ? { ...program } : null;
+  return program ? publicProgram(program) : null;
 }
 
 /**
@@ -236,6 +508,7 @@ export function startProgramTrial(store, { programId, tenantId, userEmail = '', 
     verdict.exception.consumedAt = new Date(now).toISOString();
     grant.exceptionGrantId = verdict.exception.id;
   }
+  syncProgramEntitlement(store, license, { now });
   return license;
 }
 
@@ -269,7 +542,27 @@ export function listTenantLicenses(store, tenantId) {
       lastActivatedAt: l.lastActivatedAt || null,
       activationCount: Number(l.activationCount || 0),
       transferCount: Number(l.transferCount || 0),
-      program: byId.get(l.programId) ? { ...byId.get(l.programId) } : null,
+      program: byId.get(l.programId) ? publicProgram(byId.get(l.programId)) : null,
+      programName: byId.get(l.programId)?.name || l.programId,
+      entitlement: (() => {
+        const map = programMapping(l.programId) || {};
+        const ent = licenseEntitlementState(l, now);
+        return {
+          key: map.entitlementKey || null,
+          platformAppId: map.platformAppId || null,
+          sectorKey: map.sectorKey || null,
+          shopVertical: map.shopVertical ?? null,
+          launchTab: map.launchTab || null,
+          state: ent.state,
+          access: ent.access,
+          endsAt: l.endsAt || null,
+          graceDays: PROGRAM_DOWNLOAD_GRACE_DAYS,
+          graceDaysRemaining: ent.graceDaysRemaining,
+          downloadPath: programDownloadPath(l.programId),
+          downloadAllowed: ent.access === 'full' && installerAvailable(byId.get(l.programId)),
+          licenseValid: ent.access === 'full',
+        };
+      })(),
       effectiveStatus: effectiveLicenseStatus(l, now),
       daysRemaining: licenseDaysRemaining(l, now),
     }));
@@ -344,7 +637,7 @@ export function updateStoreProgram(store, programId, patch = {}) {
     const v = String(patch.installerUrl).trim();
     if (v === '') {
       program.installerUrl = null;
-      program.installerPublishedAt = null;
+      if (!program.releaseFile?.storedName) program.installerPublishedAt = null;
     } else {
       let parsed = null;
       try { parsed = new URL(v); } catch { parsed = null; }
@@ -361,7 +654,7 @@ export function updateStoreProgram(store, programId, patch = {}) {
       program.installerSizeMb = Math.round(n * 10) / 10;
     }
   }
-  if (program.installerSha256 && program.installerUrl && !program.installerPublishedAt) {
+  if (installerAvailable(program) && !program.installerPublishedAt) {
     program.installerPublishedAt = new Date().toISOString();
   }
   program.updatedAt = new Date().toISOString();
@@ -388,6 +681,7 @@ export function issueManualLicense(store, { programId, tenantId, userEmail = '',
   if (liveActive) {
     liveActive.endsAt = new Date(Date.parse(liveActive.endsAt) + spanMs).toISOString();
     liveActive.source = 'owner-issued-cash';
+    syncProgramEntitlement(store, liveActive, { now });
     return { license: liveActive, mode: 'extended' };
   }
   const liveTrial = mine.find((l) => l.status === 'trial');
@@ -400,6 +694,7 @@ export function issueManualLicense(store, { programId, tenantId, userEmail = '',
       liveTrial.deviceLabel = String(deviceLabel).trim() || null;
       if (liveTrial.deviceLabel) liveTrial.deviceBoundAt = new Date(now).toISOString();
     }
+    syncProgramEntitlement(store, liveTrial, { now });
     return { license: liveTrial, mode: 'converted' };
   }
   const license = {
@@ -421,6 +716,7 @@ export function issueManualLicense(store, { programId, tenantId, userEmail = '',
     createdAt: new Date(now).toISOString(),
   };
   store.programLicenses.unshift(license);
+  syncProgramEntitlement(store, license, { now });
   return { license, mode: 'created' };
 }
 
@@ -505,7 +801,7 @@ export function summarizeOwnerLicensing(store) {
     expiringTrials,
     customers: rows,
     recentPayments,
-    programs: listStorefrontPrograms(store),
+    programs: listStorefrontPrograms(store, { owner: true }),
   };
 }
 
@@ -615,14 +911,20 @@ export function installerManifestFor(store, programId) {
   ensureStorefrontStore(store);
   const program = store.storePrograms.find((p) => p.id === programId && p.status !== 'archived');
   if (!program) throw new StorefrontError('program_not_found', `Unknown program: ${programId}`);
-  const available = Boolean(program.installerSha256 && program.installerUrl);
+  const available = installerAvailable(program);
   return {
     programId: program.id,
     name: program.name,
     version: program.version || null,
     available,
     sha256: program.installerSha256 || null,
-    url: program.installerUrl || null,
+    // Wave 14B: permanent gated link — the direct source URL is never exposed.
+    url: programDownloadPath(program.id),
+    downloadPath: programDownloadPath(program.id),
+    requiresLicense: true,
+    graceDays: PROGRAM_DOWNLOAD_GRACE_DAYS,
+    source: program.releaseFile?.storedName ? 'server' : program.installerUrl ? 'external' : null,
+    fileName: program.releaseFile?.fileName || null,
     sizeMb: program.installerSizeMb || null,
     publishedAt: program.installerPublishedAt || null,
     integrity: 'sha256',
@@ -703,6 +1005,7 @@ export function activateProgramPurchase(store, tx) {
   license.lastInvoiceNo = tx.invoiceNo || null;
   license.purchasedAt = new Date(now).toISOString();
   license.purchaseCount = Number(license.purchaseCount || 0) + 1;
+  syncProgramEntitlement(store, license, { now });
   return { license, mode, months };
 }
 
