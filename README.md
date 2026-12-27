@@ -47,7 +47,7 @@ The platform ships as a **web app (PWA)**, an optional **Windows desktop shell (
 - Strict **multi-tenant isolation** enforced server-side on every route (`403` on cross-tenant access), multi-organization membership, and multi-branch support
 - **RBAC** — 7 roles × 13 permissions, an append-only **audit log**, and a full subscription lifecycle (`trial → active → suspended (402 read-only)`)
 - **Entitlement engine** — paid/trial derivation, permanent trial registry (account + phone + device), and HQ grant/enforce controls
-- **Dual interface** — public storefront on the apex domain (products, pricing, trials) and the private control plane on `cloud.*`, from one deployment (Wave 14A)
+- **Dual interface** — animated public storefront on the apex domain (cinematic program showcase, real screenshots, trials) and the private control plane on `cloud.*`, from one deployment (Waves 14A/14D)
 - Country-ready legal identity (`NIF / RC / NIS / AI / TVA`), timezone and tax configuration for `DZ / MA / TN / FR / AE / US`
 
 ### 🛒 App Marketplace & Licensing

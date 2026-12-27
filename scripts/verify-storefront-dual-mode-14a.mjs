@@ -37,11 +37,11 @@ const app = read('src/App.tsx');
 assert(app.includes("getCurrentHostMode()"), 'App computes host mode');
 assert(app.includes("hostMode === 'storefront' && !forcePlatform"), 'storefront renders only for guests until forced');
 assert(app.includes('<StorefrontView'), 'App renders StorefrontView for storefront guests');
-assert(app.includes('setForcePlatform(true)'), 'enter-platform crossover wired (login gate remains the auth path)');
+assert(app.includes('enterPlatformFromStore') && app.includes('setForcePlatform(true)'), 'enter-platform crossover wired (login gate remains the auth path)');
 const storefront = read('src/components/storefront/StorefrontView.tsx');
 assert(storefront.includes('api.getStorefrontPrograms()'), 'storefront reads the public programs catalog');
 assert(storefront.includes('api.getStorefrontSettings()'), 'storefront reads public settings/testimonials');
-assert(storefront.includes("from '../organization/PricingView'") && storefront.includes('<PricingView'), 'public pricing engine embedded (Phase 8K reuse)');
+assert(storefront.includes('sf-catalog-grid') && storefront.includes('sf-filter'), 'animated catalog with category filters (approved model 2026-12-27)');
 assert(storefront.includes('onEnterPlatform'), 'storefront CTAs cross over to platform login');
 
 console.log('\n3. Live public flows (no credentials)');

@@ -47,7 +47,10 @@ import { getCurrentHostMode } from './lib/hostMode';
 
 export default function App() {
   const [state, setState] = useState<AppState | null>(null);
-  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const [activeTab, setActiveTab] = useState<NavTab>(() => {
+    try { return sessionStorage.getItem('elgolea-store-program') ? 'dev_store' : 'dashboard'; }
+    catch { return 'dashboard'; }
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [memberModalOpen, setMemberModalOpen] = useState(false);
   // Phase 8S — Day/Light (نهاري) vs Night/Dark (ليلي) interface mode.
@@ -78,6 +81,16 @@ export default function App() {
   // storefront to guests; everyone else lands on the platform (ADR-049).
   const hostMode = getCurrentHostMode();
   const [forcePlatform, setForcePlatform] = useState(false);
+  // Animated storefront (2026-12-27): trial CTAs carry the chosen program
+  // through the login gate (sessionStorage survives the gate reload) and
+  // land the customer on that program inside DevStoreView.
+  const enterPlatformFromStore = (programId?: string) => {
+    if (programId) {
+      try { sessionStorage.setItem('elgolea-store-program', programId); } catch { /* storage unavailable */ }
+      setActiveTab('dev_store');
+    }
+    setForcePlatform(true);
+  };
   // Phase 8T: sign-in gate shown when boot is rejected (production mode
   // disables the instant-demo fallback, so /api/state answers 401).
   const [gateEmail, setGateEmail] = useState('');
@@ -311,7 +324,7 @@ export default function App() {
         <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-sm" style={{ color: 'var(--text-muted)' }}>جارٍ تحميل المتجر…</div>}>
           <StorefrontView
             lang="ar"
-            onEnterPlatform={() => setForcePlatform(true)}
+            onEnterPlatform={enterPlatformFromStore}
             onToast={showToast}
           />
         </Suspense>
@@ -364,7 +377,7 @@ export default function App() {
       <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-sm" style={{ color: 'var(--text-muted)' }}>جارٍ تحميل المتجر…</div>}>
         <StorefrontView
           lang={state.settings.language}
-          onEnterPlatform={() => setForcePlatform(true)}
+          onEnterPlatform={enterPlatformFromStore}
           onToast={showToast}
         />
       </Suspense>

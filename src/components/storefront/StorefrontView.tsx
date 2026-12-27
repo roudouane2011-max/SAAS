@@ -1,38 +1,259 @@
-// Public storefront — approved model (owner, 2026-12-26): borderless
-// full-screen Hero showcasing each program with its real screenshot and
-// features, light ivory + restrained gold, Almarai, RTL-first. Served on
-// apex/www and /store; guests browse with NO account, trial/purchase cross
-// to the platform gate. Data: /api/storefront/programs + settings.
-import { useEffect, useMemo, useState } from 'react';
-import { Crown, Download, KeyRound, ShieldCheck, MessageCircle, Phone, CheckCircle2, MonitorSmartphone } from 'lucide-react';
+// Public storefront — owner-approved animated model (2026-12-27), applied
+// literally: cinematic dark/gold, borderless full-screen Hero showcasing
+// each program with its real screenshot + features, autoplay showcase with
+// progress tabs, living background (particles/orbs/beams), marquee, trust
+// band, filterable catalog, animated steps, FAQ, help band, legal footer.
+// Data is the live public catalog only (/api/storefront/programs+settings);
+// prices/features are never hardcoded. Guests browse with NO account;
+// trial CTAs carry the chosen program into the platform gate.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Smartphone, ShoppingCart, Wrench, Stethoscope, Sofa, Shirt, BookOpen, MonitorSmartphone,
+  Check, ChevronLeft, ChevronRight, Pause, Play, MessageCircle, Phone, Download, KeyRound,
+  ShieldCheck, CreditCard, RefreshCw, Headphones, BadgeCheck, Plus, Sparkles, Star,
+} from 'lucide-react';
 import type { Language, StoreProgram, StorefrontPublicSettings } from '../../types';
 import { t } from '../../lib/i18n';
 import { api } from '../../lib/api';
-import { PricingView } from '../organization/PricingView';
+import './StorefrontView.css';
 
 interface Props {
   lang: Language;
-  onEnterPlatform: () => void;
+  onEnterPlatform: (programId?: string) => void;
   onToast: (msg: string) => void;
 }
 
-const fmtDzd = (n: number) => Number(n || 0).toLocaleString('en-US');
-// Real program screenshots shipped in public/store-shots/<id>.png; a program
-// without a safe screenshot falls back to a drawn panel, never a fake shot.
-const SHOT_IDS = new Set(['phonepro', 'smartstore', 'quincaillerie', 'clinicpro', 'librairie', 'electromeuble']);
+const AUTOPLAY_MS = 6800;
+const EXIT_MS = 310;
+const fmtDzd = (n: number) => Math.round(Number(n || 0)).toLocaleString('en-US');
 
-const IVORY = '#faf8f3';
-const INK = '#10131a';
-const GOLD = '#b38720';
+// Real program screenshots shipped in public/store-shots/<file>.png.
+// Only programs with a safe real screenshot map here; the rest render an
+// honest drawn panel, never a fake shot.
+const SHOTS: Record<string, string> = {
+  phonepro: '/store-shots/phonepro.png',
+  smartstore: '/store-shots/smartstore.png',
+  quincaillerie: '/store-shots/quincaillerie.png',
+  clinicpro: '/store-shots/clinicpro.png',
+  librairie: '/store-shots/librairie.png',
+};
+const ACCENTS: Record<string, string> = {
+  phonepro: '#d4af37',
+  smartstore: '#3ecf8e',
+  quincaillerie: '#e8933c',
+  clinicpro: '#4cc3c7',
+  electro: '#b18cff',
+  electromeuble: '#b18cff',
+  fashion: '#ff7ab6',
+  librairie: '#6ea8ff',
+};
+const accentOf = (p: StoreProgram) => ACCENTS[p.id] || '#d4af37';
+
+function ProgramIcon({ program, size = 26 }: { program: StoreProgram; size?: number }) {
+  const props = { width: size, height: size };
+  switch (program.icon || program.id) {
+    case 'phone': case 'phonepro': return <Smartphone {...props} />;
+    case 'cart': case 'smartstore': return <ShoppingCart {...props} />;
+    case 'wrench': case 'quincaillerie': return <Wrench {...props} />;
+    case 'clinic': case 'clinicpro': return <Stethoscope {...props} />;
+    case 'sofa': case 'electro': case 'electromeuble': return <Sofa {...props} />;
+    case 'shirt': case 'fashion': return <Shirt {...props} />;
+    case 'book': case 'librairie': return <BookOpen {...props} />;
+    default: return <MonitorSmartphone {...props} />;
+  }
+}
+
+function useReducedMotion() {
+  const [reduced, setReduced] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = () => setReduced(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return reduced;
+}
+
+function useCountUp(value: number, resetKey: string, reduced: boolean) {
+  const [shown, setShown] = useState(reduced ? value : 0);
+  useEffect(() => {
+    if (reduced) { setShown(value); return; }
+    let raf = 0;
+    const t0 = performance.now();
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - t0) / 1100);
+      setShown(Math.round(value * (1 - Math.pow(1 - p, 3))));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value, resetKey, reduced]);
+  return shown;
+}
+
+/** Scroll-reveal wrapper: rises once when it enters the viewport. */
+function Reveal({ children, className = '', delay = 0, variant = '' }: {
+  children: React.ReactNode; className?: string; delay?: number; variant?: string;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [inView, setInView] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      (entries) => { if (entries[0].isIntersecting) { setInView(true); io.disconnect(); } },
+      { threshold: 0.14, rootMargin: '0px 0px -6% 0px' },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  return (
+    <div ref={ref} className={`sf-reveal ${variant} ${inView ? 'is-in' : ''} ${className}`}
+      style={{ '--d': `${delay}s` } as React.CSSProperties}>
+      {children}
+    </div>
+  );
+}
+
+/** Connected-particle canvas; color lerps toward the active program accent. */
+function Particles({ accent, reduced }: { accent: string; reduced: boolean }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const accentRef = useRef(accent);
+  accentRef.current = accent;
+
+  useEffect(() => {
+    if (reduced) return;
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    let raf = 0;
+    let running = true;
+    let visible = true;
+    let pts: { x: number; y: number; vx: number; vy: number; r: number }[] = [];
+    let color = [212, 175, 55];
+    const hexToRgb = (hex: string) => {
+      const n = parseInt(hex.replace('#', ''), 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    };
+    const resize = () => {
+      const parent = canvas.parentElement;
+      if (!parent) return;
+      const dpr = Math.min(1.6, window.devicePixelRatio || 1);
+      const w = parent.clientWidth;
+      const h = parent.clientHeight;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      canvas.style.width = `${w}px`;
+      canvas.style.height = `${h}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const count = Math.max(34, Math.min(88, Math.round((w * h) / 26000)));
+      pts = Array.from({ length: count }, () => ({
+        x: Math.random() * w, y: Math.random() * h,
+        vx: (Math.random() - 0.5) * 0.32, vy: (Math.random() - 0.5) * 0.32,
+        r: 0.7 + Math.random() * 1.9,
+      }));
+    };
+    let resizeTimer = 0;
+    const onResize = () => { window.clearTimeout(resizeTimer); resizeTimer = window.setTimeout(resize, 180); };
+    const io = new IntersectionObserver((e) => { visible = e[0].isIntersecting; }, { threshold: 0.05 });
+    io.observe(canvas);
+    const draw = () => {
+      raf = requestAnimationFrame(draw);
+      if (!running || !visible || document.hidden) return;
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      const target = hexToRgb(accentRef.current);
+      color = color.map((c, i) => c + (target[i] - c) * 0.045);
+      const [r, g, b] = color.map(Math.round);
+      ctx.clearRect(0, 0, w, h);
+      for (const p of pts) {
+        p.x += p.vx; p.y += p.vy;
+        if (p.x < -4) p.x = w + 4; if (p.x > w + 4) p.x = -4;
+        if (p.y < -4) p.y = h + 4; if (p.y > h + 4) p.y = -4;
+      }
+      for (let i = 0; i < pts.length; i++) {
+        for (let j = i + 1; j < pts.length; j++) {
+          const dx = pts[i].x - pts[j].x;
+          const dy = pts[i].y - pts[j].y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < 110 * 110) {
+            const a = 0.13 * Math.pow(1 - Math.sqrt(d2) / 110, 2);
+            ctx.strokeStyle = `rgba(${r},${g},${b},${a.toFixed(3)})`;
+            ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(pts[i].x, pts[i].y); ctx.lineTo(pts[j].x, pts[j].y); ctx.stroke();
+          }
+        }
+      }
+      ctx.fillStyle = `rgba(${r},${g},${b},0.75)`;
+      for (const p of pts) { ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); }
+    };
+    resize();
+    raf = requestAnimationFrame(draw);
+    window.addEventListener('resize', onResize);
+    return () => {
+      running = false;
+      cancelAnimationFrame(raf);
+      io.disconnect();
+      window.removeEventListener('resize', onResize);
+      window.clearTimeout(resizeTimer);
+    };
+  }, [reduced]);
+
+  if (reduced) return null;
+  return <canvas ref={canvasRef} className="sf-particles" aria-hidden="true" />;
+}
+
+function FaqItem({ q, a, open, onToggle }: { q: string; a: string; open: boolean; onToggle: () => void }) {
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    setHeight(open ? (bodyRef.current?.scrollHeight || 0) : 0);
+  }, [open]);
+  return (
+    <div className={`sf-faq-item ${open ? 'is-open' : ''}`}>
+      <button type="button" className="sf-faq-q" onClick={onToggle} aria-expanded={open}>
+        <span>{q}</span>
+        <span className="sf-faq-plus"><Plus className="w-4 h-4" /></span>
+      </button>
+      <div className="sf-faq-a" style={{ height, opacity: open ? 1 : 0 }}>
+        <div ref={bodyRef} className="px-[22px] pb-5 text-[14.5px] leading-[1.95]" style={{ color: 'var(--sf-muted)' }}>{a}</div>
+      </div>
+    </div>
+  );
+}
 
 export function StorefrontView({ lang, onEnterPlatform, onToast }: Props) {
-  const tr = (ar: string, en: string, fr: string) => t(lang, ar, en, fr);
+  const tr = useCallback((ar: string, en: string, fr: string) => t(lang, ar, en, fr), [lang]);
+  const reduced = useReducedMotion();
   const [programs, setPrograms] = useState<StoreProgram[]>([]);
   const [trialDays, setTrialDays] = useState(14);
   const [settings, setSettings] = useState<StorefrontPublicSettings | null>(null);
   const [loadError, setLoadError] = useState(false);
-  const [activeId, setActiveId] = useState<string>('');
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [leaving, setLeaving] = useState(false);
+  const [manualPause, setManualPause] = useState(false);
+  const [hoverPause, setHoverPause] = useState(false);
+  const [focusPause, setFocusPause] = useState(false);
+  const [heroVisible, setHeroVisible] = useState(true);
+  const [progress, setProgress] = useState(0);
   const [shotOk, setShotOk] = useState<Record<string, boolean>>({});
+  const [category, setCategory] = useState('');
+  const [faqOpen, setFaqOpen] = useState<number | null>(0);
+  const [scrolled, setScrolled] = useState(false);
+  const [scrollPct, setScrollPct] = useState(0);
+  const [stepsIn, setStepsIn] = useState(false);
+
+  const heroRef = useRef<HTMLElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const watermarkRef = useRef<HTMLDivElement | null>(null);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const stepsRef = useRef<HTMLDivElement | null>(null);
+  const leavingRef = useRef(false);
+  const queuedRef = useRef<number | null>(null);
+  const exitTimerRef = useRef(0);
+  const elapsedRef = useRef(0);
+  const touchXRef = useRef<number | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -43,10 +264,8 @@ export function StorefrontView({ lang, onEnterPlatform, onToast }: Props) {
           api.getStorefrontSettings().catch(() => null),
         ]);
         if (!alive) return;
-        const list = progRes.programs || [];
-        setPrograms(list);
+        setPrograms(progRes.programs || []);
         setTrialDays(progRes.trialDays || 14);
-        if (list.length) setActiveId(list[0].id);
         if (setRes) setSettings(setRes.settings);
       } catch {
         if (alive) setLoadError(true);
@@ -55,171 +274,697 @@ export function StorefrontView({ lang, onEnterPlatform, onToast }: Props) {
     return () => { alive = false; };
   }, []);
 
-  const active = useMemo(() => programs.find((p) => p.id === activeId) || programs[0], [programs, activeId]);
+  const active = programs[activeIdx] || programs[0];
+  const accent = active ? accentOf(active) : '#d4af37';
+  const shownPrice = useCountUp(active?.priceDzd || 0, active?.id || '', reduced);
+  const categories = useMemo(() => [...new Set(programs.map((p) => p.category).filter(Boolean))], [programs]);
+  const filtered = useMemo(
+    () => (category ? programs.filter((p) => p.category === category) : programs),
+    [programs, category],
+  );
+
   const name = (p: StoreProgram) => (lang === 'ar' ? p.nameAr : p.name);
   const desc = (p: StoreProgram) => (lang === 'ar' ? p.descAr : p.descEn);
-  const feats = (p: StoreProgram) => (lang === 'ar' ? p.featsAr : p.featsEn);
-  const activity = (p: StoreProgram) => (lang === 'ar' ? (p as any).activityAr : (p as any).activityEn) || p.category;
+  const feats = (p: StoreProgram) => (lang === 'ar' ? p.featsAr : p.featsEn) || [];
+  const activity = (p: StoreProgram) => (lang === 'ar' ? p.activityAr : p.activityEn) || p.category;
+
+  const switchTo = useCallback((idx: number) => {
+    if (!programs.length) return;
+    const next = ((idx % programs.length) + programs.length) % programs.length;
+    elapsedRef.current = 0;
+    setProgress(0);
+    if (next === activeIdx) return;
+    if (leavingRef.current) { queuedRef.current = next; return; }
+    if (reduced) { setActiveIdx(next); return; }
+    leavingRef.current = true;
+    setLeaving(true);
+    exitTimerRef.current = window.setTimeout(() => {
+      leavingRef.current = false;
+      setLeaving(false);
+      setActiveIdx(next);
+      const queued = queuedRef.current;
+      queuedRef.current = null;
+      if (queued !== null && queued !== next) {
+        window.setTimeout(() => switchTo(queued), 60);
+      }
+    }, EXIT_MS);
+  }, [programs.length, activeIdx, reduced]);
+
+  useEffect(() => () => window.clearTimeout(exitTimerRef.current), []);
+
+  // Autoplay: rAF-driven so pause reasons freeze progress exactly.
+  const paused = reduced || manualPause || hoverPause || focusPause || !heroVisible || leaving;
+  useEffect(() => {
+    if (programs.length < 2) return;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      const dt = now - last;
+      last = now;
+      if (paused || document.hidden) return;
+      elapsedRef.current += dt;
+      setProgress(Math.min(1, elapsedRef.current / AUTOPLAY_MS));
+      if (elapsedRef.current >= AUTOPLAY_MS) {
+        elapsedRef.current = 0;
+        setProgress(0);
+        switchTo(activeIdx + 1);
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [programs.length, paused, activeIdx, switchTo]);
+
+  // Hero visibility (autoplay + particles pause off-screen).
+  useEffect(() => {
+    const el = heroRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver((e) => setHeroVisible(e[0].intersectionRatio > 0.12), { threshold: [0, 0.12, 0.5] });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  // Scroll progress + glass header.
+  useEffect(() => {
+    let raf = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const max = document.documentElement.scrollHeight - window.innerHeight;
+        setScrollPct(max > 0 ? Math.min(1, window.scrollY / max) : 0);
+        const heroH = heroRef.current?.clientHeight || window.innerHeight;
+        setScrolled(window.scrollY > heroH - 110);
+      });
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => { window.removeEventListener('scroll', onScroll); cancelAnimationFrame(raf); };
+  }, []);
+
+  // Steps line draw trigger.
+  useEffect(() => {
+    const el = stepsRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      (e) => { if (e[0].isIntersecting) { setStepsIn(true); io.disconnect(); } },
+      { threshold: 0.3 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [programs.length]);
+
+  // 3D tilt following the pointer across the Hero (fine pointers only).
+  const onHeroPointer = (e: React.PointerEvent) => {
+    if (reduced || e.pointerType !== 'mouse' || !heroRef.current) return;
+    const rect = heroRef.current.getBoundingClientRect();
+    const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
+    const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
+    const dirSign = lang === 'ar' ? 1 : -1;
+    if (panelRef.current) {
+      panelRef.current.style.transition = 'transform 0.18s ease-out';
+      panelRef.current.style.transform =
+        `rotateY(${(-nx * 7 * dirSign).toFixed(2)}deg) rotateX(${(ny * 5).toFixed(2)}deg) translate(${(-nx * 10).toFixed(1)}px, ${(-ny * 8).toFixed(1)}px)`;
+    }
+    if (watermarkRef.current) {
+      watermarkRef.current.style.translate = `${(nx * 22).toFixed(1)}px 0`;
+    }
+  };
+  const onHeroLeave = () => {
+    setHoverPause(false);
+    if (panelRef.current) {
+      panelRef.current.style.transition = 'transform 0.7s cubic-bezier(0.22,1,0.36,1)';
+      panelRef.current.style.transform = 'rotateY(0deg) rotateX(0deg) translate(0,0)';
+    }
+    if (watermarkRef.current) watermarkRef.current.style.translate = '0 0';
+  };
+
+  const onTabsKey = (e: React.KeyboardEvent) => {
+    if (!programs.length) return;
+    const rtl = lang === 'ar';
+    let next: number | null = null;
+    if (e.key === 'ArrowRight') next = activeIdx + (rtl ? -1 : 1);
+    else if (e.key === 'ArrowLeft') next = activeIdx + (rtl ? 1 : -1);
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = programs.length - 1;
+    if (next === null) return;
+    e.preventDefault();
+    const wrapped = ((next % programs.length) + programs.length) % programs.length;
+    switchTo(wrapped);
+    tabRefs.current[wrapped]?.focus();
+  };
+
+  const waLink = (text: string) =>
+    settings?.whatsappIntl ? `https://wa.me/${settings.whatsappIntl}?text=${encodeURIComponent(text)}` : null;
+  const enterWith = (p?: StoreProgram) => onEnterPlatform(p?.id);
+  const shotOf = (p: StoreProgram) => (SHOTS[p.id] && shotOk[p.id] !== false ? SHOTS[p.id] : null);
+
+  const trustItems = [
+    { icon: <BadgeCheck className="w-6 h-6" />, title: tr('ترخيص رسمي باسمك', 'Official license in your name', 'Licence officielle à votre nom'), body: tr('ترخيصك مسجل في حسابك ويرتبط بجهازك، تجدده وتنقله من نفس الحساب.', 'Your license lives in your account, bound to your device, renewable and transferable.', 'Votre licence est dans votre compte, liée à votre appareil.') },
+    { icon: <CreditCard className="w-6 h-6" />, title: tr('دفع جزائري آمن', 'Secure Algerian payment', 'Paiement algérien sécurisé'), body: tr('CIB والذهبية عبر Chargily، أو الدفع اليدوي عند التسطيب.', 'CIB & Edahabia via Chargily, or manual payment on installation.', 'CIB et Edahabia via Chargily, ou paiement manuel.') },
+    { icon: <RefreshCw className="w-6 h-6" />, title: tr('تحديثات مستمرة', 'Continuous updates', 'Mises à jour continues'), body: tr('برامج تتطور مع ملاحظات الزبائن، وإصدارات جديدة تصل حسابك.', 'Programs evolve with customer feedback; new versions reach your account.', 'Les programmes évoluent avec vos retours.') },
+    { icon: <Headphones className="w-6 h-6" />, title: tr('دعم عربي قريب', 'Close Arabic support', 'Support arabe proche'), body: tr('دعم بالعربية والدارجة من فريق جزائري يفهم نشاطك.', 'Support in Arabic and Darija from an Algerian team that knows your trade.', 'Support en arabe et darija par une équipe algérienne.') },
+  ];
+
+  const steps = [
+    { title: tr('نزّل وجرّب', 'Download & trial', 'Téléchargez & essayez'), body: tr(`تجربة مجانية ${trialDays} يومًا بكل الخصائص — بلا بطاقة بنكية وبلا التزام.`, `${trialDays}-day free trial with every feature — no card, no commitment.`, `Essai gratuit ${trialDays} jours, toutes fonctions — sans carte.`) },
+    { title: tr('اشترِ وفعّل', 'Buy & activate', 'Achetez & activez'), body: tr('ادفع بـCIB أو الذهبية أو يدويًا، ويُفعَّل ترخيصك فورًا على جهازك.', 'Pay by CIB, Edahabia or manually; your license activates instantly on your device.', 'Payez par CIB, Edahabia ou manuellement ; activation immédiate.') },
+    { title: tr('اعمل بأمان', 'Work safely', 'En sécurité'), body: tr('بياناتك تبقى عندك على جهازك، والبرنامج يعمل حتى دون اتصال.', 'Your data stays on your machine, and the program works even offline.', 'Vos données restent chez vous, même hors-ligne.') },
+  ];
+
+  const faqs = [
+    { q: tr('هل التجربة مجانية فعلًا؟', 'Is the trial really free?', "L'essai est-il vraiment gratuit ?"), a: tr(`نعم — ${trialDays} يومًا كاملة بكل الخصائص، دون بطاقة بنكية ودون التزام. جرّب على جهازك الحقيقي وبياناتك تبقى عندك.`, `Yes — a full ${trialDays} days with every feature, no card and no commitment. Try on your real machine; your data stays yours.`, `Oui — ${trialDays} jours complets, sans carte ni engagement.`) },
+    { q: tr('كيف أدفع بعد التجربة؟', 'How do I pay after the trial?', "Comment payer après l'essai ?"), a: tr('بـCIB أو الذهبية عبر Chargily مع تفعيل تلقائي، أو نقدًا عند التسطيب مع فريقنا فيُفعَّل ترخيصك يدويًا فور الدفع.', 'By CIB or Edahabia via Chargily with automatic activation, or cash on installation with manual activation on payment.', 'Par CIB ou Edahabia via Chargily, ou en espèces à l’installation.') },
+    { q: tr('هل يعمل البرنامج دون إنترنت؟', 'Does the program work offline?', 'Le programme fonctionne-t-il hors-ligne ?'), a: tr('نعم. بعد التفعيل يعمل محليًا على جهازك بسماح دون اتصال، ويتجدد الترخيص عند عودة الاتصال — محلك لا يتوقف بسبب الشبكة.', 'Yes. After activation it runs locally with an offline grace period and renews when you reconnect — your shop never stops for the network.', 'Oui. Après activation, il fonctionne localement et se renouvelle à la reconnexion.') },
+    { q: tr('هل بياناتي تبقى عندي؟', 'Does my data stay with me?', 'Mes données restent-elles chez moi ?'), a: tr('نعم، بيانات محلك على جهازك أنت. حسابك في المنصة يدير تراخيصك وأجهزتك فقط.', 'Yes — your shop data lives on your machine. Your platform account only manages licenses and devices.', 'Oui — vos données sont sur votre machine ; le compte gère licences et appareils.') },
+  ];
+
+  const cardSpotlight = (e: React.MouseEvent<HTMLElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.style.setProperty('--sf-mx', `${((e.clientX - rect.left) / rect.width) * 100}%`);
+    e.currentTarget.style.setProperty('--sf-my', `${((e.clientY - rect.top) / rect.height) * 100}%`);
+  };
 
   return (
-    <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="min-h-screen" style={{ background: IVORY, color: INK, fontFamily: "'Almarai','Cairo',system-ui,sans-serif" }}>
-      {/* ── Full-screen borderless Hero: program showcase ── */}
-      <section className="relative w-full flex flex-col" style={{ minHeight: '100dvh' }}>
-        <header className="absolute top-0 inset-x-0 z-30">
-          <div className="px-4 sm:px-8 py-4 flex items-center gap-4">
-            <div className="flex items-center gap-2.5">
-              <span className="w-9 h-9 rounded-xl flex items-center justify-center text-white" style={{ background: GOLD }}>
-                <Crown className="w-5 h-5" />
-              </span>
-              <div className="leading-tight">
-                <div className="font-black text-[15px]">EL GOLEA DEV</div>
-                <div className="text-[11px] opacity-60">{tr('متجر البرامج الرسمي', 'Official Program Store', 'Boutique officielle')}</div>
-              </div>
-            </div>
-            <nav className="hidden md:flex items-center gap-6 text-sm font-bold mx-auto">
-              <a href="#programs" className="hover:opacity-70">{tr('البرامج', 'Programs', 'Programmes')}</a>
-              <a href="#pricing" className="hover:opacity-70">{tr('الأسعار', 'Pricing', 'Tarifs')}</a>
-              <a href="#how" className="hover:opacity-70">{tr('كيف يعمل؟', 'How it works', 'Comment ça marche')}</a>
-            </nav>
-            <div className="flex items-center gap-2 ms-auto md:ms-0">
-              {settings?.whatsappIntl && (
-                <a href={`https://wa.me/${settings.whatsappIntl}`} target="_blank" rel="noreferrer" className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-black/15">
-                  <MessageCircle className="w-4 h-4" /> {tr('واتساب المبيعات', 'Sales WhatsApp', 'Vente WhatsApp')}
-                </a>
-              )}
-              <button type="button" onClick={onEnterPlatform} className="px-4 py-2 rounded-xl text-xs font-extrabold text-white" style={{ background: INK }}>
-                {tr('دخول الزبائن', 'Customer Login', 'Connexion client')}
-              </button>
-            </div>
-          </div>
-        </header>
+    <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="sf-root min-h-screen"
+      style={{ '--sf-accent': accent } as React.CSSProperties}>
+      <div className="sf-scroll-progress" style={{ width: `${scrollPct * 100}%` }} aria-hidden="true" />
 
-        <div className="flex-1 w-full px-4 sm:px-8 pt-24 pb-6 grid lg:grid-cols-2 gap-8 items-center">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold border mb-5" style={{ borderColor: GOLD, color: GOLD }}>
-              {tr(`تجربة مجانية ${trialDays} يومًا — بلا بطاقة`, `${trialDays}-day free trial — no card`, `Essai gratuit ${trialDays} jours — sans carte`)}
-            </div>
-            <h1 className="text-3xl sm:text-5xl font-black leading-tight">
-              {tr('برامج عربية تدير محلك من البيع إلى الحساب', 'Arabic programs that run your shop, sale to ledger', 'Des programmes arabes pour gérer votre commerce')}
+      {/* ── Floating header ── */}
+      <header className={`sf-header ${scrolled ? 'is-scrolled' : ''}`}>
+        <div className="sf-wrap sf-header-inner">
+          <a href="#top" className="sf-brand flex items-center gap-3">
+            <span className="sf-brand-mark">EG</span>
+            <span className="leading-tight">
+              <span className="block sf-display font-black text-[17px]" dir="ltr">EL GOLEA DEV</span>
+              <span className="block text-[12px] font-bold" style={{ color: 'var(--sf-gold2)' }}>
+                {tr('متجر البرامج الرسمي', 'Official Program Store', 'Boutique officielle')}
+              </span>
+            </span>
+          </a>
+          <nav className="sf-nav hidden md:flex items-center gap-8 mx-auto" aria-label={tr('تنقل المتجر', 'Store navigation', 'Navigation')}>
+            <a className="sf-nav-link" href="#programs">{tr('البرامج', 'Programs', 'Programmes')}</a>
+            <a className="sf-nav-link" href="#how">{tr('كيف يعمل', 'How it works', 'Comment ça marche')}</a>
+            <a className="sf-nav-link" href="#faq">{tr('الأسئلة', 'FAQ', 'Questions')}</a>
+            <a className="sf-nav-link" href="#support">{tr('الدعم', 'Support', 'Support')}</a>
+          </nav>
+          <div className="flex items-center gap-2.5 ms-auto md:ms-0">
+            {waLink(tr('مرحبًا، أريد الاستفسار عن برامج EL GOLEA DEV', 'Hello, I would like to ask about EL GOLEA DEV programs', 'Bonjour, je souhaite des informations sur les programmes EL GOLEA DEV')) && (
+              <a className="sf-btn sf-btn-wa !min-h-[46px] !px-4" target="_blank" rel="noreferrer"
+                href={waLink(tr('مرحبًا، أريد الاستفسار عن برامج EL GOLEA DEV', 'Hello, I would like to ask about EL GOLEA DEV programs', 'Bonjour, je souhaite des informations sur les programmes EL GOLEA DEV')) || '#'}>
+                <MessageCircle className="w-4 h-4" />
+                <span className="sf-wa-label">{tr('واتساب المبيعات', 'Sales WhatsApp', 'Vente WhatsApp')}</span>
+              </a>
+            )}
+            <button type="button" className="sf-btn sf-btn-ghost !min-h-[46px]" onClick={() => enterWith()}>
+              {tr('دخول الزبائن', 'Customer Login', 'Connexion client')}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* ── Cinematic full-screen Hero ── */}
+      <section id="top" ref={heroRef} className="sf-hero"
+        onPointerMove={onHeroPointer}
+        onPointerEnter={() => setHoverPause(true)}
+        onPointerLeave={onHeroLeave}
+        onFocus={() => setFocusPause(true)}
+        onBlur={() => setFocusPause(false)}>
+        <div className="sf-hero-grid-bg" aria-hidden="true" />
+        <div className="sf-orb sf-orb-a" aria-hidden="true" />
+        <div className="sf-orb sf-orb-b" aria-hidden="true" />
+        <div className="sf-orb sf-orb-c" aria-hidden="true" />
+        <div className="sf-beam" aria-hidden="true" />
+        <div className="sf-beam sf-beam-b" aria-hidden="true" />
+        <Particles accent={accent} reduced={reduced} />
+        <div className="sf-vignette" aria-hidden="true" />
+        {active && (
+          <div ref={watermarkRef} key={`wm-${active.id}`} dir="ltr" aria-hidden="true"
+            className={`sf-watermark ${leaving ? 'is-leaving' : ''}`}>
+            {active.name}
+          </div>
+        )}
+
+        <div className="sf-showcase">
+          <div className={`sf-info ${leaving ? 'is-leaving' : ''}`}>
+            <span className="sf-trial-badge sf-rise" style={{ '--d': '0.02s' } as React.CSSProperties}>
+              <span className="sf-pulse-dot" />
+              {tr(`تجربة ${trialDays} يومًا — بلا بطاقة بنكية`, `${trialDays}-day trial — no bank card`, `Essai ${trialDays} jours — sans carte`)}
+            </span>
+            <h1 className="sf-h1 sf-rise" style={{ '--d': '0.1s' } as React.CSSProperties}>
+              {lang === 'ar' ? (
+                <>برامج عربية تدير <span className="sf-hl">محلك</span> من البيع إلى الحساب</>
+              ) : tr('Arabic programs that run your shop, sale to ledger', 'Arabic programs that run your shop, sale to ledger', 'Des programmes arabes pour gérer votre commerce, de la vente au compte')}
             </h1>
-            {active && (
-              <div key={active.id} className="mt-6">
-                <div className="text-sm font-bold" style={{ color: GOLD }}>{activity(active)}</div>
-                <h2 className="text-2xl sm:text-3xl font-black mt-1">{name(active)}</h2>
-                <p className="mt-2 text-base leading-relaxed opacity-75 max-w-xl">{desc(active)}</p>
-                <ul className="mt-4 space-y-2">
+
+            {active ? (
+              <div key={active.id}>
+                <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
+                  <h2 dir="ltr" className="sf-program-name sf-rise" style={{ '--d': '0.18s' } as React.CSSProperties}>{active.name}</h2>
+                  <span className="sf-version-badge sf-rise" dir="ltr" style={{ '--d': '0.22s' } as React.CSSProperties}>v{active.version}</span>
+                </div>
+                <div className="sf-activity sf-rise" style={{ '--d': '0.26s' } as React.CSSProperties}>{activity(active)}</div>
+                <p className="sf-desc sf-rise" style={{ '--d': '0.33s' } as React.CSSProperties}>{desc(active)}</p>
+                <ul className="sf-feats">
                   {feats(active).slice(0, 4).map((f, i) => (
-                    <li key={i} className="flex items-start gap-2 text-sm font-semibold">
-                      <CheckCircle2 className="w-4.5 h-4.5 mt-0.5 shrink-0" style={{ color: GOLD, width: 18, height: 18 }} />
-                      <span>{f}</span>
+                    <li key={i} className="sf-feat sf-rise" style={{ '--d': `${0.4 + i * 0.08}s` } as React.CSSProperties}>
+                      <Check className="w-[18px] h-[18px]" /> <span>{f}</span>
                     </li>
                   ))}
                 </ul>
-                <div className="mt-6 flex flex-wrap items-center gap-4">
-                  <button type="button" onClick={onEnterPlatform} className="px-6 py-3 rounded-2xl text-sm font-extrabold text-white inline-flex items-center gap-2" style={{ background: GOLD }}>
-                    <Download className="w-4 h-4" />
-                    {tr(`جرّب ${name(active)} مجانًا`, `Try ${name(active)} free`, `Essayez ${name(active)}`)}
-                  </button>
-                  <div className="font-black text-lg">
-                    <span dir="ltr">{fmtDzd(active.priceDzd)}</span>{' '}
-                    <span className="text-xs font-bold opacity-60">{tr('دج / سنة', 'DZD / year', 'DA / an')}</span>
+                <div className="sf-buy sf-rise" style={{ '--d': '0.74s' } as React.CSSProperties}>
+                  <div>
+                    <div className="flex items-baseline gap-2">
+                      <span className="sf-price" dir="ltr">{fmtDzd(shownPrice)}</span>
+                      <span className="sf-price-unit">{tr('دج / سنة', 'DZD / year', 'DA / an')}</span>
+                    </div>
+                    <div className="sf-price-note">
+                      {tr(`تجربة مجانية ${trialDays} يومًا قبل الشراء`, `${trialDays}-day free trial before buying`, `Essai gratuit ${trialDays} jours avant achat`)}
+                      {active.sample && <span className="sf-sample-note"> · {tr('سعر تجريبي بانتظار الاعتماد النهائي', 'sample price pending final approval', 'prix indicatif')}</span>}
+                    </div>
                   </div>
+                  <button type="button" className="sf-btn sf-btn-gold !px-7 !py-4 !text-[15px]" onClick={() => enterWith(active)}>
+                    <Download className="w-5 h-5" />
+                    {tr(`جرّب ${active.name} مجانًا`, `Try ${active.name} free`, `Essayez ${active.name} gratuitement`)}
+                  </button>
+                  <a href="#programs" className="sf-btn sf-btn-ghost !py-4">
+                    {tr('كل البرامج', 'All programs', 'Tous les programmes')}
+                  </a>
+                </div>
+                <div className="sf-trust-line sf-rise" style={{ '--d': '0.84s' } as React.CSSProperties}>
+                  <span><CreditCard className="w-4 h-4" />{tr('دفع Chargily أو يدوي', 'Chargily or manual payment', 'Chargily ou manuel')}</span>
+                  <span><KeyRound className="w-4 h-4" />{tr('تفعيل فوري', 'Instant activation', 'Activation immédiate')}</span>
+                  <span><ShieldCheck className="w-4 h-4" />{tr('يعمل دون اتصال', 'Works offline', 'Fonctionne hors-ligne')}</span>
                 </div>
               </div>
+            ) : (
+              <p className="sf-desc mt-8">
+                {loadError
+                  ? tr('تعذّر تحميل البرامج حاليًا — حدّث الصفحة.', 'Programs could not be loaded — refresh.', 'Programmes indisponibles — actualisez.')
+                  : tr('جارٍ تحميل البرامج…', 'Loading programs…', 'Chargement des programmes…')}
+              </p>
             )}
-            {loadError && <p className="mt-6 text-sm opacity-70">{tr('تعذّر تحميل البرامج حاليًا — حدّث الصفحة.', 'Programs could not be loaded — refresh.', 'Programmes indisponibles — actualisez.')}</p>}
           </div>
 
-          <div className="relative">
-            {active && SHOT_IDS.has(active.id) && shotOk[active.id] !== false ? (
-              <img
-                key={active.id}
-                src={`/store-shots/${active.id}.png`}
-                alt={name(active)}
-                className="w-full rounded-2xl shadow-2xl border border-black/10 object-cover"
-                onError={() => setShotOk((s) => ({ ...s, [active.id]: false }))}
-              />
-            ) : (
-              <div className="w-full aspect-[16/10] rounded-2xl border border-black/10 bg-white shadow-xl flex flex-col items-center justify-center gap-3">
-                <MonitorSmartphone className="w-12 h-12" style={{ color: GOLD }} />
-                <div className="font-black">{active ? name(active) : 'EL GOLEA DEV'}</div>
-                <div className="text-xs opacity-60">{tr('لقطة البرنامج قريبًا', 'Screenshot coming soon', 'Capture bientôt')}</div>
+          {/* Stage: real screenshot inside the glass panel */}
+          <div className={`sf-stage-wrap ${leaving ? 'is-leaving' : ''}`}
+            onTouchStart={(e) => { touchXRef.current = e.touches[0].clientX; }}
+            onTouchEnd={(e) => {
+              if (touchXRef.current === null) return;
+              const dx = e.changedTouches[0].clientX - touchXRef.current;
+              touchXRef.current = null;
+              if (Math.abs(dx) < 55) return;
+              const rtl = lang === 'ar';
+              switchTo(activeIdx + ((dx > 0) === rtl ? 1 : -1));
+            }}>
+            <div className="sf-ring" aria-hidden="true" />
+            <div className="sf-stage-glow" aria-hidden="true" />
+            {active && (
+              <div key={active.id} className="sf-stage-in">
+                <div ref={panelRef} className="sf-panel">
+                  <div className="sf-panel-head">
+                    <span className="sf-win-dot is-accent" />
+                    <span className="sf-win-dot" />
+                    <span className="sf-win-dot" />
+                    <span className="text-[13px] font-extrabold ms-2">
+                      <span dir="ltr">{active.name}</span> — {tr('واجهة البرنامج', 'Program interface', 'Interface du programme')}
+                    </span>
+                    <span className="ms-auto text-[11px] font-black px-2.5 py-1 rounded-full"
+                      style={{ color: 'var(--sf-accent)', border: '1px solid color-mix(in srgb, var(--sf-accent) 50%, transparent)' }}>
+                      {shotOf(active) ? tr('لقطة حقيقية', 'Real screenshot', 'Capture réelle') : tr('معاينة', 'Preview', 'Aperçu')}
+                    </span>
+                  </div>
+                  {shotOf(active) ? (
+                    <img src={shotOf(active) || ''} alt={`${active.name} — ${activity(active)}`}
+                      className="sf-shot" loading="eager"
+                      onError={() => setShotOk((s) => ({ ...s, [active.id]: false }))} />
+                  ) : (
+                    <div className="sf-shot-fallback">
+                      <span style={{ color: 'var(--sf-accent)' }}><ProgramIcon program={active} size={64} /></span>
+                      <div className="sf-display font-black text-2xl" dir="ltr">{active.name}</div>
+                      <div className="text-sm" style={{ color: 'var(--sf-muted)' }}>{activity(active)}</div>
+                      <div className="text-xs font-bold" style={{ color: 'var(--sf-faint)' }}>
+                        {tr('لقطة البرنامج الحقيقية قريبًا', 'Real screenshot coming soon', 'Capture réelle bientôt')}
+                      </div>
+                    </div>
+                  )}
+                </div>
+                <span className="sf-float-badge sf-badge-trial">
+                  <Sparkles className="w-4 h-4" />
+                  {tr(`تجربة ${trialDays} يومًا مجانًا`, `${trialDays}-day free trial`, `Essai gratuit ${trialDays} jours`)}
+                </span>
+                <span className="sf-float-badge sf-badge-price">
+                  <span dir="ltr">{fmtDzd(active.priceDzd)}</span> {tr('دج / سنة', 'DZD / year', 'DA / an')}
+                </span>
               </div>
             )}
           </div>
         </div>
 
-        {/* Program tabs — full-width strip at hero foot */}
-        <div id="programs" className="w-full border-t border-black/10 bg-white/60 backdrop-blur">
-          <div className="flex overflow-x-auto">
-            {programs.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setActiveId(p.id)}
-                className="flex-1 min-w-[130px] px-3 py-4 text-center border-b-4 transition"
-                style={{ borderColor: active?.id === p.id ? GOLD : 'transparent', background: active?.id === p.id ? '#fff' : 'transparent' }}
-              >
-                <div className="font-black text-sm">{name(p)}</div>
-                <div className="text-[11px] opacity-60 mt-0.5">{activity(p)}</div>
-                <div className="text-[11px] font-bold mt-1" style={{ color: GOLD }}><span dir="ltr">{fmtDzd(p.priceDzd)}</span> {tr('دج/سنة', 'DZD/yr', 'DA/an')}</div>
-              </button>
-            ))}
-          </div>
-        </div>
-      </section>
+        <div className="sf-scroll-cue" aria-hidden="true" />
 
-      {/* ── How it works ── */}
-      <section id="how" className="max-w-6xl mx-auto px-4 sm:px-6 py-14 scroll-mt-20">
-        <h2 className="text-2xl font-black text-center mb-8">{tr('كيف يعمل؟', 'How it works', 'Comment ça marche')}</h2>
-        <div className="grid md:grid-cols-3 gap-4">
-          {[
-            { icon: <Download className="w-6 h-6" />, title: tr('1 — نزّل وجرّب', '1 — Download & trial', '1 — Téléchargez & essayez'), body: tr(`تجربة مجانية ${trialDays} يومًا بعد إنشاء حسابك — بلا بطاقة.`, `${trialDays}-day free trial after signup — no card.`, `Essai gratuit ${trialDays} jours — sans carte.`) },
-            { icon: <KeyRound className="w-6 h-6" />, title: tr('2 — فعّل ترخيصك', '2 — Activate', '2 — Activez'), body: tr('بعد الشراء يصلك مفتاح تفعيل يُربط بجهازك في ثوانٍ.', 'After purchase, an activation key links your device in seconds.', 'Après achat, une clé lie votre appareil en secondes.') },
-            { icon: <ShieldCheck className="w-6 h-6" />, title: tr('3 — اعمل بأمان', '3 — Work safely', '3 — En sécurité'), body: tr('بياناتك معزولة لكل مؤسسة، مع نسخ احتياطي ومزامنة.', 'Isolated data per organization, backups and sync.', 'Données isolées, sauvegardes et synchro.') },
-          ].map((s, i) => (
-            <div key={i} className="rounded-3xl border border-black/10 bg-white p-6 text-center">
-              <div className="w-12 h-12 mx-auto rounded-2xl flex items-center justify-center mb-3" style={{ background: '#f3ead3', color: GOLD }}>{s.icon}</div>
-              <h3 className="font-black mb-1.5">{s.title}</h3>
-              <p className="text-[13px] leading-relaxed opacity-75">{s.body}</p>
-            </div>
+        {/* Controls */}
+        {programs.length > 1 && (
+          <div className="sf-controls">
+            <button type="button" className="sf-arrow" onClick={() => switchTo(activeIdx - 1)}
+              aria-label={tr('البرنامج السابق', 'Previous program', 'Programme précédent')}>
+              {lang === 'ar' ? <ChevronRight className="w-5 h-5" /> : <ChevronLeft className="w-5 h-5" />}
+            </button>
+            <button type="button" className="sf-arrow" onClick={() => switchTo(activeIdx + 1)}
+              aria-label={tr('البرنامج التالي', 'Next program', 'Programme suivant')}>
+              {lang === 'ar' ? <ChevronLeft className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
+            </button>
+            <span className="sf-counter" dir="ltr">
+              <b>{String(activeIdx + 1).padStart(2, '0')}</b> / {String(programs.length).padStart(2, '0')}
+            </span>
+            <button type="button" className="sf-pause-btn" aria-pressed={manualPause || reduced}
+              onClick={() => { setManualPause((v) => !v); elapsedRef.current = 0; setProgress(0); }}>
+              {manualPause || reduced ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+              {manualPause || reduced
+                ? tr('تشغيل العرض', 'Play showcase', "Lire l'aperçu")
+                : tr('إيقاف العرض', 'Pause showcase', "Pause de l'aperçu")}
+            </button>
+          </div>
+        )}
+
+        {/* Program tabs — full-width strip at the Hero foot */}
+        <div className="sf-tabs" role="tablist" aria-label={tr('برامج المتجر', 'Store programs', 'Programmes')}
+          onKeyDown={onTabsKey}>
+          {programs.map((p, i) => (
+            <button key={p.id} type="button" role="tab" aria-selected={i === activeIdx}
+              ref={(el) => { tabRefs.current[i] = el; }}
+              className={`sf-tab ${i === activeIdx ? 'is-active' : ''}`}
+              style={{
+                '--sf-tab-accent': accentOf(p),
+                '--sf-progress': i === activeIdx ? progress : 0,
+              } as React.CSSProperties}
+              onClick={() => switchTo(i)}>
+              <span className="sf-tab-icon"><ProgramIcon program={p} size={24} /></span>
+              <span className="sf-tab-name block" dir="ltr">{p.name}</span>
+              <span className="sf-tab-activity block">{activity(p)}</span>
+            </button>
           ))}
         </div>
       </section>
 
-      {/* ── Pricing ── */}
-      <section id="pricing" className="max-w-6xl mx-auto px-4 sm:px-6 py-10 scroll-mt-20">
-        <h2 className="text-2xl font-black text-center mb-6">{tr('الأسعار والعروض', 'Pricing & Plans', 'Tarifs & offres')}</h2>
-        <PricingView lang={lang} onToast={onToast} onRequireAuth={onEnterPlatform} />
+      {/* ── Marquee ── */}
+      {programs.length > 0 && (
+        <div className="sf-marquee" dir="ltr" aria-hidden="true">
+          <div className="sf-marquee-track">
+            {[0, 1].map((half) => (
+              <span key={half} className="flex">
+                {[0, 1].map((rep) => (
+                  <span key={rep} className="flex">
+                    {programs.map((p) => (
+                      <span key={`${half}-${rep}-${p.id}`} className="sf-marquee-item">
+                        <b>{p.name}</b> <span dir={lang === 'ar' ? 'rtl' : 'ltr'}>{activity(p)}</span>
+                        <span className="sf-marquee-dot" />
+                      </span>
+                    ))}
+                  </span>
+                ))}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── Trust band ── */}
+      <section className="sf-section !pb-0">
+        <div className="sf-wrap">
+          <Reveal>
+            <span className="sf-eyebrow">{tr('لماذا EL GOLEA DEV؟', 'Why EL GOLEA DEV?', 'Pourquoi EL GOLEA DEV ?')}</span>
+            <h2 className="sf-section-title sf-title-mask">
+              <span>{tr('برامج جزائرية تُشترى بثقة', 'Algerian programs bought with confidence', 'Des logiciels algériens en confiance')}</span>
+            </h2>
+          </Reveal>
+          <div className="sf-trust-grid">
+            {trustItems.map((item, i) => (
+              <Reveal key={i} delay={i * 0.1}>
+                <div className="sf-trust-card h-full">
+                  <span className="sf-trust-icon">{item.icon}</span>
+                  <h3 className="font-black text-[17px] mt-4">{item.title}</h3>
+                  <p className="text-[13.5px] leading-[1.85] mt-2" style={{ color: 'var(--sf-muted)' }}>{item.body}</p>
+                </div>
+              </Reveal>
+            ))}
+          </div>
+        </div>
       </section>
 
-      {!!settings?.testimonials?.length && (
-        <section id="testimonials" className="max-w-6xl mx-auto px-4 sm:px-6 py-10">
-          <h2 className="text-2xl font-black text-center mb-8">{tr('ماذا يقول زبائننا؟', 'What customers say', 'Ce que disent nos clients')}</h2>
-          <div className="grid md:grid-cols-3 gap-4">
-            {settings.testimonials.slice(0, 6).map((tm) => (
-              <figure key={tm.id} className="rounded-3xl border border-black/10 bg-white p-6">
-                <blockquote className="text-[13px] leading-relaxed mb-3 opacity-80">{lang === 'ar' ? tm.textAr : lang === 'fr' ? tm.textFr : tm.textEn}</blockquote>
-                <figcaption className="text-[12px] font-bold">{tm.name} <span className="opacity-60">· {tm.shop} — {tm.wilaya}</span></figcaption>
-              </figure>
+      {/* ── Catalog ── */}
+      <section id="programs" className="sf-section scroll-mt-20">
+        <div className="sf-wrap">
+          <Reveal>
+            <span className="sf-eyebrow">{tr('الكتالوج', 'Catalog', 'Catalogue')}</span>
+            <h2 className="sf-section-title sf-title-mask">
+              <span>{tr('برامج لكل نشاط', 'Programs for every trade', 'Des programmes pour chaque activité')}</span>
+            </h2>
+            <p className="sf-section-sub">
+              {tr('اختر برنامج نشاطك، جرّبه مجانًا على جهازك، ثم فعّل ترخيصك من حسابك. الأسعار سنوية واضحة بلا مفاجآت.',
+                'Pick your trade program, trial it free on your machine, then activate from your account. Clear yearly prices, no surprises.',
+                'Choisissez votre programme, essayez-le gratuitement, puis activez depuis votre compte.')}
+            </p>
+          </Reveal>
+
+          <Reveal delay={0.1}>
+            <div className="sf-filters" role="group" aria-label={tr('فلاتر الفئات', 'Category filters', 'Filtres')}>
+              <button type="button" className={`sf-filter ${!category ? 'is-active' : ''}`} onClick={() => setCategory('')}>
+                {tr('الكل', 'All', 'Tous')}
+              </button>
+              {categories.map((c) => (
+                <button key={c} type="button" className={`sf-filter ${category === c ? 'is-active' : ''}`}
+                  onClick={() => setCategory(c)}>
+                  {c}
+                </button>
+              ))}
+            </div>
+          </Reveal>
+
+          <div key={category || 'all'} className="sf-catalog-grid">
+            {filtered.map((p, i) => {
+              const featured = i === 0;
+              return (
+                <article key={p.id} onMouseMove={cardSpotlight}
+                  className={`sf-card ${featured ? 'is-featured' : ''}`}
+                  style={{ '--sf-c': accentOf(p), '--d': `${i * 0.09}s` } as React.CSSProperties}>
+                  <div className="relative z-[1]">
+                    <div className="flex items-start gap-4">
+                      <span className="sf-card-icon"><ProgramIcon program={p} size={27} /></span>
+                      <div>
+                        <h3 className="sf-display font-black text-[22px] leading-tight" dir="ltr">{p.name}</h3>
+                        <div className="text-[13px] font-extrabold mt-1" style={{ color: accentOf(p) }}>{activity(p)}</div>
+                      </div>
+                      <span className="ms-auto text-[11px] font-black px-2.5 py-1 rounded-full border" dir="ltr"
+                        style={{ borderColor: 'var(--sf-line)', color: 'var(--sf-faint)' }}>v{p.version}</span>
+                    </div>
+                    {featured && (
+                      <div className="mt-4 inline-flex items-center gap-2 text-[12.5px] font-black px-3 py-1.5 rounded-full"
+                        style={{ background: `color-mix(in srgb, ${accentOf(p)} 14%, transparent)`, color: accentOf(p) }}>
+                        <Star className="w-3.5 h-3.5" />
+                        {tr(`مخصص لـ${activity(p)}`, `Built for ${activity(p)}`, `Conçu pour ${activity(p)}`)}
+                      </div>
+                    )}
+                    <p className="mt-4 text-[14.5px] leading-[1.9]" style={{ color: 'var(--sf-muted)' }}>{desc(p)}</p>
+                    <ul className="mt-4 grid gap-2.5">
+                      {feats(p).slice(0, 3).map((f, fi) => (
+                        <li key={fi} className="sf-card-feat" style={{ transitionDelay: `${fi * 0.05}s` }}>
+                          <Check className="w-4 h-4" /> <span>{f}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    {p.requirements && (
+                      <div className="mt-4 text-[12px] font-bold" style={{ color: 'var(--sf-faint)' }}>
+                        <span dir="ltr">{p.requirements.os} · {p.requirements.ram} · {p.requirements.disk}</span>
+                      </div>
+                    )}
+                    {!featured && (
+                      <div className="mt-6 flex flex-wrap items-center gap-4">
+                        <div>
+                          <span className="sf-display font-black text-[26px]" dir="ltr">{fmtDzd(p.priceDzd)}</span>{' '}
+                          <span className="text-[12px] font-extrabold" style={{ color: 'var(--sf-gold2)' }}>{tr('دج / سنة', 'DZD / year', 'DA / an')}</span>
+                          {p.sample && <span className="block text-[11px] font-bold sf-sample-note">{tr('سعر تجريبي', 'sample price', 'prix indicatif')}</span>}
+                        </div>
+                        <button type="button" className="sf-btn sf-btn-gold ms-auto" onClick={() => enterWith(p)}>
+                          {tr('جرّب مجانًا', 'Try free', 'Essai gratuit')}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  {featured && (
+                    <div className="sf-featured-buy relative z-[1]">
+                      <div className="sf-display font-black text-[38px] leading-none" dir="ltr">{fmtDzd(p.priceDzd)}</div>
+                      <div className="text-[13px] font-extrabold mt-2" style={{ color: 'var(--sf-gold2)' }}>
+                        {tr('دج / سنة', 'DZD / year', 'DA / an')}
+                        {p.sample && <span className="sf-sample-note"> · {tr('سعر تجريبي', 'sample price', 'prix indicatif')}</span>}
+                      </div>
+                      <div className="text-[12.5px] font-bold mt-2" style={{ color: 'var(--sf-muted)' }}>
+                        {tr(`تجربة مجانية ${trialDays} يومًا بكل الخصائص`, `${trialDays}-day free trial, every feature`, `Essai gratuit ${trialDays} jours`)}
+                      </div>
+                      <button type="button" className="sf-btn sf-btn-gold w-full mt-5 !py-4" onClick={() => enterWith(p)}>
+                        <Download className="w-5 h-5" />
+                        {tr(`جرّب ${p.name} مجانًا`, `Try ${p.name} free`, `Essayez ${p.name}`)}
+                      </button>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+          {loadError && (
+            <p className="mt-8 text-center font-bold" style={{ color: 'var(--sf-muted)' }}>
+              {tr('تعذّر تحميل البرامج حاليًا — حدّث الصفحة.', 'Programs could not be loaded — refresh.', 'Programmes indisponibles — actualisez.')}
+            </p>
+          )}
+        </div>
+      </section>
+
+      {/* ── Steps ── */}
+      <section id="how" className="sf-section !pt-0 scroll-mt-20">
+        <div className="sf-wrap">
+          <Reveal>
+            <span className="sf-eyebrow">{tr('كيف يعمل؟', 'How it works', 'Comment ça marche')}</span>
+            <h2 className="sf-section-title sf-title-mask">
+              <span>{tr('تبدأ في ثلاث خطوات', 'Start in three steps', 'Commencez en trois étapes')}</span>
+            </h2>
+          </Reveal>
+          <div ref={stepsRef} className={`sf-steps ${stepsIn ? 'is-in' : ''}`}>
+            <div className="sf-steps-line" aria-hidden="true" />
+            {steps.map((s, i) => (
+              <Reveal key={i} delay={i * 0.12}>
+                <div className="sf-step h-full">
+                  <span className="sf-step-num" style={{ '--d': `${0.3 + i * 0.55}s` } as React.CSSProperties}>{i + 1}</span>
+                  <h3 className="font-black text-[18px] mt-5">{s.title}</h3>
+                  <p className="text-[13.5px] leading-[1.9] mt-2.5" style={{ color: 'var(--sf-muted)' }}>{s.body}</p>
+                </div>
+              </Reveal>
             ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ── Testimonials (real, owner-curated only) ── */}
+      {!!settings?.testimonials?.length && (
+        <section className="sf-section !pt-0">
+          <div className="sf-wrap">
+            <Reveal>
+              <span className="sf-eyebrow">{tr('آراء الزبائن', 'Customer voices', 'Avis clients')}</span>
+              <h2 className="sf-section-title">{tr('ماذا يقول زبائننا؟', 'What customers say', 'Ce que disent nos clients')}</h2>
+            </Reveal>
+            <div className="grid md:grid-cols-3 gap-5 mt-10">
+              {settings.testimonials.slice(0, 6).map((tm, i) => (
+                <Reveal key={tm.id} delay={i * 0.1}>
+                  <figure className="sf-trust-card h-full">
+                    <blockquote className="text-[14px] leading-[1.95]" style={{ color: 'var(--sf-muted)' }}>
+                      {lang === 'ar' ? tm.textAr : lang === 'fr' ? tm.textFr : tm.textEn}
+                    </blockquote>
+                    <figcaption className="mt-4 text-[13px] font-black">
+                      {tm.name} <span style={{ color: 'var(--sf-faint)' }}>· {tm.shop} — {tm.wilaya}</span>
+                    </figcaption>
+                  </figure>
+                </Reveal>
+              ))}
+            </div>
           </div>
         </section>
       )}
 
-      <footer className="border-t border-black/10 mt-8 bg-white/60">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-center gap-4 justify-between">
-          <div className="flex items-center gap-2 text-sm font-bold">
-            <Crown className="w-4 h-4" style={{ color: GOLD }} />
-            EL GOLEA DEV <span className="opacity-60">© {new Date().getFullYear()}</span>
+      {/* ── FAQ ── */}
+      <section id="faq" className="sf-section !pt-0 scroll-mt-20">
+        <div className="sf-wrap">
+          <Reveal className="text-center">
+            <span className="sf-eyebrow">{tr('الأسئلة الشائعة', 'FAQ', 'Questions fréquentes')}</span>
+            <h2 className="sf-section-title">{tr('قبل أن تبدأ', 'Before you start', 'Avant de commencer')}</h2>
+          </Reveal>
+          <div className="sf-faq">
+            {faqs.map((f, i) => (
+              <Reveal key={i} delay={i * 0.08}>
+                <FaqItem q={f.q} a={f.a} open={faqOpen === i}
+                  onToggle={() => setFaqOpen(faqOpen === i ? null : i)} />
+              </Reveal>
+            ))}
           </div>
-          <div className="flex items-center gap-3 text-xs">
-            {settings?.salesPhone && (
-              <span className="inline-flex items-center gap-1.5" dir="ltr"><Phone className="w-3.5 h-3.5" /> {settings.salesPhone}</span>
-            )}
-            <button type="button" onClick={onEnterPlatform} className="font-extrabold text-white px-4 py-2 rounded-xl text-xs" style={{ background: INK }}>
-              {tr('دخول المنصة', 'Platform login', 'Accès plateforme')}
-            </button>
+
+          {/* Help band */}
+          <Reveal variant="is-scale">
+            <div id="support" className="sf-help scroll-mt-28">
+              <div className="relative z-[1]">
+                <h2 className="sf-display font-black text-[clamp(24px,3.4vw,36px)] leading-snug">
+                  {tr('محتار أي برنامج يناسب نشاطك؟', 'Not sure which program fits your trade?', 'Vous hésitez sur le programme adapté ?')}
+                </h2>
+                <p className="mt-3 text-[15px] leading-[1.9] max-w-xl" style={{ color: 'var(--sf-muted)' }}>
+                  {settings?.notes?.[lang === 'ar' ? 'ar' : lang === 'fr' ? 'fr' : 'en'] ||
+                    tr('كلّمنا ونوجّهك للبرنامج الصحيح قبل أي شراء — بلا ضغط وبلا التزام.',
+                      'Talk to us and we will point you to the right program before any purchase — no pressure, no commitment.',
+                      'Parlez-nous, nous vous orientons avant tout achat — sans pression.')}
+                </p>
+              </div>
+              <div className="relative z-[1] flex flex-wrap items-center gap-3">
+                {waLink(tr('مرحبًا، أحتاج مساعدة لاختيار البرنامج المناسب لنشاطي', 'Hello, I need help choosing the right program', "Bonjour, j'ai besoin d'aide pour choisir")) ? (
+                  <a className="sf-btn sf-btn-wa-solid !px-7 !py-4 !text-[15px]" target="_blank" rel="noreferrer"
+                    href={waLink(tr('مرحبًا، أحتاج مساعدة لاختيار البرنامج المناسب لنشاطي', 'Hello, I need help choosing the right program', "Bonjour, j'ai besoin d'aide pour choisir")) || '#'}>
+                    <MessageCircle className="w-5 h-5" />
+                    {tr('كلّمنا على واتساب', 'Chat on WhatsApp', 'Discuter sur WhatsApp')}
+                  </a>
+                ) : (
+                  <button type="button" className="sf-btn sf-btn-gold !px-7 !py-4 !text-[15px]" onClick={() => enterWith()}>
+                    {tr('ادخل حسابك وابدأ التجربة', 'Sign in and start the trial', "Connectez-vous et commencez l'essai")}
+                  </button>
+                )}
+                {settings?.salesPhone && (
+                  <span className="inline-flex items-center gap-2 font-black" dir="ltr">
+                    <Phone className="w-4 h-4" style={{ color: 'var(--sf-gold2)' }} /> {settings.salesPhone}
+                  </span>
+                )}
+              </div>
+            </div>
+          </Reveal>
+        </div>
+      </section>
+
+      {/* ── Footer ── */}
+      <footer className="sf-footer">
+        <div className="sf-wrap">
+          <div className="sf-footer-grid">
+            <div>
+              <div className="flex items-center gap-3">
+                <span className="sf-brand-mark">EG</span>
+                <span className="sf-display font-black text-[17px]" dir="ltr">EL GOLEA DEV</span>
+              </div>
+              <p className="mt-4 text-[13.5px] leading-[1.9] max-w-xs" style={{ color: 'var(--sf-muted)' }}>
+                {tr('برامج جزائرية لتسيير المحلات والعيادات والورشات، تُسطَّب على جهازك وتعمل حتى دون اتصال.',
+                  'Algerian programs for shops, clinics and workshops — installed on your machine, working even offline.',
+                  'Logiciels algériens pour commerces, cliniques et ateliers, même hors-ligne.')}
+              </p>
+            </div>
+            <nav aria-label={tr('البرامج', 'Programs', 'Programmes')}>
+              <h3 className="font-black mb-3">{tr('البرامج', 'Programs', 'Programmes')}</h3>
+              {programs.slice(0, 6).map((p) => (
+                <a key={p.id} href="#programs" className="sf-footer-link" dir="ltr">{p.name}</a>
+              ))}
+            </nav>
+            <nav aria-label={tr('الشركة', 'Company', 'Entreprise')}>
+              <h3 className="font-black mb-3">{tr('الشركة', 'Company', 'Entreprise')}</h3>
+              <a href="#how" className="sf-footer-link">{tr('كيف يعمل', 'How it works', 'Comment ça marche')}</a>
+              <a href="#faq" className="sf-footer-link">{tr('الأسئلة الشائعة', 'FAQ', 'Questions')}</a>
+              <a href="#support" className="sf-footer-link">{tr('الدعم', 'Support', 'Support')}</a>
+              <button type="button" className="sf-footer-link text-start" onClick={() => enterWith()}>
+                {tr('دخول الزبائن', 'Customer Login', 'Connexion client')}
+              </button>
+            </nav>
+            <nav aria-label={tr('قانوني', 'Legal', 'Légal')}>
+              <h3 className="font-black mb-3">{tr('قانوني', 'Legal', 'Légal')}</h3>
+              <a href="#faq" className="sf-footer-link">{tr('الخصوصية', 'Privacy', 'Confidentialité')}</a>
+              <a href="#faq" className="sf-footer-link">{tr('الشروط', 'Terms', 'Conditions')}</a>
+              <a href="#faq" className="sf-footer-link">{tr('الاسترجاع', 'Refunds', 'Remboursements')}</a>
+              {settings?.salesPhone && (
+                <span className="sf-footer-link" dir="ltr">{settings.salesPhone}</span>
+              )}
+            </nav>
+          </div>
+          <div className="mt-10 pt-6 flex flex-wrap items-center gap-3 justify-between text-[12.5px] font-bold"
+            style={{ borderTop: '1px solid var(--sf-line)', color: 'var(--sf-faint)' }}>
+            <span>© {new Date().getFullYear()} <span dir="ltr">EL GOLEA DEV</span> — {tr('كل الحقوق محفوظة', 'All rights reserved', 'Tous droits réservés')}</span>
+            <span dir="ltr">elgoleadevl.com</span>
           </div>
         </div>
       </footer>
