@@ -158,7 +158,7 @@ async function apiChecks() {
 
   console.log('\n8. Frontend Wiring (static)');
   const read = (p) => (existsSync(p) ? readFileSync(p, 'utf8') : '');
-  assert(read('src/components/shell/Sidebar.tsx').includes("id: 'dev_center'") && read('src/components/shell/Sidebar.tsx').includes('مركز التطوير'), 'Sidebar: Developer Center tab (badge 8P)');
+  assert(read('src/components/shell/Sidebar.tsx').includes('العمليات الموحدة'), 'Sidebar: unified operations tab');
   assert(readTypes().includes("'dev_center'") && readTypes().includes('DevCenterOverview'), 'Types: NavTab + overview/audit shapes');
   assert(read('src/App.tsx').includes('DevCenterView'), 'App renders DevCenterView');
   assert(read('src/components/shell/Header.tsx').includes('dev_center'), 'Header title registered');

@@ -60,7 +60,7 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onNavigate }) =>
   const lang = state.settings.language;
   const [programs, setPrograms] = useState<StoreProgram[]>([]);
   const [categories, setCategories] = useState<string[]>([ALL_CAT]);
-  const [trialDays, setTrialDays] = useState(14);
+  const [trialDays, setTrialDays] = useState(7);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
   const [activeCat, setActiveCat] = useState(ALL_CAT);
@@ -88,7 +88,7 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onNavigate }) =>
           }
         } catch { /* storage unavailable */ }
         setCategories([ALL_CAT, ...(r.categories || [])]);
-        setTrialDays(r.trialDays || 14);
+        setTrialDays(r.trialDays || 7);
         api.getStorefrontSettings().then((settingsRes) => { if (!cancelled) setSales(settingsRes.settings || null); }).catch(() => undefined);
       } catch (err) {
         if (!cancelled) onToast(err instanceof Error ? err.message : t(lang, 'تعذّر تحميل البرامج', 'Failed to load programs', 'Échec du chargement des programmes'));
@@ -344,7 +344,7 @@ export const DevStoreView: React.FC<Props> = ({ state, onToast, onNavigate }) =>
         <h3 className="font-black text-[17px] mb-3">{t(lang, 'أسئلة شائعة', 'Frequently asked questions', 'Questions fréquentes')}</h3>
         <div className="space-y-2">
           {[
-            { q: { ar: 'هل التجربة مجانية فعلًا؟', en: 'Is the trial really free?', fr: 'L’essai est-il vraiment gratuit ?' }, a: { ar: 'نعم — 14 يومًا كاملة دون بطاقة بنكية ودون التزام. جرّب على جهازك الحقيقي، وبياناتك تبقى عندك.', en: 'Yes — a full 14 days with no card and no commitment. Try on your real machine; your data stays yours.', fr: 'Oui — 14 jours complets, sans carte ni engagement. Essayez sur votre machine réelle ; vos données restent les vôtres.' } },
+            { q: { ar: 'هل التجربة مجانية فعلًا؟', en: 'Is the trial really free?', fr: 'L’essai est-il vraiment gratuit ?' }, a: { ar: 'نعم — 7 أيام كاملة دون بطاقة بنكية ودون التزام. جرّب على جهازك الحقيقي، وبياناتك تبقى عندك.', en: 'Yes — a full 14 days with no card and no commitment. Try on your real machine; your data stays yours.', fr: 'Oui — 7 jours complets, sans carte ni engagement. Essayez sur votre machine réelle ; vos données restent les vôtres.' } },
             { q: { ar: 'كيف أدفع بعد التجربة؟', en: 'How do I pay after the trial?', fr: 'Comment payer après l’essai ?' }, a: { ar: 'بـCIB أو الذهبية عبر Chargily، أو نقدًا عند التسطيب مع فريقنا (يُفعَّل ترخيصك يدويًّا فور الدفع).', en: 'By CIB or Edahabia via Chargily, or cash on installation with our team (your license is activated manually on payment).', fr: 'Par CIB ou Edahabia via Chargily, ou en espèces à l’installation avec notre équipe (licence activée manuellement au paiement).' } },
             { q: { ar: 'ماذا لو غيّرت الحاسوب؟', en: 'What if I change computers?', fr: 'Et si je change d’ordinateur ?' }, a: { ar: 'انقل ترخيصك من حسابك إلى الجهاز الجديد حتى 3 مرات، ثم فعّله من تطبيق سطح المكتب — دون فقدان بياناتك.', en: 'Move your license from your account to the new machine up to 3 times, then activate it in the desktop app — no data loss.', fr: 'Transférez votre licence depuis votre compte vers la nouvelle machine jusqu’à 3 fois, puis activez-la dans l’application desktop — sans perte de données.' } },
             { q: { ar: 'هل يعمل البرنامج دون إنترنت؟', en: 'Does the program work offline?', fr: 'Le programme fonctionne-t-il hors-ligne ?' }, a: { ar: 'نعم. بعد التفعيل يعمل محليًّا بسماح 7 أيام دون اتصال، ويتجدد الترخيص عند عودة الاتصال.', en: 'Yes. After activation it runs locally with a 7-day offline grace, renewed when you reconnect.', fr: 'Oui. Après activation, il fonctionne localement avec 7 jours de grâce hors-ligne, renouvelés à la reconnexion.' } },

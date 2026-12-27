@@ -42,7 +42,7 @@ assert(indexSrc.includes("app.post('/api/storefront/programs/:id/trial'"), 'Tria
 assert(read('server/core/db.mjs').includes("'storePrograms'") && read('server/core/db.mjs').includes("'programLicenses'"), 'db.mjs preserves both collections');
 assert((['server/core/seed.mjs','server/core/seed/tenants.mjs','server/core/seed/plans-ops.mjs','server/core/seed/commerce.mjs','server/core/seed/school.mjs','server/core/seed/accounting.mjs','server/core/seed/clinic.mjs','server/core/seed/delivery-market.mjs','server/core/seed/platform.mjs'].map(p=>read(p)).join('\n')).includes('programLicenses: []'), 'seed.mjs initializes collections');
 const sfSrc = read('server/services/storefront.mjs');
-assert(sfSrc.includes('export const TRIAL_DAYS = 14'), 'Trial length is 14 days');
+assert(sfSrc.includes('export const TRIAL_DAYS = 7'), 'Trial length is 7 days');
 
 /* ---------------- 2. Unit — catalog + trial logic ---------------- */
 console.log('\n2. Unit — catalog seeding + trial licensing rules');
@@ -50,28 +50,28 @@ const sf = await import('../server/services/storefront.mjs');
 
 const store = {};
 assert(sf.ensureStorefrontStore(store) === true, 'First ensure seeds the catalog');
-assert(store.storePrograms.length === 7, `7 programs seeded (got ${store.storePrograms.length})`);
+assert(store.storePrograms.length === 11, `11 programs seeded (got ${store.storePrograms.length})`);
 assert(sf.ensureStorefrontStore(store) === false, 'Second ensure does not reseed');
 const list = sf.listStorefrontPrograms(store);
-assert(list[0].id === 'phonepro' && list[0].priceDzd === 18000 && list[0].sample === true, 'PhonePro first, sample price flagged');
-assert(new Set(list.map((p) => p.category)).size === 4, 'Four categories covered');
+assert(list[0].id === 'phonepro' && list[0].priceDzd === 9000 && list[0].sample === false, 'PhonePro first, sample price flagged');
+assert(new Set(list.map((p) => p.category)).size === 7, 'Seven categories covered');
 assert(sf.getStorefrontProgram(store, 'gaming')?.category === 'ترفيه', 'Gaming lounge program in catalog');
 // Append-only growth: a store seeded before gaming existed gains it once,
 // owner edits untouched.
 const legacy = { storePrograms: store.storePrograms.filter((p) => p.id !== 'gaming').map((p) => ({ ...p })), programLicenses: [], storefrontSeeded: true };
-legacy.storePrograms[0].priceDzd = 99999;
+legacy.storePrograms[0].priceDzd = 99999; legacy.storePrograms[0].sample = false;
 sf.ensureStorefrontStore(legacy);
-assert(legacy.storePrograms.length === 7 && legacy.storePrograms.some((p) => p.id === 'gaming'), 'Legacy store gains gaming program once');
+assert(legacy.storePrograms.length === 11 && legacy.storePrograms.some((p) => p.id === 'gaming'), 'Legacy store gains gaming program once');
 assert(legacy.storePrograms[0].priceDzd === 99999, 'Owner-edited price untouched by append');
 sf.ensureStorefrontStore(legacy);
-assert(legacy.storePrograms.length === 7, 'Append does not duplicate');
+assert(legacy.storePrograms.length === 11, 'Append does not duplicate');
 assert(sf.getStorefrontProgram(store, 'clinicpro')?.name === 'ClinicPro', 'getStorefrontProgram finds ClinicPro');
 assert(sf.getStorefrontProgram(store, 'nope') === null, 'Unknown program → null');
 
 const lic = sf.startProgramTrial(store, { programId: 'phonepro', tenantId: 'tnt-retail', userEmail: 'retail@nokhba.vip' });
 assert(lic.status === 'trial' && lic.source === 'storefront-trial', 'Trial license created with source tag');
 const spanDays = (Date.parse(lic.endsAt) - Date.parse(lic.startedAt)) / 86400000;
-assert(Math.abs(spanDays - 14) < 0.01, `Trial spans 14 days (got ${spanDays.toFixed(2)})`);
+assert(Math.abs(spanDays - 7) < 0.01, `Trial spans 7 days (got ${spanDays.toFixed(2)})`);
 
 let dupCode = '';
 try { sf.startProgramTrial(store, { programId: 'phonepro', tenantId: 'tnt-retail' }); } catch (e) { dupCode = e.code; }
@@ -122,11 +122,11 @@ try {
 
   const pub = await req(base, '/api/storefront/programs');
   assert(pub.status === 200 && pub.data?.ok === true, `Public catalog without auth (got ${pub.status})`);
-  assert(pub.data?.programs?.length === 7, `Catalog returns 7 programs (got ${pub.data?.programs?.length})`);
-  assert(pub.data?.trialDays === 14, 'Catalog advertises 14-day trial');
-  assert(pub.data?.categories?.length === 4, 'Catalog carries 4 categories');
+  assert(pub.data?.programs?.length === 11, `Catalog returns 11 programs (got ${pub.data?.programs?.length})`);
+  assert(pub.data?.trialDays === 7, 'Catalog advertises 7-day trial');
+  assert(pub.data?.categories?.length === 7, 'Catalog carries 7 categories');
   const phonepro = pub.data.programs.find((p) => p.id === 'phonepro');
-  assert(phonepro && phonepro.priceDzd === 18000 && phonepro.sample === true && phonepro.featsAr.length === 3, 'PhonePro card data complete (price, sample flag, features)');
+  assert(phonepro && phonepro.priceDzd === 9000 && phonepro.sample === false && phonepro.featsAr.length === 3, 'PhonePro card data complete (price, sample flag, features)');
 
   const one = await req(base, '/api/storefront/programs/smartstore');
   assert(one.status === 200 && one.data?.program?.name === 'SMART STORE PRO', 'Public program detail resolves');

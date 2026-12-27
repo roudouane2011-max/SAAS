@@ -279,7 +279,7 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
         ) : licenses.length === 0 ? (
           <div className="glass-card rounded-2xl p-8 text-center space-y-3">
             <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-              {t(lang, 'لا برامج بعد في حسابك. تصفّح المتجر وابدأ تجريبًا مجانيًا لمدة 14 يومًا لأي برنامج.', 'No programs in your account yet. Browse the store and start a free 14-day trial of any program.', 'Aucun programme pour le moment. Parcourez la boutique et démarrez un essai gratuit de 14 jours.')}
+              {t(lang, 'لا برامج بعد في حسابك. تصفّح المتجر وابدأ تجريبًا مجانيًا لمدة 7 أيام لأي برنامج.', 'No programs in your account yet. Browse the store and start a free 7-day trial of any program.', 'Aucun programme pour le moment. Parcourez la boutique et démarrez un essai gratuit de 7 jours.')}
             </p>
             <button type="button" onClick={() => onNavigate?.('dev_store')} className="vip-btn-primary px-5 py-2.5 rounded-xl text-sm font-bold">
               {t(lang, 'فتح المتجر', 'Open the store', 'Ouvrir la boutique')}

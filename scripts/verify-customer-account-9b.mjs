@@ -49,7 +49,7 @@ sf.ensureStorefrontStore(store);
 const lic = sf.startProgramTrial(store, { programId: 'phonepro', tenantId: 'tnt-a' });
 const mine = sf.listTenantLicenses(store, 'tnt-a');
 assert(mine.length === 1 && mine[0].program?.name === 'PhonePro', 'listTenantLicenses joins program record');
-assert(mine[0].effectiveStatus === 'trial' && mine[0].daysRemaining >= 13 && mine[0].daysRemaining <= 14, `Fresh trial reads daysRemaining≈14 (got ${mine[0].daysRemaining})`);
+assert(mine[0].effectiveStatus === 'trial' && mine[0].daysRemaining >= 6 && mine[0].daysRemaining <= 7, `Fresh trial reads daysRemaining≈7 (got ${mine[0].daysRemaining})`);
 assert(sf.listTenantLicenses(store, 'tnt-b').length === 0, 'Other tenant sees none of it');
 
 // Expired-by-clock trial reads expired without mutating the stored record
