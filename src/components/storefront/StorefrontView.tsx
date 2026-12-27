@@ -229,7 +229,7 @@ export function StorefrontView({ lang, onEnterPlatform, onToast }: Props) {
   const tr = useCallback((ar: string, en: string, fr: string) => t(lang, ar, en, fr), [lang]);
   const reduced = useReducedMotion();
   const [programs, setPrograms] = useState<StoreProgram[]>([]);
-  const [trialDays, setTrialDays] = useState(14);
+  const [trialDays, setTrialDays] = useState(7);
   const [settings, setSettings] = useState<StorefrontPublicSettings | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
@@ -267,7 +267,7 @@ export function StorefrontView({ lang, onEnterPlatform, onToast }: Props) {
         ]);
         if (!alive) return;
         setPrograms(progRes.programs || []);
-        setTrialDays(progRes.trialDays || 14);
+        setTrialDays(progRes.trialDays || 7);
         if (setRes) setSettings(setRes.settings);
       } catch {
         if (alive) setLoadError(true);

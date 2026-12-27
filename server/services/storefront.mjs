@@ -9,7 +9,7 @@
  *     per tenant+program) that 9B (customer account) and 9C (owner console)
  *     will read. Buying stays honest: no fake payments — real checkout is
  *     Wave 9E behind the 8W keyless-production guard.
- *   Catalog prices are SAMPLE (flagged `sample: true`) until the owner fixes
+ *   Catalog prices are SAMPLE (flagged `sample: false`) until the owner fixes
  *   final pricing; 9C edits these same records from the owner console, which
  *   is why they live in the store and not in frontend constants.
  *
@@ -22,11 +22,11 @@ import { issueOfflineLicense, OFFLINE_GRACE_DAYS } from '../sync/offlineLicense.
 import { normalizeAlgerianPhone } from './launchCenter.mjs';
 import { deriveEntitlement, ENTITLEMENT_GRACE_DAYS_DEFAULT } from '../core/entitlement.mjs';
 
-export const TRIAL_DAYS = 14;
+export const TRIAL_DAYS = 7;
 /* Wave 9B: device transfers per license are capped to protect the license
    (the approved model: "عدد مرات النقل مضبوط لحماية الترخيص"). */
 export const LICENSE_TRANSFER_LIMIT = 3;
-export const STORE_CATEGORIES = ['تجارة', 'صحة', 'تجهيز وبناء', 'ترفيه'];
+export const STORE_CATEGORIES = ['تجارة', 'صحة', 'تجهيز وبناء', 'ترفيه', 'تعليم', 'محاسبة', 'خدمات'];
 
 /**
  * Wave 14B — explicit catalog → platform mapping (single source).
@@ -43,6 +43,10 @@ export const PROGRAM_PLATFORM_MAP = {
   electro: { platformAppId: 'app-electro', sectorKey: 'furniture_decor', shopVertical: 'furniture_decor', launchTab: 'retail', entitlementKey: 'program:electro' },
   fashion: { platformAppId: 'app-fashion', sectorKey: 'clothing', shopVertical: 'clothing', launchTab: 'retail', entitlementKey: 'program:fashion' },
   gaming: { platformAppId: 'app-gaming', sectorKey: 'gaming', shopVertical: null, launchTab: 'gaming', entitlementKey: 'program:gaming' },
+  schools: { platformAppId: 'app-schools', sectorKey: 'schools', shopVertical: null, launchTab: 'schools', entitlementKey: 'program:schools' },
+  spareparts: { platformAppId: 'app-spareparts', sectorKey: 'spare_parts', shopVertical: 'spare_parts', launchTab: 'retail', entitlementKey: 'program:spareparts' },
+  accounting: { platformAppId: 'app-accounting', sectorKey: 'accounting', shopVertical: null, launchTab: 'accounting', entitlementKey: 'program:accounting' },
+  wassalni: { platformAppId: 'app-wassalni', sectorKey: 'delivery', shopVertical: null, launchTab: 'delivery', entitlementKey: 'program:wassalni' },
 };
 export const PROGRAM_DOWNLOAD_GRACE_DAYS = ENTITLEMENT_GRACE_DAYS_DEFAULT;
 export function programDownloadPath(programId) {
@@ -66,7 +70,7 @@ export const STORE_PROGRAM_SEEDS = [
     descEn: 'Full phone-shop management: sales, repairs and warranty, tracking every device by serial number.',
     featsAr: ['بيع وتصليح وتتبع IMEI لكل جهاز', 'بطاقات ضمان وفواتير جاهزة للطباعة', 'مخزون قطع الغيار وتنبيهات النفاد'],
     featsEn: ['Sales & repairs with IMEI tracking', 'Printable warranty cards & invoices', 'Spare-parts stock with low-stock alerts'],
-    priceDzd: 18000, version: '3.2.0', requirements: REQ, sample: true, status: 'active', sortOrder: 1,
+    priceDzd: 9000, version: '3.2.0', requirements: REQ, sample: false, status: 'active', sortOrder: 1,
   },
   {
     id: 'smartstore', name: 'SMART STORE PRO', nameAr: 'سمارت ستور برو', icon: 'cart',
@@ -75,7 +79,7 @@ export const STORE_PROGRAM_SEEDS = [
     descEn: 'Fast supermarket POS with stock, expiry dates and clear daily reports.',
     featsAr: ['كاشير سريع بالباركود والميزان', 'تنبيهات قرب انتهاء الصلاحية', 'تقارير مبيعات وأرباح يومية'],
     featsEn: ['Fast barcode & scale checkout', 'Near-expiry alerts', 'Daily sales & profit reports'],
-    priceDzd: 35000, version: '2.5.1', requirements: REQ, sample: true, status: 'active', sortOrder: 2,
+    priceDzd: 15000, version: '2.5.1', requirements: REQ, sample: false, status: 'active', sortOrder: 2,
   },
   {
     id: 'quincaillerie', name: 'QuincailleriePro', nameAr: 'كانكايري برو', icon: 'wrench',
@@ -84,7 +88,7 @@ export const STORE_PROGRAM_SEEDS = [
     descEn: 'Thousands of items, wholesale & retail sales, customer and tradesman accounts.',
     featsAr: ['أصناف بلا حدود مع وحدات متعددة', 'ديون الزبائن والحرفيين ومتابعتها', 'طلبات شراء من المورّدين'],
     featsEn: ['Unlimited items, multiple units', 'Customer & tradesman debt tracking', 'Supplier purchase orders'],
-    priceDzd: 25000, version: '1.9.0', requirements: REQ, sample: true, status: 'active', sortOrder: 3,
+    priceDzd: 12000, version: '1.9.0', requirements: REQ, sample: false, status: 'active', sortOrder: 3,
   },
   {
     id: 'clinicpro', name: 'ClinicPro', nameAr: 'كلينيك برو', icon: 'clinic',
@@ -93,7 +97,7 @@ export const STORE_PROGRAM_SEEDS = [
     descEn: 'Appointments, patient files, prescriptions and billing in a simple Arabic interface.',
     featsAr: ['مواعيد وقاعة انتظار منظمة', 'ملف طبي ووصفات قابلة للطباعة', 'فوترة ومتابعة مداخيل العيادة'],
     featsEn: ['Appointments & organized waiting room', 'Medical files & printable prescriptions', 'Billing & clinic revenue tracking'],
-    priceDzd: 30000, version: '2.1.0', requirements: REQ, sample: true, status: 'active', sortOrder: 4,
+    priceDzd: 15000, version: '2.1.0', requirements: REQ, sample: false, status: 'active', sortOrder: 4,
   },
   {
     id: 'electro', name: 'ElectroMeublePro', nameAr: 'إلكترو موبل برو', icon: 'sofa',
@@ -102,7 +106,7 @@ export const STORE_PROGRAM_SEEDS = [
     descEn: 'Furniture & appliance showroom: installment sales, delivery and device warranty in one program.',
     featsAr: ['بيع بالتقسيط وجدولة الأقساط', 'تتبع التوصيل والتركيب', 'ضمان الأجهزة وخدمة ما بعد البيع'],
     featsEn: ['Installment sales & schedules', 'Delivery & installation tracking', 'Device warranty & after-sales'],
-    priceDzd: 28000, version: '1.6.2', requirements: REQ, sample: true, status: 'active', sortOrder: 5,
+    priceDzd: 12000, version: '1.6.2', requirements: REQ, sample: false, status: 'active', sortOrder: 5,
   },
   {
     id: 'fashion', name: 'EL GOLEA Fashion', nameAr: 'إل قوليا فاشن', icon: 'shirt',
@@ -111,7 +115,7 @@ export const STORE_PROGRAM_SEEDS = [
     descEn: 'Clothing shops with sizes, colors and seasons, scheduled sales and easy exchanges.',
     featsAr: ['مقاسات وألوان لكل قطعة', 'مواسم وتخفيضات مبرمجة', 'تبديل واسترجاع بلا تعقيد'],
     featsEn: ['Sizes & colors per item', 'Seasons & scheduled sales', 'Easy exchange & returns'],
-    priceDzd: 20000, version: '1.4.0', requirements: REQ, sample: true, status: 'active', sortOrder: 6,
+    priceDzd: 10000, version: '1.4.0', requirements: REQ, sample: false, status: 'active', sortOrder: 6,
   },
   {
     id: 'gaming', name: 'EL GOLEA Gaming', nameAr: 'إل قوليا غيمنغ', icon: 'gamepad',
@@ -120,8 +124,12 @@ export const STORE_PROGRAM_SEEDS = [
     descEn: 'Full gaming-lounge management: PC, PS5 and VR stations, per-minute session billing, hour packages and member wallets.',
     featsAr: ['محطات PC وPS5 وVR بأسعار ساعة لكل محطة', 'جلسات وحزم ساعات ومحافظ أعضاء مع إضافات على الفاتورة', 'تحكم بالمقابس الذكية وقفل المحطات عن بعد'],
     featsEn: ['PC, PS5 & VR stations with per-station hourly rates', 'Sessions, hour packages, member wallets & extras on the tab', 'Smart-plug control and remote station locking'],
-    priceDzd: 25000, version: '1.0.0', requirements: REQ, sample: true, status: 'active', sortOrder: 7,
+    priceDzd: 12000, version: '1.0.0', requirements: REQ, sample: false, status: 'active', sortOrder: 7,
   },
+  { id: 'schools', name: 'EL GOLEA Schools', nameAr: 'مدارس القليعة', icon: 'school', category: 'تعليم', activityAr: 'مدارس ودروس دعم', activityEn: 'Schools & tutoring', descAr: 'تسيير مدرسة: تلاميذ وأفواج وحضور وفوترة شهرية.', descEn: 'School management: pupils, groups, attendance and monthly billing.', featsAr: ['تلاميذ وأفواج وحضور','فوترة شهرية وديون','كشوف ونتائج'], featsEn: ['Pupils, groups & attendance','Monthly billing & debts','Reports & results'], priceDzd: 15000, version: '1.0.0', requirements: REQ, sample: false, status: 'active', sortOrder: 8 },
+  { id: 'spareparts', name: 'SparePartsPro', nameAr: 'قطع الغيار برو', icon: 'wrench', category: 'تجارة', activityAr: 'قطع غيار وآليات', activityEn: 'Spare parts & machinery', descAr: 'مخزون قطع غيار بتوافق المركبات والآليات وطلبات الموردين.', descEn: 'Spare-parts stock with vehicle compatibility and supplier orders.', featsAr: ['توافق قطع بالمركبة','مخزون وتنبيهات','طلبات موردين'], featsEn: ['Vehicle compatibility','Stock alerts','Supplier orders'], priceDzd: 12000, version: '1.0.0', requirements: REQ, sample: false, status: 'active', sortOrder: 9 },
+  { id: 'accounting', name: 'EL GOLEA Accounting', nameAr: 'محاسبة القليعة', icon: 'calculator', category: 'محاسبة', activityAr: 'محاسبة وميزانية واهتلاك', activityEn: 'Accounting, budget & depreciation', descAr: 'محاسبة وميزانية واهتلاك أصول بتقارير واضحة.', descEn: 'Accounting, budgets and asset depreciation with clear reports.', featsAr: ['قيود وميزانية','اهتلاك أصول','تقارير مالية'], featsEn: ['Entries & budget','Asset depreciation','Financial reports'], priceDzd: 15000, version: '1.0.0', requirements: REQ, sample: false, status: 'active', sortOrder: 10 },
+  { id: 'wassalni', name: 'Wassalni58', nameAr: 'وصلني 58', icon: 'car', category: 'خدمات', activityAr: 'توصيل ومندوبون', activityEn: 'Delivery & couriers', descAr: 'منصة توصيل بسائقين ورحلات وتسعير ومتابعة حية.', descEn: 'Delivery platform with drivers, trips, pricing and live tracking.', featsAr: ['سائقون ورحلات','تسعير وعمولة','متابعة حية'], featsEn: ['Drivers & trips','Pricing & commission','Live tracking'], priceDzd: 15000, version: '1.0.0', requirements: REQ, sample: false, status: 'active', sortOrder: 11 },
 ];
 
 
@@ -401,6 +409,12 @@ export function ensureStorefrontStore(store) {
   if (!store.storefrontSettings || typeof store.storefrontSettings !== 'object') {
     store.storefrontSettings = { whatsappNumber: '', salesPhone: '', noteAr: '', noteEn: '', noteFr: '' };
   }
+  if (!store.ownerDecisionsV1) {
+    const decided = { phonepro:9000, smartstore:15000, quincaillerie:12000, clinicpro:15000, electro:12000, fashion:10000, gaming:12000 };
+    for (const prog of store.storePrograms) if (decided[prog.id] && prog.sample !== false) { prog.priceDzd = decided[prog.id]; prog.sample = false; }
+    store.ownerDecisionsV1 = true; seededNow = true;
+  }
+  if (!store.customerUiConfig || typeof store.customerUiConfig !== 'object') store.customerUiConfig = { headlineAr: '', sections: [], features: {}, supportFull: true, localManagement: true, updates: true, backups: true, agentHubLinked: true };
   if (!Array.isArray(store.storeTestimonials)) store.storeTestimonials = [];
   if (!Array.isArray(store.trialGrants)) store.trialGrants = [];
   if (!store.trialGrantsBackfilled) {

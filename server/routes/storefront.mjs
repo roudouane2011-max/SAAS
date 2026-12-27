@@ -360,7 +360,7 @@ app.get('/api/storefront/my-invoices', (req, res) => {
 app.get('/api/storefront/settings', (req, res) => {
   const store = readStore();
   if (ensureStorefrontStore(store)) writeStore(store);
-  res.json({ ok: true, settings: getPublicStorefrontSettings(store) });
+  res.json({ ok: true, settings: getPublicStorefrontSettings(store), customerUiConfig: store.customerUiConfig, support: 'full', localManagement: true });
 });
 
 app.patch('/api/storefront/owner/settings', (req, res) => {
@@ -376,6 +376,10 @@ app.patch('/api/storefront/owner/settings', (req, res) => {
       noteEn: req.body?.noteEn,
       noteFr: req.body?.noteFr,
     });
+    if (req.body?.customerUiConfig && typeof req.body.customerUiConfig === 'object') {
+      const c = req.body.customerUiConfig;
+      store.customerUiConfig = { headlineAr: String(c.headlineAr||'').slice(0,200), sections: Array.isArray(c.sections)?c.sections.slice(0,50):[], features: (c.features&&typeof c.features==='object')?c.features:{}, supportFull: true, localManagement: true, updates: true, backups: true, agentHubLinked: true };
+    }
   } catch (err) {
     if (err instanceof StorefrontError && err.code === 'invalid_whatsapp') return res.status(400).json({ error: 'رقم واتساب غير صالح — يجب أن يكون رقم هاتف جزائري (400)' });
     throw err;
@@ -393,7 +397,7 @@ app.patch('/api/storefront/owner/settings', (req, res) => {
     ip: getClientIp(req),
   });
   writeStore(store);
-  res.json({ ok: true, settings: getPublicStorefrontSettings(store) });
+  res.json({ ok: true, settings: getPublicStorefrontSettings(store), customerUiConfig: store.customerUiConfig, support: 'full', localManagement: true });
 });
 
 app.post('/api/storefront/owner/testimonials', (req, res) => {

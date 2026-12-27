@@ -42,13 +42,13 @@ const store = {};
 assert(sf.ensureStorefrontStore(store) === true, 'First ensure seeds');
 assert(sf.ensureStorefrontStore(store) === false, 'Second ensure is a no-op');
 const programs = sf.listStorefrontPrograms(store);
-assert(programs.length === 7, 'Catalog has 7 programs');
+assert(programs.length === 11, 'Catalog has 11 programs');
 const expectedNames = ['PhonePro', 'SMART STORE PRO', 'QuincailleriePro', 'ClinicPro', 'ElectroMeublePro', 'EL GOLEA Fashion', 'EL GOLEA Gaming'];
 assert(expectedNames.every((n) => programs.some((p) => p.name === n)), 'All 7 catalog names present');
 assert(programs.every((p) => p.platformAppId && p.sectorKey && p.entitlementKey === `program:${p.id}` && p.downloadPath === `/api/storefront/programs/${p.id}/download`), 'Every program carries platform/sector/entitlement/download mapping');
-assert(programs.every((p) => p.sample === true), 'Sample prices untouched');
+assert(programs.every((p) => p.sample === false), 'Final prices, no sample');
 const programApps = store.appsCatalog.filter((a) => a.programId);
-assert(programApps.length === 7 && programApps.every((a) => a.nameAr === programs.find((p) => p.id === a.programId)?.name), 'Platform catalog has 7 same-named program apps');
+assert(programApps.length === 11 && programApps.every((a) => a.nameAr === programs.find((p) => p.id === a.programId)?.name), 'Platform catalog has 11 same-named program apps');
 
 // Append-only: legacy live store with owner edits gains mapping/apps, edits kept.
 const legacy = {
@@ -65,7 +65,7 @@ legacy.storePrograms[0].installerSha256 = 'b'.repeat(64);
 delete legacy.storePrograms[0].platformAppId;
 sf.ensureStorefrontStore(legacy);
 assert(legacy.storePrograms[0].priceDzd === 99999 && legacy.storePrograms[0].sample === false, 'Owner price edit preserved by append-only seed');
-assert(legacy.appsCatalog.length === 8 && legacy.appsCatalog.some((a) => a.id === 'app-phonepro' && a.priceDzd === 99999), 'Platform app appended mirroring owner price');
+assert(legacy.appsCatalog.length === 12 && legacy.appsCatalog.some((a) => a.id === 'app-phonepro' && a.priceDzd === 99999), 'Platform app appended mirroring owner price');
 const legacyPublic = sf.listStorefrontPrograms(legacy).find((p) => p.id === 'phonepro');
 assert(legacyPublic.installerUrl === undefined && legacyPublic.installerAvailable === true, 'Public shape hides direct installer URL');
 const manifest = sf.installerManifestFor(legacy, 'phonepro');
@@ -140,7 +140,7 @@ try {
   assert(up, 'Dev server up on :3134');
 
   const catalog = await req('/api/storefront/programs');
-  assert(catalog.status === 200 && catalog.data.programs.length === 7, 'Live catalog returns 7 programs');
+  assert(catalog.status === 200 && catalog.data.programs.length === 11, 'Live catalog returns 11 programs');
   assert(catalog.data.programs.every((p) => p.platformAppId && p.downloadPath && p.installerUrl === undefined), 'Live catalog mapped, no direct installer URL');
 
   const guestDl = await req('/api/storefront/programs/gaming/download');
