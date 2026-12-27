@@ -57,5 +57,12 @@ assert(view.includes('useReducedMotion') && view.includes('prefers-reduced-motio
 assert(css.includes('@media (prefers-reduced-motion: reduce)'), 'reduced-motion CSS kill-switch');
 assert(view.includes('if (reduced) return;') && view.includes('paused = reduced'), 'particles + autoplay off under reduced motion');
 
+console.log('\n5. Phone smoothness budget (owner field verdict 2026-12-27)');
+assert(view.includes("matchMedia('(max-width: 920px)')"), 'particle canvas never starts on phones');
+assert(css.includes('.sf-particles { display: none; }'), 'particle canvas hidden on phones');
+assert(css.includes('.sf-hero-grid-bg, .sf-orb, .sf-beam, .sf-ring, .sf-stage-glow'), 'continuous background motions frozen on phones');
+assert(css.includes('.sf-root { transition: none; }'), 'accent colour swap instant on phones (no gradient repaint)');
+assert(css.includes('transition: opacity 0.22s var(--sf-ease), transform 0.22s var(--sf-ease)'), 'hero switch short opacity/transform only on phones');
+
 console.log(`\n=== RESULT: ${passed} passed, ${failed} failed ===`);
 if (failed > 0) process.exit(1);
