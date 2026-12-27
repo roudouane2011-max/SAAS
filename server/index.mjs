@@ -300,6 +300,7 @@ import { registerBizflowErpRoutes } from './routes/bizflow-erp.mjs';
 import { registerAccountantsRoutes } from './routes/accountants.mjs';
 import { registerClinicsExtraRoutes } from './routes/clinics-extra.mjs';
 import { registerOpsRoutes } from './routes/ops.mjs';
+import { registerCoreKernelRoutes } from './routes/core-kernel.mjs';
 import { hostSeparationMiddleware } from './security/hostSeparation.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1296,6 +1297,7 @@ registerBizflowErpRoutes(app, routeCtx);
 registerAccountantsRoutes(app, routeCtx);
 registerClinicsExtraRoutes(app, routeCtx);
 registerOpsRoutes(app, routeCtx);
+registerCoreKernelRoutes(app, routeCtx);
 
 async function startServer() {
   if (!IS_PROD) {
