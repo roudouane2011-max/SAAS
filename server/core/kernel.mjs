@@ -33,7 +33,7 @@ export const KERNEL_MODULES = [
   { programId: 'fashion', moduleKey: 'clothing', coreDomains: SHOP, extensions: ['sizes_colors', 'seasons', 'exchanges'], offlineOps: ['core.sale.create', 'core.stock.move'], maturity: 'engine' },
   { programId: 'gaming', moduleKey: 'gaming', coreDomains: BASE, extensions: ['stations', 'sessions', 'member_wallets', 'packages'], offlineOps: ['module.session.start', 'module.session.end'], maturity: 'engine' },
   { programId: 'schools', moduleKey: 'schools', coreDomains: BASE, extensions: ['pupils', 'groups', 'attendance', 'tuition'], offlineOps: ['school_tuition', 'module.attendance.mark'], maturity: 'engine' },
-  { programId: 'spareparts', moduleKey: 'spare_parts', coreDomains: SHOP, extensions: ['vehicle_compatibility', 'purchase_orders'], offlineOps: ['core.sale.create', 'core.stock.move'], maturity: 'catalog' },
+  { programId: 'spareparts', moduleKey: 'spare_parts', coreDomains: SHOP, extensions: ['vehicle_compatibility', 'purchase_orders'], offlineOps: ['core.sale.create', 'core.stock.move', 'module.auto_part.sale'], maturity: 'engine' },
   { programId: 'accounting', moduleKey: 'accounting', coreDomains: BASE, extensions: ['journal_entries', 'budgets', 'depreciation'], offlineOps: ['module.journal.create'], maturity: 'catalog' },
   { programId: 'wassalni', moduleKey: 'delivery', coreDomains: BASE, extensions: ['drivers', 'trips', 'pricing'], offlineOps: ['module.trip.create'], maturity: 'engine' },
 ];
@@ -45,6 +45,7 @@ export const CORE_SYNC_OPERATIONS = [
   { kind: 'core.stock.move', domain: 'catalog_inventory', idempotent: true },
   { kind: 'market_quick_sale', domain: 'sales_invoices', idempotent: true, legacy: true },
   { kind: 'school_tuition', domain: 'sales_invoices', idempotent: true, legacy: true },
+  { kind: 'module.auto_part.sale', domain: 'sales_invoices', idempotent: true },
 ];
 
 export function moduleForProgram(programId) {

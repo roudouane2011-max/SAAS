@@ -6,6 +6,7 @@ import {
 } from '../domain/bookstoreMarketSuite.mjs';
 import { ensureSchoolAndAiStore, randomSchoolAiId, genSchoolAiCode } from '../domain/schoolAndAiInvoiceSuite.mjs';
 import { ensurePhase6Store, formatArabicTafqeet, randomId } from '../domain/phase6Suite.mjs';
+import { createAutoPartSale } from '../domain/autoPartsSuite.mjs';
 
 /**
  * EL GOLEA CLOUD — Phase 8A: Offline-First Sync Engine
@@ -16,7 +17,7 @@ import { ensurePhase6Store, formatArabicTafqeet, randomId } from '../domain/phas
  * (stock is decremented exactly once per offline operation).
  */
 
-export const SYNC_OPERATION_KINDS = ['market_quick_sale', 'school_tuition'];
+export const SYNC_OPERATION_KINDS = ['market_quick_sale', 'school_tuition', 'module.auto_part.sale'];
 
 // Origin devices allowed on sync receipts (Phase 8B: desktop SQLite joins PWA).
 // Anything else from a client is sanitized to 'api' — a device label is
@@ -248,6 +249,24 @@ export function pushSyncOperations(store, tenantId, operations, createdBy = 'sys
         receipt.totalDzd = res.receipt.paidDzd;
         receipt.appliedAt = new Date().toISOString();
         receipt.detail = { studentName: res.receipt.studentName, status: res.receipt.status };
+      }
+    } else if (kind === 'module.auto_part.sale') {
+      try {
+        const sale = createAutoPartSale(store, tenantId, {
+          lines: Array.isArray(payload.lines) ? payload.lines : [],
+          vehicleId: payload.vehicleId || null,
+          clientName: payload.clientName || '',
+          paymentMethod: payload.paymentMethod || 'cash',
+          createdBy,
+        });
+        receipt.status = 'applied';
+        receipt.refId = sale.id;
+        receipt.refNo = sale.invoiceNo;
+        receipt.totalDzd = sale.totalDzd;
+        receipt.appliedAt = new Date().toISOString();
+        receipt.detail = { lines: sale.lines.length, coreTotalDzd: sale.coreTotalDzd };
+      } catch (err) {
+        receipt.error = err.message || 'auto part sale failed';
       }
     }
 
