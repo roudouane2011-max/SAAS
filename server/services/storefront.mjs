@@ -25,7 +25,7 @@ export const TRIAL_DAYS = 14;
 /* Wave 9B: device transfers per license are capped to protect the license
    (the approved model: "عدد مرات النقل مضبوط لحماية الترخيص"). */
 export const LICENSE_TRANSFER_LIMIT = 3;
-export const STORE_CATEGORIES = ['تجارة', 'صحة', 'تجهيز وبناء'];
+export const STORE_CATEGORIES = ['تجارة', 'صحة', 'تجهيز وبناء', 'ترفيه'];
 
 export class StorefrontError extends Error {
   constructor(code, message) {
@@ -91,6 +91,15 @@ export const STORE_PROGRAM_SEEDS = [
     featsEn: ['Sizes & colors per item', 'Seasons & scheduled sales', 'Easy exchange & returns'],
     priceDzd: 20000, version: '1.4.0', requirements: REQ, sample: true, status: 'active', sortOrder: 6,
   },
+  {
+    id: 'gaming', name: 'EL GOLEA Gaming', nameAr: 'إل قوليا غيمنغ', icon: 'gamepad',
+    category: 'ترفيه', activityAr: 'صالات الألعاب والغيمنغ', activityEn: 'Gaming lounges & esports cafes',
+    descAr: 'تسيير كامل لصالة الألعاب: محطات PC وPS5 وVR، جلسات بفوترة بالدقيقة، وحزم ساعات ومحافظ أعضاء.',
+    descEn: 'Full gaming-lounge management: PC, PS5 and VR stations, per-minute session billing, hour packages and member wallets.',
+    featsAr: ['محطات PC وPS5 وVR بأسعار ساعة لكل محطة', 'جلسات وحزم ساعات ومحافظ أعضاء مع إضافات على الفاتورة', 'تحكم بالمقابس الذكية وقفل المحطات عن بعد'],
+    featsEn: ['PC, PS5 & VR stations with per-station hourly rates', 'Sessions, hour packages, member wallets & extras on the tab', 'Smart-plug control and remote station locking'],
+    priceDzd: 25000, version: '1.0.0', requirements: REQ, sample: true, status: 'active', sortOrder: 7,
+  },
 ];
 
 export function ensureStorefrontStore(store) {
@@ -102,6 +111,18 @@ export function ensureStorefrontStore(store) {
     store.storePrograms = STORE_PROGRAM_SEEDS.map((p) => ({ ...p, createdAt: now, updatedAt: now }));
     store.storefrontSeeded = true;
     seededNow = true;
+  }
+  // Append-only catalog growth: programs added to the seeds after a store
+  // was first seeded (e.g. gaming, Wave 15/16) are appended once, never
+  // overwriting owner-edited records.
+  if (store.storefrontSeeded) {
+    const now = new Date().toISOString();
+    for (const seed of STORE_PROGRAM_SEEDS) {
+      if (!store.storePrograms.some((p) => p.id === seed.id)) {
+        store.storePrograms.push({ ...seed, createdAt: now, updatedAt: now });
+        seededNow = true;
+      }
+    }
   }
   // Wave 9F: human sales channel settings + owner-curated testimonials
   // (lazy defaults — empty channel stays hidden until the owner sets it).

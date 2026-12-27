@@ -8,7 +8,7 @@
 // trial CTAs carry the chosen program into the platform gate.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Smartphone, ShoppingCart, Wrench, Stethoscope, Sofa, Shirt, BookOpen, MonitorSmartphone,
+  Smartphone, ShoppingCart, Wrench, Stethoscope, Sofa, Shirt, BookOpen, MonitorSmartphone, Gamepad2,
   Check, ChevronLeft, ChevronRight, Pause, Play, MessageCircle, Phone, Download, KeyRound,
   ShieldCheck, CreditCard, RefreshCw, Headphones, BadgeCheck, Plus, Sparkles, Star,
 } from 'lucide-react';
@@ -46,6 +46,7 @@ const ACCENTS: Record<string, string> = {
   electromeuble: '#b18cff',
   fashion: '#ff7ab6',
   librairie: '#6ea8ff',
+  gaming: '#8b5cf6',
 };
 const accentOf = (p: StoreProgram) => ACCENTS[p.id] || '#d4af37';
 
@@ -59,6 +60,7 @@ function ProgramIcon({ program, size = 26 }: { program: StoreProgram; size?: num
     case 'sofa': case 'electro': case 'electromeuble': return <Sofa {...props} />;
     case 'shirt': case 'fashion': return <Shirt {...props} />;
     case 'book': case 'librairie': return <BookOpen {...props} />;
+    case 'gamepad': case 'gaming': return <Gamepad2 {...props} />;
     default: return <MonitorSmartphone {...props} />;
   }
 }

@@ -50,11 +50,21 @@ const sf = await import('../server/services/storefront.mjs');
 
 const store = {};
 assert(sf.ensureStorefrontStore(store) === true, 'First ensure seeds the catalog');
-assert(store.storePrograms.length === 6, `6 programs seeded (got ${store.storePrograms.length})`);
+assert(store.storePrograms.length === 7, `7 programs seeded (got ${store.storePrograms.length})`);
 assert(sf.ensureStorefrontStore(store) === false, 'Second ensure does not reseed');
 const list = sf.listStorefrontPrograms(store);
 assert(list[0].id === 'phonepro' && list[0].priceDzd === 18000 && list[0].sample === true, 'PhonePro first, sample price flagged');
-assert(new Set(list.map((p) => p.category)).size === 3, 'Three categories covered');
+assert(new Set(list.map((p) => p.category)).size === 4, 'Four categories covered');
+assert(sf.getStorefrontProgram(store, 'gaming')?.category === 'ترفيه', 'Gaming lounge program in catalog');
+// Append-only growth: a store seeded before gaming existed gains it once,
+// owner edits untouched.
+const legacy = { storePrograms: store.storePrograms.filter((p) => p.id !== 'gaming').map((p) => ({ ...p })), programLicenses: [], storefrontSeeded: true };
+legacy.storePrograms[0].priceDzd = 99999;
+sf.ensureStorefrontStore(legacy);
+assert(legacy.storePrograms.length === 7 && legacy.storePrograms.some((p) => p.id === 'gaming'), 'Legacy store gains gaming program once');
+assert(legacy.storePrograms[0].priceDzd === 99999, 'Owner-edited price untouched by append');
+sf.ensureStorefrontStore(legacy);
+assert(legacy.storePrograms.length === 7, 'Append does not duplicate');
 assert(sf.getStorefrontProgram(store, 'clinicpro')?.name === 'ClinicPro', 'getStorefrontProgram finds ClinicPro');
 assert(sf.getStorefrontProgram(store, 'nope') === null, 'Unknown program → null');
 
@@ -112,9 +122,9 @@ try {
 
   const pub = await req(base, '/api/storefront/programs');
   assert(pub.status === 200 && pub.data?.ok === true, `Public catalog without auth (got ${pub.status})`);
-  assert(pub.data?.programs?.length === 6, `Catalog returns 6 programs (got ${pub.data?.programs?.length})`);
+  assert(pub.data?.programs?.length === 7, `Catalog returns 7 programs (got ${pub.data?.programs?.length})`);
   assert(pub.data?.trialDays === 14, 'Catalog advertises 14-day trial');
-  assert(pub.data?.categories?.length === 3, 'Catalog carries 3 categories');
+  assert(pub.data?.categories?.length === 4, 'Catalog carries 4 categories');
   const phonepro = pub.data.programs.find((p) => p.id === 'phonepro');
   assert(phonepro && phonepro.priceDzd === 18000 && phonepro.sample === true && phonepro.featsAr.length === 3, 'PhonePro card data complete (price, sample flag, features)');
 
