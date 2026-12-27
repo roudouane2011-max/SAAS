@@ -72,6 +72,17 @@ getState: async (): Promise<AppState> => {
       state: AppState;
     }>('/api/auth/switch-tenant', { tenantId }),
 
+  // The server bumps tokenVersion on success, revoking this session too.
+  // Clear the now-dead local credentials before the UI returns to login.
+  changePassword: async (currentPassword: string, newPassword: string) => {
+    const res = await reqJson<{ ok: boolean; messageAr?: string }>('/api/auth/change-password', {
+      currentPassword,
+      newPassword,
+    });
+    setAuthCredentials(null, null);
+    return res;
+  },
+
   // Phase 1: Organization Profile, Branches, Team/RBAC & Audit Logs
   updateOrgProfile: (patch: Record<string, unknown>) =>
     reqJson<{ ok: boolean; organization: AppState['auth']['tenant']; state: AppState }>(

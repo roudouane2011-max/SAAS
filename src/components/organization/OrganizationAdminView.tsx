@@ -15,6 +15,7 @@ import {
   Search,
   RefreshCw,
   UserPlus,
+  KeyRound,
 } from 'lucide-react';
 import type { AppState, IsolationTier, Language, OrgRole } from '../../types';
 import { t, getLocalizedOrgName } from '../../lib/i18n';
@@ -47,6 +48,10 @@ export const OrganizationAdminView: React.FC<OrgAdminProps> = ({ state, onFullSt
 
   const [subTab, setSubTab] = useState<'profile' | 'branches' | 'team' | 'audit'>('profile');
   const [auditSearch, setAuditSearch] = useState('');
+  const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordError, setPasswordError] = useState('');
+  const [passwordSuccess, setPasswordSuccess] = useState(false);
 
   // Org profile form (Algeria First, Global Ready)
   const [profileForm, setProfileForm] = useState({
@@ -101,6 +106,65 @@ export const OrganizationAdminView: React.FC<OrgAdminProps> = ({ state, onFullSt
       );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Error');
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordError('');
+    setPasswordSuccess(false);
+
+    if (!passwordForm.currentPassword) {
+      setPasswordError(t(lang, 'أدخل كلمة السر الحالية.', 'Enter your current password.', 'Saisissez votre mot de passe actuel.'));
+      return;
+    }
+    if (passwordForm.newPassword.length < 8) {
+      setPasswordError(
+        t(
+          lang,
+          'كلمة السر الجديدة يجب أن تكون 8 أحرف على الأقل.',
+          'The new password must be at least 8 characters.',
+          'Le nouveau mot de passe doit contenir au moins 8 caractères.'
+        )
+      );
+      return;
+    }
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      setPasswordError(
+        t(lang, 'تأكيد كلمة السر لا يطابق كلمة السر الجديدة.', 'Password confirmation does not match.', 'La confirmation ne correspond pas.')
+      );
+      return;
+    }
+    if (passwordForm.newPassword === passwordForm.currentPassword) {
+      setPasswordError(
+        t(
+          lang,
+          'اختر كلمة سر جديدة مختلفة عن الحالية.',
+          'Choose a new password different from the current one.',
+          'Choisissez un mot de passe différent de l’actuel.'
+        )
+      );
+      return;
+    }
+
+    setPasswordBusy(true);
+    try {
+      await api.changePassword(passwordForm.currentPassword, passwordForm.newPassword);
+      setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      setPasswordSuccess(true);
+      onToast(
+        t(
+          lang,
+          'تم تغيير كلمة السر بنجاح — سجّل الدخول مجددًا ✓',
+          'Password changed successfully — please sign in again ✓',
+          'Mot de passe modifié — veuillez vous reconnecter ✓'
+        )
+      );
+      window.setTimeout(() => window.location.reload(), 1200);
+    } catch (err) {
+      setPasswordError(err instanceof Error ? err.message : 'Error');
+    } finally {
+      setPasswordBusy(false);
     }
   };
 
@@ -384,7 +448,7 @@ export const OrganizationAdminView: React.FC<OrgAdminProps> = ({ state, onFullSt
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--accent-border)' }}
       >
         {[
-          { id: 'profile' as const, icon: <Building2 className="w-4 h-4" />, label: t(lang, 'هوية المؤسسة و NIF/RC', 'Company Profile & Legal ID', 'Profil & Identité Légale') },
+          { id: 'profile' as const, icon: <Building2 className="w-4 h-4" />, label: t(lang, 'هوية المؤسسة وإعدادات الحساب', 'Company Profile & Account Settings', 'Profil & Paramètres du Compte') },
           { id: 'branches' as const, icon: <GitBranch className="w-4 h-4" />, label: t(lang, `الفروع (${branches.length})`, `Branches (${branches.length})`, `Agences (${branches.length})`) },
           { id: 'team' as const, icon: <Users className="w-4 h-4" />, label: t(lang, `الفريق وصلاحيات RBAC (${members.length})`, `Team & RBAC (${members.length})`, `Équipe & RBAC (${members.length})`) },
           { id: 'audit' as const, icon: <FileClock className="w-4 h-4" />, label: t(lang, `سجل التدقيق (${auditLogs.length})`, `Audit Log (${auditLogs.length})`, `Journal d’Audit (${auditLogs.length})`) },
@@ -406,7 +470,111 @@ export const OrganizationAdminView: React.FC<OrgAdminProps> = ({ state, onFullSt
 
       {/* SUB-TAB 1: COMPANY PROFILE & LEGAL IDENTITY */}
       {subTab === 'profile' && (
-        <form onSubmit={handleSaveProfile} className="vip-surface-gold p-5 sm:p-6 space-y-5">
+        <div className="space-y-6">
+          <form onSubmit={handleChangePassword} className="vip-surface-gold p-5 sm:p-6 space-y-4" aria-labelledby="account-password-title">
+            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+              <div>
+                <h3 id="account-password-title" className="text-base font-extrabold flex items-center gap-2">
+                  <KeyRound className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
+                  <span>{t(lang, 'إعدادات الحساب — تغيير كلمة السر', 'Account Settings — Change Password', 'Paramètres du Compte — Mot de Passe')}</span>
+                </h3>
+                <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+                  {t(
+                    lang,
+                    'بعد التغيير تُلغى كل الجلسات السابقة وتسجّل الدخول مجددًا بكلمة السر الجديدة.',
+                    'After changing it, all previous sessions are revoked and you sign in again with the new password.',
+                    'Après modification, toutes les sessions précédentes sont révoquées et vous vous reconnectez.'
+                  )}
+                </p>
+              </div>
+              <span className="text-[11px] font-mono font-bold px-2.5 py-1 rounded-full" style={{ background: 'var(--accent-soft)', color: 'var(--accent-bright)' }} dir="ltr">
+                {user.email}
+              </span>
+            </div>
+
+            {passwordError && (
+              <div className="p-3 rounded-xl text-xs font-bold flex items-center gap-2" style={{ background: 'rgba(244,63,94,0.12)', color: '#fb7185' }} role="alert">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>{passwordError}</span>
+              </div>
+            )}
+            {passwordSuccess && (
+              <div className="p-3 rounded-xl text-xs font-bold flex items-center gap-2" style={{ background: 'rgba(16,185,129,0.12)', color: '#34d399' }} role="status">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>
+                  {t(
+                    lang,
+                    'تم تغيير كلمة السر بنجاح — جارٍ الرجوع لصفحة الدخول…',
+                    'Password changed successfully — returning to sign in…',
+                    'Mot de passe modifié — retour à la connexion…'
+                  )}
+                </span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label htmlFor="current-password" className="block text-xs font-bold mb-1">
+                  {t(lang, 'كلمة السر الحالية', 'Current Password', 'Mot de Passe Actuel')}
+                </label>
+                <input
+                  id="current-password"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={passwordForm.currentPassword}
+                  onChange={(e) => setPasswordForm({ ...passwordForm, currentPassword: e.target.value })}
+                  className="vip-input w-full px-3 py-2 text-sm"
+                  dir="ltr"
+                />
+              </div>
+              <div>
+                <label htmlFor="new-password" className="block text-xs font-bold mb-1">
+                  {t(lang, 'كلمة السر الجديدة (8 أحرف على الأقل)', 'New Password (at least 8 characters)', 'Nouveau Mot de Passe (8 caractères minimum)')}
+                </label>
+                <input
+                  id="new-password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                  value={passwordForm.newPassword}
+                  onChange={(e) => setPasswordForm({ ...passwordForm, newPassword: e.target.value })}
+                  className="vip-input w-full px-3 py-2 text-sm"
+                  dir="ltr"
+                />
+              </div>
+              <div>
+                <label htmlFor="confirm-password" className="block text-xs font-bold mb-1">
+                  {t(lang, 'تأكيد كلمة السر الجديدة', 'Confirm New Password', 'Confirmer le Nouveau Mot de Passe')}
+                </label>
+                <input
+                  id="confirm-password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                  value={passwordForm.confirmPassword}
+                  onChange={(e) => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })}
+                  className="vip-input w-full px-3 py-2 text-sm"
+                  dir="ltr"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <button type="submit" disabled={passwordBusy || passwordSuccess} className="px-5 py-2.5 rounded-xl text-xs vip-btn-primary flex items-center gap-1.5 disabled:opacity-60">
+                <KeyRound className="w-4 h-4" />
+                <span>
+                  {passwordBusy
+                    ? t(lang, 'جارٍ تغيير كلمة السر…', 'Changing password…', 'Modification en cours…')
+                    : t(lang, 'تغيير كلمة السر', 'Change Password', 'Modifier le Mot de Passe')}
+                </span>
+              </button>
+            </div>
+          </form>
+
+          <form onSubmit={handleSaveProfile} className="vip-surface-gold p-5 sm:p-6 space-y-5">
           {!canManageOrg && (
             <div className="p-3 rounded-xl text-xs font-bold flex items-center gap-2" style={{ background: 'var(--bg-surface-elevated)', color: 'var(--warning)' }}>
               <Lock className="w-4 h-4 shrink-0" />
@@ -632,7 +800,8 @@ export const OrganizationAdminView: React.FC<OrgAdminProps> = ({ state, onFullSt
               </button>
             </div>
           )}
-        </form>
+          </form>
+        </div>
       )}
 
       {/* SUB-TAB 2: BRANCHES MANAGEMENT */}
