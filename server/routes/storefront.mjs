@@ -100,10 +100,13 @@ app.get('/api/storefront/programs/:id/download', async (req, res) => {
     status,
   });
   const authCtx = authorizeRequest(req, res, store);
-  if (!authCtx) return;
+  if (!authCtx) {
+    // Production authorizeRequest already answered 401/403 — the denial is
+    // still audited (append-only JSONL; no store rewrite for guests).
+    auditDownload(null, 'denied', 'login_required');
+    return;
+  }
   if (!authCtx.token) {
-    // Guest denial is durable in the append-only audit JSONL; the JSON
-    // store is not rewritten for unauthenticated hits.
     auditDownload(authCtx, 'denied', 'login_required');
     return res.status(401).json({ error: 'تنزيل البرنامج يتطلب تسجيل الدخول وترخيصًا صالحًا (401)', code: 'login_required', programId });
   }
