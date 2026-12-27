@@ -114,10 +114,10 @@
   animation: sf-grid-drift 46s linear infinite;
 }
 @keyframes sf-grid-drift { to { transform: translate(120px, 120px); } }
-.sf-orb { position: absolute; border-radius: 50%; filter: blur(70px); pointer-events: none; z-index: 0; }
-.sf-orb-a { width: 560px; height: 560px; top: -180px; inset-inline-start: -120px; background: var(--sf-accent); opacity: 0.34; animation: sf-orb-drift 17s ease-in-out infinite alternate; transition: background 0.9s ease; }
-.sf-orb-b { width: 460px; height: 460px; bottom: -160px; inset-inline-end: -100px; background: var(--sf-accent); opacity: 0.16; animation: sf-orb-drift 21s ease-in-out infinite alternate-reverse; transition: background 0.9s ease; }
-.sf-orb-c { width: 380px; height: 380px; top: 34%; inset-inline-start: 42%; background: var(--sf-gold); opacity: 0.2; animation: sf-orb-drift 13s ease-in-out infinite alternate; }
+.sf-orb { position: absolute; border-radius: 50%; pointer-events: none; z-index: 0; will-change: transform; }
+.sf-orb-a { width: 560px; height: 560px; top: -180px; inset-inline-start: -120px; background: radial-gradient(circle, color-mix(in srgb, var(--sf-accent) 55%, transparent) 0%, transparent 68%); opacity: 0.5; animation: sf-orb-drift 17s ease-in-out infinite alternate; transition: background 0.9s ease; }
+.sf-orb-b { width: 460px; height: 460px; bottom: -160px; inset-inline-end: -100px; background: radial-gradient(circle, color-mix(in srgb, var(--sf-accent) 40%, transparent) 0%, transparent 68%); opacity: 0.42; animation: sf-orb-drift 21s ease-in-out infinite alternate-reverse; transition: background 0.9s ease; }
+.sf-orb-c { width: 380px; height: 380px; top: 34%; inset-inline-start: 42%; background: radial-gradient(circle, rgba(212, 175, 55, 0.42) 0%, transparent 68%); opacity: 0.5; animation: sf-orb-drift 13s ease-in-out infinite alternate; }
 @keyframes sf-orb-drift {
   from { transform: translate(0, 0) scale(1); }
   to { transform: translate(70px, 46px) scale(1.16); }
@@ -125,11 +125,17 @@
 .sf-beam {
   position: absolute; top: -20%; bottom: -20%; width: 180px; z-index: 0; pointer-events: none;
   background: linear-gradient(90deg, transparent, rgba(236, 210, 138, 0.07), transparent);
-  transform: rotate(18deg); animation: sf-beam-sweep 11s ease-in-out infinite;
+  inset-inline-start: -18%; will-change: transform;
+  animation: sf-beam-sweep 11s ease-in-out infinite;
 }
 .sf-beam-b { animation-delay: -5.5s; }
-@keyframes sf-beam-sweep { 0% { inset-inline-start: -18%; } 55%, 100% { inset-inline-start: 112%; } }
+@keyframes sf-beam-sweep { 0% { transform: translateX(0) rotate(18deg); } 55%, 100% { transform: translateX(135vw) rotate(18deg); } }
+.sf-root[dir='rtl'] .sf-beam { animation-name: sf-beam-sweep-rtl; }
+@keyframes sf-beam-sweep-rtl { 0% { transform: translateX(0) rotate(18deg); } 55%, 100% { transform: translateX(-135vw) rotate(18deg); } }
 .sf-particles { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+/* Hero off-screen: freeze every hero animation so scrolling below the
+   fold never pays for orbs/beams/badges the user cannot see. */
+.sf-hero.is-offscreen *, .sf-hero.is-offscreen *::before, .sf-hero.is-offscreen *::after { animation-play-state: paused !important; }
 .sf-vignette {
   position: absolute; inset: 0; z-index: 2; pointer-events: none;
   background:
@@ -227,7 +233,7 @@
 @keyframes sf-ring-spin { to { transform: rotate(360deg); } }
 .sf-stage-glow {
   position: absolute; inset: 8% 4%; border-radius: 50%; pointer-events: none;
-  background: var(--sf-accent); opacity: 0.28; filter: blur(80px);
+  background: radial-gradient(circle, color-mix(in srgb, var(--sf-accent) 48%, transparent) 0%, transparent 70%); opacity: 0.55;
   animation: sf-glow-pulse 4.5s ease-in-out infinite; transition: background 0.9s ease;
 }
 @keyframes sf-glow-pulse { 0%, 100% { opacity: 0.2; transform: scale(0.96); } 50% { opacity: 0.34; transform: scale(1.05); } }
@@ -333,14 +339,14 @@
 
 /* ── Marquee + trust ───────────────────────────────────────────────── */
 .sf-marquee { overflow: hidden; border-block: 1px solid var(--sf-line); background: var(--sf-bg2); padding-block: 18px; }
-.sf-marquee-track { display: flex; width: max-content; animation: sf-marquee 30s linear infinite; }
+.sf-marquee-track { display: flex; width: max-content; will-change: transform; animation: sf-marquee 30s linear infinite; }
 .sf-marquee:hover .sf-marquee-track { animation-play-state: paused; }
 @keyframes sf-marquee { to { transform: translateX(-50%); } }
 .sf-marquee-item { display: inline-flex; align-items: center; gap: 14px; padding-inline: 26px; font-weight: 800; font-size: 15px; color: var(--sf-muted); white-space: nowrap; }
 .sf-marquee-item b { font-family: 'Cairo', sans-serif; color: var(--sf-ink); }
 .sf-marquee-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--sf-gold); box-shadow: 0 0 12px rgba(212, 175, 55, 0.9); flex-shrink: 0; }
 
-.sf-section { padding-block: clamp(64px, 9vw, 110px); }
+.sf-section { padding-block: clamp(64px, 9vw, 110px); content-visibility: auto; contain-intrinsic-size: auto 760px; }
 .sf-eyebrow { display: inline-flex; align-items: center; gap: 12px; color: var(--sf-gold2); font-weight: 900; font-size: 13px; letter-spacing: 0.06em; }
 .sf-eyebrow::before { content: ''; width: 30px; height: 2px; background: linear-gradient(90deg, var(--sf-gold), transparent); border-radius: 2px; }
 .sf-section-title { font-family: 'Cairo', sans-serif; font-weight: 900; font-size: clamp(30px, 4.4vw, 48px); line-height: 1.25; margin-top: 14px; overflow: hidden; }
@@ -463,7 +469,7 @@
 }
 .sf-help::before {
   content: ''; position: absolute; width: 340px; height: 340px; border-radius: 50%;
-  top: -170px; inset-inline-end: -90px; background: var(--sf-gold); opacity: 0.22; filter: blur(80px);
+  top: -170px; inset-inline-end: -90px; background: radial-gradient(circle, rgba(212, 175, 55, 0.4) 0%, transparent 70%); opacity: 0.55;
   animation: sf-glow-pulse 4.5s ease-in-out infinite; pointer-events: none;
 }
 .sf-footer { background: #05070b; border-top: 1px solid var(--sf-line); padding-block: 58px 30px; }
@@ -514,6 +520,31 @@
   .sf-price { font-size: 31px; }
   .sf-trust-line { margin-top: 14px; }
   .sf-scroll-cue { display: none; }
+}
+
+
+/* ── Phone performance budget (measured lag fix) ─────────────────────
+   backdrop-filter and animated blur filters are the most expensive
+   paint work on phone GPUs; on small screens the glass look is kept
+   with near-opaque surfaces instead. Identity/motion unchanged. */
+@media (max-width: 920px) {
+  .sf-header.is-scrolled { backdrop-filter: none; background: rgba(8, 10, 16, 0.96); }
+  .sf-panel { backdrop-filter: none; background: linear-gradient(160deg, rgba(24, 28, 40, 0.96), rgba(13, 16, 25, 0.96)); }
+  .sf-tabs { backdrop-filter: none; background: rgba(8, 10, 16, 0.94); }
+  .sf-float-badge { backdrop-filter: none; background: rgba(10, 13, 21, 0.95); }
+  .sf-info.is-leaving, .sf-stage-wrap.is-leaving { filter: none; }
+  .sf-rise { animation-name: sf-rise-in-lite; }
+  .sf-stage-in { animation-name: sf-stage-in-lite; }
+  .sf-orb-c { display: none; }
+  .sf-ring { animation-duration: 22s; }
+}
+@keyframes sf-rise-in-lite {
+  from { opacity: 0; transform: translateY(26px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes sf-stage-in-lite {
+  from { opacity: 0; transform: translateY(30px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 /* ── Reduced motion: everything visible, nothing moves ─────────────── */

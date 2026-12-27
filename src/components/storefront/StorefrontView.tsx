@@ -27,15 +27,15 @@ const AUTOPLAY_MS = 6800;
 const EXIT_MS = 310;
 const fmtDzd = (n: number) => Math.round(Number(n || 0)).toLocaleString('en-US');
 
-// Real program screenshots shipped in public/store-shots/<file>.png.
+// Real program screenshots shipped in public/store-shots/<file>.webp.
 // Only programs with a safe real screenshot map here; the rest render an
 // honest drawn panel, never a fake shot.
 const SHOTS: Record<string, string> = {
-  phonepro: '/store-shots/phonepro.png',
-  smartstore: '/store-shots/smartstore.png',
-  quincaillerie: '/store-shots/quincaillerie.png',
-  clinicpro: '/store-shots/clinicpro.png',
-  librairie: '/store-shots/librairie.png',
+  phonepro: '/store-shots/phonepro.webp',
+  smartstore: '/store-shots/smartstore.webp',
+  quincaillerie: '/store-shots/quincaillerie.webp',
+  clinicpro: '/store-shots/clinicpro.webp',
+  librairie: '/store-shots/librairie.webp',
 };
 const ACCENTS: Record<string, string> = {
   phonepro: '#d4af37',
@@ -138,10 +138,12 @@ function Particles({ accent, reduced }: { accent: string; reduced: boolean }) {
       const n = parseInt(hex.replace('#', ''), 16);
       return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
     };
+    const w0Mobile = (el: HTMLElement) => el.clientWidth < 720;
     const resize = () => {
       const parent = canvas.parentElement;
       if (!parent) return;
-      const dpr = Math.min(1.6, window.devicePixelRatio || 1);
+      const mobile = w0Mobile(parent);
+      const dpr = mobile ? 1 : Math.min(1.25, window.devicePixelRatio || 1);
       const w = parent.clientWidth;
       const h = parent.clientHeight;
       canvas.width = w * dpr;
@@ -149,7 +151,9 @@ function Particles({ accent, reduced }: { accent: string; reduced: boolean }) {
       canvas.style.width = `${w}px`;
       canvas.style.height = `${h}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const count = Math.max(34, Math.min(88, Math.round((w * h) / 26000)));
+      const count = mobile
+        ? Math.max(14, Math.min(22, Math.round((w * h) / 42000)))
+        : Math.max(34, Math.min(72, Math.round((w * h) / 30000)));
       pts = Array.from({ length: count }, () => ({
         x: Math.random() * w, y: Math.random() * h,
         vx: (Math.random() - 0.5) * 0.32, vy: (Math.random() - 0.5) * 0.32,
@@ -160,9 +164,13 @@ function Particles({ accent, reduced }: { accent: string; reduced: boolean }) {
     const onResize = () => { window.clearTimeout(resizeTimer); resizeTimer = window.setTimeout(resize, 180); };
     const io = new IntersectionObserver((e) => { visible = e[0].isIntersecting; }, { threshold: 0.05 });
     io.observe(canvas);
-    const draw = () => {
+    let lastDraw = 0;
+    const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
       if (!running || !visible || document.hidden) return;
+      // Phone budget: cap the canvas at ~30fps; motion stays, cost halves.
+      if (canvas.clientWidth < 720 && now - lastDraw < 33) return;
+      lastDraw = now;
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
       const target = hexToRgb(accentRef.current);
@@ -180,7 +188,7 @@ function Particles({ accent, reduced }: { accent: string; reduced: boolean }) {
           const dy = pts[i].y - pts[j].y;
           const d2 = dx * dx + dy * dy;
           if (d2 < 110 * 110) {
-            const a = 0.13 * Math.pow(1 - Math.sqrt(d2) / 110, 2);
+            const a = 0.13 * (1 - d2 / 12100);
             ctx.strokeStyle = `rgba(${r},${g},${b},${a.toFixed(3)})`;
             ctx.lineWidth = 1;
             ctx.beginPath(); ctx.moveTo(pts[i].x, pts[i].y); ctx.lineTo(pts[j].x, pts[j].y); ctx.stroke();
@@ -255,7 +263,10 @@ export function StorefrontView({ lang, onEnterPlatform, onToast }: Props) {
   const queuedRef = useRef<number | null>(null);
   const exitTimerRef = useRef(0);
   const elapsedRef = useRef(0);
+  const lastProgressRef = useRef(0);
   const touchXRef = useRef<number | null>(null);
+  const scrollPctRef = useRef(0);
+  const scrolledRef = useRef(false);
 
   useEffect(() => {
     let alive = true;
@@ -326,7 +337,12 @@ export function StorefrontView({ lang, onEnterPlatform, onToast }: Props) {
       last = now;
       if (paused || document.hidden) return;
       elapsedRef.current += dt;
-      setProgress(Math.min(1, elapsedRef.current / AUTOPLAY_MS));
+      // Progress bar updates at ~10fps: a setState per frame re-renders the
+      // whole storefront 60x/s and is the main phone jank source.
+      if (now - lastProgressRef.current > 100) {
+        lastProgressRef.current = now;
+        setProgress(Math.min(1, elapsedRef.current / AUTOPLAY_MS));
+      }
       if (elapsedRef.current >= AUTOPLAY_MS) {
         elapsedRef.current = 0;
         setProgress(0);
@@ -353,9 +369,17 @@ export function StorefrontView({ lang, onEnterPlatform, onToast }: Props) {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
         const max = document.documentElement.scrollHeight - window.innerHeight;
-        setScrollPct(max > 0 ? Math.min(1, window.scrollY / max) : 0);
+        const pct = max > 0 ? Math.min(1, window.scrollY / max) : 0;
+        if (Math.abs(pct - scrollPctRef.current) > 0.004) {
+          scrollPctRef.current = pct;
+          setScrollPct(pct);
+        }
         const heroH = heroRef.current?.clientHeight || window.innerHeight;
-        setScrolled(window.scrollY > heroH - 110);
+        const isScrolled = window.scrollY > heroH - 110;
+        if (isScrolled !== scrolledRef.current) {
+          scrolledRef.current = isScrolled;
+          setScrolled(isScrolled);
+        }
       });
     };
     onScroll();
@@ -419,6 +443,19 @@ export function StorefrontView({ lang, onEnterPlatform, onToast }: Props) {
     settings?.whatsappIntl ? `https://wa.me/${settings.whatsappIntl}?text=${encodeURIComponent(text)}` : null;
   const enterWith = (p?: StoreProgram) => onEnterPlatform(p?.id);
   const shotOf = (p: StoreProgram) => (SHOTS[p.id] && shotOk[p.id] !== false ? SHOTS[p.id] : null);
+
+  // Preload + async-decode only the NEXT program's screenshot so the
+  // autoplay swap never blocks a frame on image decode.
+  useEffect(() => {
+    if (programs.length < 2) return;
+    const next = programs[(activeIdx + 1) % programs.length];
+    const src = next && SHOTS[next.id];
+    if (!src) return;
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = src;
+    img.decode?.().catch(() => {});
+  }, [programs, activeIdx]);
 
   const trustItems = [
     { icon: <BadgeCheck className="w-6 h-6" />, title: tr('ترخيص رسمي باسمك', 'Official license in your name', 'Licence officielle à votre nom'), body: tr('ترخيصك مسجل في حسابك ويرتبط بجهازك، تجدده وتنقله من نفس الحساب.', 'Your license lives in your account, bound to your device, renewable and transferable.', 'Votre licence est dans votre compte, liée à votre appareil.') },
@@ -485,7 +522,7 @@ export function StorefrontView({ lang, onEnterPlatform, onToast }: Props) {
       </header>
 
       {/* ── Cinematic full-screen Hero ── */}
-      <section id="top" ref={heroRef} className="sf-hero"
+      <section id="top" ref={heroRef} className={`sf-hero ${heroVisible ? '' : 'is-offscreen'}`}
         onPointerMove={onHeroPointer}
         onPointerEnter={() => setHoverPause(true)}
         onPointerLeave={onHeroLeave}
@@ -597,7 +634,7 @@ export function StorefrontView({ lang, onEnterPlatform, onToast }: Props) {
                   </div>
                   {shotOf(active) ? (
                     <img src={shotOf(active) || ''} alt={`${active.name} — ${activity(active)}`}
-                      className="sf-shot" loading="eager"
+                      className="sf-shot" loading="eager" decoding="async" fetchPriority="high"
                       onError={() => setShotOk((s) => ({ ...s, [active.id]: false }))} />
                   ) : (
                     <div className="sf-shot-fallback">
