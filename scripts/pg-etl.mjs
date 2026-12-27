@@ -414,6 +414,11 @@ export async function reconcile(client, plan) {
     gaming_sessions_total: await sumQ('SELECT COALESCE(SUM(total_minor),0)::bigint AS s FROM gaming_sessions'),
     shop_orders_total: await sumQ('SELECT COALESCE(SUM(total_minor),0)::bigint AS s FROM shop_orders'),
     checkout_amount: await sumQ('SELECT COALESCE(SUM(amount_minor),0)::bigint AS s FROM checkout_intents'),
+    journal_total: await sumQ('SELECT COALESCE(SUM(total_minor),0)::bigint AS s FROM journal_entries'),
+    journal_debit: await sumQ('SELECT COALESCE(SUM(debit_minor),0)::bigint AS s FROM journal_lines'),
+    journal_credit: await sumQ('SELECT COALESCE(SUM(credit_minor),0)::bigint AS s FROM journal_lines'),
+    budgets_planned: await sumQ('SELECT COALESCE(SUM(planned_minor),0)::bigint AS s FROM accounting_budgets'),
+    fixed_assets_cost: await sumQ('SELECT COALESCE(SUM(cost_minor),0)::bigint AS s FROM fixed_assets'),
   };
   for (const [k, expected] of Object.entries(plan.summary.sumsMinor)) {
     checks.push({ check: `sum:${k}`, expected, actual: sums[k], ok: sums[k] === expected });
