@@ -274,6 +274,7 @@ export function pushSyncOperations(store, tenantId, operations, createdBy = 'sys
         const entry = createJournalEntry(store, tenantId, {
           memoAr: payload.memoAr || '', date: payload.date || null,
           lines: Array.isArray(payload.lines) ? payload.lines : [], createdBy,
+          clientOpId,
         });
         receipt.status = 'applied';
         receipt.refId = entry.id;

@@ -17,6 +17,7 @@ import type { AppState } from '../../types';
 import { formatMoney } from '../../lib/format';
 import { t } from '../../lib/i18n';
 import { api } from '../../lib/api';
+import { AccountingEnginePanel } from './AccountingEnginePanel';
 
 interface AccountingProps {
   state: AppState;
@@ -39,7 +40,7 @@ export const AccountingSuiteView: React.FC<AccountingProps> = ({ state, onFullSt
   const lang = settings.language;
   const currency = settings.currency;
 
-  const [subTab, setSubTab] = useState<'ledger' | 'budgets' | 'assets'>('budgets');
+  const [subTab, setSubTab] = useState<'journal' | 'ledger' | 'budgets' | 'assets'>('journal');
   const [showPrintReport, setShowPrintReport] = useState<'budget' | 'depreciation' | null>(null);
 
   // New ledger entry
@@ -250,9 +251,10 @@ export const AccountingSuiteView: React.FC<AccountingProps> = ({ state, onFullSt
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--accent-border)' }}
         >
           {[
-            { id: 'budgets' as const, labelAr: '📊 الميزانية التقديرية (Budget vs Actual)', labelEn: '📊 Budget vs Actual' },
-            { id: 'assets' as const, labelAr: '🏢 جدول اهتلاك الأصول الثابتة', labelEn: '🏢 Fixed Assets Depreciation' },
-            { id: 'ledger' as const, labelAr: '📚 دفتر اليومية والتصريحات الجبائية', labelEn: '📚 Ledger & Tax Filings' },
+            { id: 'journal' as const, labelAr: '⚖️ قيود مزدوجة وميزان مراجعة (دج)', labelEn: '⚖️ Double-Entry Journal & Trial Balance (DZD)' },
+            { id: 'budgets' as const, labelAr: '📊 الميزانية التقديرية القديمة ($)', labelEn: '📊 Legacy Budget vs Actual ($)' },
+            { id: 'assets' as const, labelAr: '🏢 اهتلاك الأصول القديم ($)', labelEn: '🏢 Legacy Fixed Assets ($)' },
+            { id: 'ledger' as const, labelAr: '📚 اليومية القديمة والتصريحات الجبائية ($)', labelEn: '📚 Legacy Ledger & Tax Filings ($)' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -285,6 +287,9 @@ export const AccountingSuiteView: React.FC<AccountingProps> = ({ state, onFullSt
           </button>
         </div>
       </div>
+
+      {/* SUB-TAB 0: ACCOUNTING ENGINE — double-entry journal (DZD) */}
+      {subTab === 'journal' && <AccountingEnginePanel lang={lang} onToast={onToast} />}
 
       {/* SUB-TAB 1: BUDGET VS ACTUAL */}
       {subTab === 'budgets' && (

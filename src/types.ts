@@ -7,7 +7,7 @@ export type { ActivityEvent, ConciergeTicket, LaunchTask, MonthlyPoint, RoadmapP
 export type { SchoolClass, SchoolGradeItem, SchoolStudent } from './types/school';
 export type { BizFlowInstallment, BizFlowPhoneRepair, BizFlowPurchase, BizFlowQuote, BizFlowStockMovement, InstallmentPaymentRecord, PhoneRepairStatus, RetailProduct, RetailSale, RetailSaleItemLine, StockMovementType } from './types/commerce';
 export type { AiAdvisorResponse, AiBuilderBlueprint, BizFlowCustomReport, BizFlowWorkflow, CommerceAnalytics, CustomReportDataset, CustomReportGroupBy, CustomReportMetric, CustomReportRunResult, WorkflowActionType, WorkflowExecutionRecord, WorkflowTriggerEvent } from './types/ai-builder';
-export type { AccountantFiling, AccountingBudget, AccountingEntry, FixedAsset } from './types/accounting';
+export type { AccountantFiling, AccountingBudget, AccountingEntry, FixedAsset, JournalEntry, JournalLine, AccountingBudgetV2, FixedAssetV2, AccountingEngineOverview } from './types/accounting';
 export type { ClinicAppointment, CustomSector } from './types/clinic';
 export type { AiSandboxProposal, BizFlowNotification, DemoAccountInfo, PaymentTransaction, SaasSubscriptionInvoice, SummaryMetrics } from './types/billing';
 export type { AcerDiagnosticsResult, CashRegisterSession, FlexyLedgerEntry, FlexyOperatorAccount, ManagerApprovalRecord, ParkedSaleRecord, ProDomainRecord, SalesReturnRecord, TenantBackupSnapshot } from './types/commerce-pro';
