@@ -2,6 +2,10 @@
 // Behavior-preserving split: registration order and handler bodies are unchanged.
 import { readStore, writeStore, computeSummaryMetrics, filterByTenant } from '../core/db.mjs';
 import { recordAudit } from '../core/audit.mjs';
+import {
+  accountingOverview, createJournalEntry, createBudget, budgetVsActual,
+  createFixedAsset, postDepreciation,
+} from '../domain/accountingSuite.mjs';
 
 export function registerAccountantsRoutes(app, ctx) {
   const { getClientIp, pushActivity, authorizeRequest, assertSameTenantOrHq } = ctx;
@@ -257,6 +261,144 @@ app.post('/api/accounting/assets/:id/post-depreciation', (req, res) => {
     activity: filterByTenant(store.activity, tenant.id),
     metrics: computeSummaryMetrics(store, tenant.id),
   });
+});
+
+// ========================
+// 3B. ACCOUNTING ENGINE (kernel module): double-entry journal in DZD
+// minor units, trial balance, budget vs actual, straight-line
+// depreciation. The legacy single-entry USD routes above stay untouched
+// for the old screens; nothing is converted between the two ledgers.
+// Host separation: /api/accounting/* is not on the storefront allowlist,
+// so these routes answer 404 on elgoleadevl.com / www and exist only on
+// the cloud control surface, behind auth + finance.write for mutations.
+// ========================
+app.get('/api/accounting/engine/overview', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  res.json({ ok: true, overview: accountingOverview(store, authCtx.tenant.id) });
+});
+
+app.post('/api/accounting/journal', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+  try {
+    const entry = createJournalEntry(store, tenant.id, {
+      memoAr: req.body?.memoAr || '',
+      date: req.body?.date || null,
+      lines: Array.isArray(req.body?.lines) ? req.body.lines : [],
+      createdBy: authCtx.user.email || '',
+      clientOpId: req.body?.clientOpId || null,
+    });
+    if (!entry.deduped) {
+      pushActivity(store, tenant.id, 'accounting', `قيد مزدوج متوازن: ${entry.memoAr || entry.id} بقيمة ${entry.totalDzd} دج`, `Balanced journal entry ${entry.totalDzd} DZD`);
+      recordAudit(store, {
+        organizationId: tenant.id, user: authCtx.user,
+        action: 'accounting.journal_created', entity: 'journal_entry', entityId: entry.id,
+        summaryAr: `قيد مزدوج متوازن بقيمة ${entry.totalDzd} دج (${entry.lines.length} سطر)`,
+        summaryFr: `Écriture en partie double équilibrée (${entry.totalDzd} DA)`,
+        summaryEn: `Balanced double-entry journal (${entry.totalDzd} DZD)`,
+        ip: getClientIp(req),
+      });
+      writeStore(store);
+    }
+    res.status(entry.deduped ? 200 : 201).json({ ok: true, entry, overview: accountingOverview(store, tenant.id) });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'قيد غير صالح' });
+  }
+});
+
+app.post('/api/accounting/budgets-v2', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+  try {
+    const budget = createBudget(store, tenant.id, {
+      account: req.body?.account, period: req.body?.period, plannedDzd: req.body?.plannedDzd,
+    });
+    recordAudit(store, {
+      organizationId: tenant.id, user: authCtx.user,
+      action: 'accounting.budget_v2_saved', entity: 'budget', entityId: budget.id,
+      summaryAr: `ميزانية حساب «${budget.account}» لفترة ${budget.period}: مخطط ${budget.plannedMinor / 100} دج`,
+      summaryFr: `Budget ${budget.account} ${budget.period} : ${budget.plannedMinor / 100} DA`,
+      summaryEn: `Budget ${budget.account} ${budget.period}: planned ${budget.plannedMinor / 100} DZD`,
+      ip: getClientIp(req),
+    });
+    writeStore(store);
+    res.status(budget.deduped ? 200 : 201).json({
+      ok: true, budget, vsActual: budgetVsActual(store, tenant.id, budget.id),
+      overview: accountingOverview(store, tenant.id),
+    });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'ميزانية غير صالحة' });
+  }
+});
+
+app.get('/api/accounting/budgets-v2/:id/vs-actual', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  try {
+    res.json({ ok: true, vsActual: budgetVsActual(store, authCtx.tenant.id, req.params.id) });
+  } catch (err) {
+    res.status(404).json({ error: err instanceof Error ? err.message : 'ميزانية غير موجودة' });
+  }
+});
+
+app.post('/api/accounting/assets-v2', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+  try {
+    const asset = createFixedAsset(store, tenant.id, {
+      nameAr: req.body?.nameAr, costDzd: req.body?.costDzd,
+      salvageDzd: req.body?.salvageDzd || 0, lifeMonths: req.body?.lifeMonths,
+      clientOpId: req.body?.clientOpId || null,
+    });
+    if (!asset.deduped) {
+      recordAudit(store, {
+        organizationId: tenant.id, user: authCtx.user,
+        action: 'accounting.asset_v2_created', entity: 'fixed_asset', entityId: asset.id,
+        summaryAr: `أصل ثابت «${asset.nameAr}» بتكلفة ${asset.costMinor / 100} دج على ${asset.lifeMonths} شهر`,
+        summaryFr: `Immobilisation « ${asset.nameAr} » (${asset.costMinor / 100} DA)`,
+        summaryEn: `Fixed asset "${asset.nameAr}" (${asset.costMinor / 100} DZD)`,
+        ip: getClientIp(req),
+      });
+      writeStore(store);
+    }
+    res.status(asset.deduped ? 200 : 201).json({ ok: true, asset, overview: accountingOverview(store, tenant.id) });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'أصل غير صالح' });
+  }
+});
+
+app.post('/api/accounting/assets-v2/:id/depreciation', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'finance.write', requireWriteActive: true });
+  if (!authCtx) return;
+  const { tenant } = authCtx;
+  try {
+    const result = postDepreciation(store, tenant.id, req.params.id, req.body?.period);
+    if (!result.deduped) {
+      recordAudit(store, {
+        organizationId: tenant.id, user: authCtx.user,
+        action: 'accounting.depreciation_v2_posted', entity: 'fixed_asset', entityId: result.asset.id,
+        summaryAr: `اهتلاك «${result.asset.nameAr}» لفترة ${String(req.body?.period).slice(0, 7)}: ${result.amountMinor / 100} دج (قيد مزدوج)`,
+        summaryFr: `Amortissement « ${result.asset.nameAr} » : ${result.amountMinor / 100} DA`,
+        summaryEn: `Depreciation "${result.asset.nameAr}": ${result.amountMinor / 100} DZD`,
+        ip: getClientIp(req),
+      });
+      writeStore(store);
+    }
+    res.json({ ok: true, ...result, overview: accountingOverview(store, tenant.id) });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'اهتلاك غير صالح';
+    res.status(msg.includes('غير موجود') ? 404 : 400).json({ error: msg });
+  }
 });
 
 }

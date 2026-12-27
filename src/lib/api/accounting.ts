@@ -1,6 +1,6 @@
 // Wave 12C — accounting API methods, split verbatim from the former api.ts monolith (ADR-046).
 import { buildHeaders, handleJson, reqJson } from './core';
-import type { AppState } from '../../types';
+import type { AccountingEngineOverview, AppState, FixedAssetV2, JournalEntry } from '../../types';
 
 export const accountingApi = {
 addAccountingEntry: (payload: Record<string, unknown>) =>
@@ -63,6 +63,44 @@ addAccountingEntry: (payload: Record<string, unknown>) =>
       activity: AppState['activity'];
       metrics: AppState['metrics'];
     }>(`/api/accounting/assets/${id}/post-depreciation`, {}),
+
+  // ── Accounting engine (kernel module): double-entry DZD journal ──
+  getAccountingEngineOverview: () =>
+    fetch('/api/accounting/engine/overview', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; overview: AccountingEngineOverview }>(r)
+    ),
+
+  createJournalEntry: (payload: {
+    memoAr: string;
+    date?: string;
+    clientOpId: string;
+    lines: { account: string; debitDzd?: number; creditDzd?: number }[];
+  }) =>
+    reqJson<{ ok: boolean; entry: JournalEntry; overview: AccountingEngineOverview }>(
+      '/api/accounting/journal',
+      payload
+    ),
+
+  createAccountingBudgetV2: (payload: { account: string; period: string; plannedDzd: number }) =>
+    reqJson<{ ok: boolean; overview: AccountingEngineOverview }>('/api/accounting/budgets-v2', payload),
+
+  createFixedAssetV2: (payload: {
+    nameAr: string;
+    costDzd: number;
+    salvageDzd: number;
+    lifeMonths: number;
+    clientOpId: string;
+  }) =>
+    reqJson<{ ok: boolean; asset: FixedAssetV2; overview: AccountingEngineOverview }>(
+      '/api/accounting/assets-v2',
+      payload
+    ),
+
+  postFixedAssetDepreciationV2: (id: string, period: string) =>
+    reqJson<{ ok: boolean; deduped: boolean; amountMinor?: number; overview: AccountingEngineOverview }>(
+      `/api/accounting/assets-v2/${id}/depreciation`,
+      { period }
+    ),
 
   // Clinics
   };

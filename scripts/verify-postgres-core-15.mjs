@@ -62,6 +62,10 @@ const sample = {
   gamingStations: [{ id: 'gs-a', tenantId: 'tnt-a', label: 'PS5-1', type: 'ps5', hourlyRateDzd: 300 }],
   gamingSessions: [{ id: 'gse-a', tenantId: 'tnt-a', stationId: 'gs-a', status: 'closed', totalDzd: 600 }],
   clinicAppointments: [{ id: 'ca-b', tenantId: 'tnt-b', patientName: 'مريض', feeUsd: 25, status: 'booked' }],
+  journalEntries: [{ id: 'je-a', tenantId: 'tnt-a', memoAr: 'بيع نقدي', date: '2026-12-15', totalMinor: 1500000, clientOpId: 'op-a', createdBy: 'a@test', createdAt: '2026-12-15T00:00:00Z',
+    lines: [{ account: 'الصندوق', debitMinor: 1500000, creditMinor: 0 }, { account: 'إيراد المبيعات', debitMinor: 0, creditMinor: 1500000 }] }],
+  accountingBudgetsV2: [{ id: 'bud-a', tenantId: 'tnt-a', account: 'الصندوق', period: '2026-12', plannedMinor: 2000000, createdAt: '2026-12-01T00:00:00Z' }],
+  fixedAssetsV2: [{ id: 'ast-a', tenantId: 'tnt-a', nameAr: 'حاسوب', costMinor: 12000000, salvageMinor: 0, lifeMonths: 12, accumulatedMinor: 1000000, postedPeriods: ['2026-12'], createdAt: '2026-12-01T00:00:00Z' }],
 };
 const plan1 = planEtl(sample);
 const plan2 = planEtl(JSON.parse(JSON.stringify(sample)));
@@ -71,7 +75,12 @@ assert(plan1.issues.some((i) => i.record_id === 'lic-x'), 'unknown-organization 
 assert(plan1.summary.sumsMinor.invoices_total === 1800000 + 2000, 'unified invoices sum (DZD+USD minor units)');
 assert(plan1.summary.sumsMinor.gaming_sessions_total === 60000, 'gaming sessions sum minor');
 assert(plan1.summary.sumsMinor.shop_orders_total === 2000, 'shop orders sum minor');
-assert(plan1.legacy.length === 13, `legacy landing holds every record (${plan1.legacy.length})`);
+assert(plan1.legacy.length === 16, `legacy landing holds every record (${plan1.legacy.length})`);
+assert(plan1.summary.counts.journal_entries === 1 && plan1.summary.counts.journal_lines === 2
+  && plan1.summary.counts.accounting_budgets === 1 && plan1.summary.counts.fixed_assets === 1,
+  'accounting typed rows (journal/budget/asset)');
+assert(plan1.summary.sumsMinor.journal_debit === 1500000 && plan1.summary.sumsMinor.journal_credit === 1500000,
+  'journal debit=credit in ETL plan');
 
 /* ---- real Postgres acceptance (isolated) ---- */
 if (process.env.PG_TEST_URL) {
