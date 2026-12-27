@@ -291,6 +291,7 @@ export function recordStockMovement(store, {
   toBranchId,
   reason,
   unitCostUsd,
+  unitCostDzd,
   createdBy,
 }) {
   store.bizflowStockMovements = store.bizflowStockMovements || [];
@@ -310,6 +311,7 @@ export function recordStockMovement(store, {
     toBranchId: toBranchId || undefined,
     reason: String(reason || '').trim() || 'حركة مخزون',
     unitCostUsd: unitCostUsd !== undefined ? Number(unitCostUsd) : Number(product.costPriceUsd || 0),
+    unitCostDzd: unitCostDzd !== undefined ? Number(unitCostDzd) : (product.costPriceDzd !== undefined ? Number(product.costPriceDzd) : undefined),
     createdBy: createdBy || undefined,
     createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
   };
@@ -327,6 +329,8 @@ export function createInstallmentPlan(store, {
   verticalType,
   totalAmountUsd,
   downPaymentUsd = 0,
+  totalAmountDzd,
+  downPaymentDzd = 0,
   installmentsCount = 3,
   firstDueDate,
   saleId,
@@ -334,8 +338,12 @@ export function createInstallmentPlan(store, {
   notes = '',
 }) {
   store.bizflowInstallments = store.bizflowInstallments || [];
-  const total = Math.max(1, Math.round(Number(totalAmountUsd) * 100) / 100);
-  const down = Math.min(total, Math.max(0, Math.round(Number(downPaymentUsd) * 100) / 100));
+  // DZD-native plans (owner decision 2026-12-27): amounts entered in dinars
+  // are stored in *Dzd fields only — legacy *Usd stays 0, never converted
+  // at an invented rate. Legacy USD plans keep their exact old behaviour.
+  const isDzd = Number(totalAmountDzd) > 0;
+  const total = Math.max(1, Math.round(Number(isDzd ? totalAmountDzd : totalAmountUsd) * 100) / 100);
+  const down = Math.min(total, Math.max(0, Math.round(Number(isDzd ? downPaymentDzd : downPaymentUsd) * 100) / 100));
   const remaining = Math.round((total - down) * 100) / 100;
   const count = Math.max(1, Math.min(36, Math.round(Number(installmentsCount) || 3)));
   const installmentAmountUsd = remaining > 0 ? Math.round((remaining / count) * 100) / 100 : 0;
@@ -348,7 +356,7 @@ export function createInstallmentPlan(store, {
   if (down > 0) {
     initialHistory.push({
       id: `ip-${Date.now()}`,
-      amountUsd: down,
+      ...(isDzd ? { amountDzd: down } : { amountUsd: down }),
       method: 'cash',
       paidAt: new Date().toISOString().slice(0, 10),
       note: 'الدفعة الأولى (العربون)',
@@ -368,12 +376,17 @@ export function createInstallmentPlan(store, {
     titleAr: String(titleAr || productNameAr || 'عقد بيع بالتقسيط').trim(),
     productNameAr: String(productNameAr || titleAr || 'بضاعة بالتقسيط').trim(),
     verticalType: VALID_SHOP_VERTICALS.includes(verticalType) ? verticalType : 'wholesale',
-    totalAmountUsd: total,
-    downPaymentUsd: down,
-    paidAmountUsd: down,
-    remainingUsd: remaining,
+    currency: isDzd ? 'DZD' : 'USD',
+    totalAmountUsd: isDzd ? 0 : total,
+    downPaymentUsd: isDzd ? 0 : down,
+    paidAmountUsd: isDzd ? 0 : down,
+    remainingUsd: isDzd ? 0 : remaining,
+    ...(isDzd ? {
+      totalAmountDzd: total, downPaymentDzd: down, paidAmountDzd: down,
+      remainingDzd: remaining, installmentAmountDzd: installmentAmountUsd,
+    } : {}),
     installmentsCount: count,
-    installmentAmountUsd,
+    installmentAmountUsd: isDzd ? 0 : installmentAmountUsd,
     paidInstallmentsCount: 0,
     nextDueDate,
     status: remaining <= 0 ? 'completed' : 'active',
@@ -397,6 +410,12 @@ export function computeCommerceAnalytics(store, tenantId) {
   const movements = (store.bizflowStockMovements || []).filter((m) => m.organizationId === tenantId || m.tenantId === tenantId);
 
   const totalRevenueUsd = sales.reduce((acc, s) => acc + Number(s.totalUsd || 0), 0);
+  // DZD-native totals: only records actually entered in dinars count here;
+  // legacy USD amounts are never converted into these figures.
+  const totalRevenueDzd = sales.reduce((acc, s) => acc + Number(s.totalDzd || 0), 0);
+  const totalProfitDzd = sales.reduce((acc, s) => acc + Number(s.profitDzd || 0), 0);
+  const inventoryCostValueDzd = products.reduce((acc, p) => acc + Number(p.costPriceDzd || 0) * Number(p.stock || 0), 0);
+  const inventoryRetailValueDzd = products.reduce((acc, p) => acc + Number(p.sellPriceDzd || 0) * Number(p.stock || 0), 0);
   const totalProfitUsd = sales.reduce((acc, s) => acc + Number(s.profitUsd || 0), 0);
   const inventoryCostValueUsd = products.reduce((acc, p) => acc + Number(p.costPriceUsd || 0) * Number(p.stock || 0), 0);
   const inventoryRetailValueUsd = products.reduce((acc, p) => acc + Number(p.sellPriceUsd || 0) * Number(p.stock || 0), 0);
@@ -408,6 +427,7 @@ export function computeCommerceAnalytics(store, tenantId) {
   const totalClientCreditUsd = clients.reduce((acc, c) => acc + Number(c.creditBalanceUsd || 0), 0);
   const activeInstallments = installments.filter((i) => i.status === 'active' || i.status === 'overdue');
   const totalInstallmentRemainingUsd = Math.round(activeInstallments.reduce((acc, i) => acc + Number(i.remainingUsd || 0), 0) * 100) / 100;
+  const totalInstallmentRemainingDzd = Math.round(activeInstallments.reduce((acc, i) => acc + Number(i.remainingDzd || 0), 0) * 100) / 100;
   const openRepairsCount = repairs.filter((r) => r.status !== 'delivered' && r.status !== 'cancelled').length;
 
   const productStats = new Map();
@@ -451,6 +471,11 @@ export function computeCommerceAnalytics(store, tenantId) {
   return {
     activeVertical: tenant?.shopVertical || 'grocery',
     totalRevenueUsd,
+    totalRevenueDzd,
+    totalProfitDzd,
+    inventoryCostValueDzd,
+    inventoryRetailValueDzd,
+    totalInstallmentRemainingDzd,
     totalProfitUsd,
     inventoryCostValueUsd,
     inventoryRetailValueUsd,

@@ -3,7 +3,7 @@ import type { Dispatch, FormEvent, SetStateAction } from 'react';
 import { AlertTriangle, FileText, TrendingUp, Store } from 'lucide-react';
 import type { AppState, Language, PosPaymentMethod, RestaurantOrderMode, RetailProduct, RetailSale } from '../../../types';
 import type { CartLine, NewProdForm, PurchaseForm, QuoteForm, StoreMeta, VerticalPreset } from './posTypes';
-import { formatMoney } from '../../../lib/format';
+import { formatDzdFirst } from '../../../lib/format';
 import { t, getLocalizedOrgName } from '../../../lib/i18n';
 import { POS_PAYMENT_LABELS } from '../../../lib/commerceVerticals';
 
@@ -43,7 +43,7 @@ export function AnalyticsTab({ lang, currency, commerceAnalytics, retailSales, s
                     <div key={idx} className="space-y-1 text-xs">
                       <div className="flex justify-between font-bold">
                         <span>{lang === 'ar' ? tp.nameAr : tp.nameEn} (×{tp.qtySold})</span>
-                        <span className="font-mono" dir="ltr" style={{ color: 'var(--accent-bright)' }}>{formatMoney(tp.revenueUsd, currency, lang)}</span>
+                        <span className="font-mono" dir="ltr" style={{ color: 'var(--accent-bright)' }}>{formatDzdFirst(undefined, tp.revenueUsd, lang)}</span>
                       </div>
                       <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--bg-surface-elevated)' }}>
                         <div className="h-full rounded-full" style={{ width: `${pct}%`, background: 'var(--accent-gradient)' }} />
@@ -59,7 +59,7 @@ export function AnalyticsTab({ lang, currency, commerceAnalytics, retailSales, s
                     <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
                       {POS_PAYMENT_LABELS[pm as PosPaymentMethod]?.[lang] || pm}
                     </div>
-                    <div className="font-black font-mono mt-0.5" dir="ltr">{formatMoney(val.totalUsd, currency, lang)}</div>
+                    <div className="font-black font-mono mt-0.5" dir="ltr">{formatDzdFirst(undefined, val.totalUsd, lang)}</div>
                     <div className="text-[10px] opacity-70">{val.count} {t(lang, 'عمليات', 'txns')}</div>
                   </div>
                 ))}
@@ -86,7 +86,7 @@ export function AnalyticsTab({ lang, currency, commerceAnalytics, retailSales, s
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="font-mono font-black" dir="ltr">{formatMoney(sale.totalUsd, currency, lang)}</span>
+                      <span className="font-mono font-black" dir="ltr">{formatDzdFirst(sale.totalDzd, sale.totalUsd, lang)}</span>
                       <button onClick={() => setInvoiceModal({ sale, format: 'thermal' })} className="px-2 py-1 rounded-lg text-[10px] font-bold vip-btn-secondary">
                         80mm
                       </button>

@@ -10,7 +10,7 @@ import {
   Building2,
 } from 'lucide-react';
 import type { AppState, StockMovementType } from '../../types';
-import { formatMoney } from '../../lib/format';
+import { formatDzdFirst } from '../../lib/format';
 import { t } from '../../lib/i18n';
 import { api } from '../../lib/api';
 
@@ -33,7 +33,6 @@ export const CommerceInventoryManagerView: React.FC<InventoryManagerProps> = ({
   onToast,
 }) => {
   const lang = state.settings.language;
-  const currency = state.settings.currency;
   const { retailProducts, branches, bizflowStockMovements, commerceAnalytics } = state;
 
   const [movForm, setMovForm] = useState({
@@ -41,7 +40,7 @@ export const CommerceInventoryManagerView: React.FC<InventoryManagerProps> = ({
     type: 'in' as StockMovementType,
     qty: 10,
     newStock: retailProducts[0]?.stock ?? 20,
-    unitCostUsd: retailProducts[0]?.costPriceUsd ?? 10,
+    unitCostDzd: retailProducts[0]?.costPriceDzd ?? 1500,
     branchId: branches[0]?.id || '',
     fromBranchId: branches[0]?.id || '',
     toBranchId: branches[1]?.id || branches[0]?.id || '',
@@ -52,6 +51,10 @@ export const CommerceInventoryManagerView: React.FC<InventoryManagerProps> = ({
   const totalCostValue = retailProducts.reduce((a, p) => a + Number(p.costPriceUsd || 0) * Number(p.stock || 0), 0);
   const totalRetailValue = retailProducts.reduce((a, p) => a + Number(p.sellPriceUsd || 0) * Number(p.stock || 0), 0);
   const totalWholesaleValue = retailProducts.reduce((a, p) => a + Number(p.wholesalePriceUsd || p.sellPriceUsd || 0) * Number(p.stock || 0), 0);
+  // DZD-native valuation (legacy USD stock contributes 0 — never converted).
+  const totalCostValueDzd = retailProducts.reduce((a, p) => a + Number(p.costPriceDzd || 0) * Number(p.stock || 0), 0);
+  const totalRetailValueDzd = retailProducts.reduce((a, p) => a + Number(p.sellPriceDzd || 0) * Number(p.stock || 0), 0);
+  const totalWholesaleValueDzd = retailProducts.reduce((a, p) => a + Number(p.wholesalePriceDzd || p.sellPriceDzd || 0) * Number(p.stock || 0), 0);
   const lowStockItems = retailProducts.filter((p) => Number(p.stock || 0) <= Number(p.minStockAlert || 5));
 
   const handleSubmitMovement = async (e: React.FormEvent) => {
@@ -64,7 +67,7 @@ export const CommerceInventoryManagerView: React.FC<InventoryManagerProps> = ({
         type: movForm.type,
         qty: Number(movForm.qty),
         newStock: Number(movForm.newStock),
-        unitCostUsd: Number(movForm.unitCostUsd),
+        unitCostDzd: Number(movForm.unitCostDzd),
         branchId: movForm.branchId || undefined,
         fromBranchId: movForm.type === 'transfer' ? movForm.fromBranchId : undefined,
         toBranchId: movForm.type === 'transfer' ? movForm.toBranchId : undefined,
@@ -100,16 +103,16 @@ export const CommerceInventoryManagerView: React.FC<InventoryManagerProps> = ({
         <div className="vip-surface-gold p-4">
           <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'قيمة المخزون بسعر البيع', 'Retail Stock Value', 'Valeur Stock Détail')}</div>
           <div className="text-xl font-black font-mono mt-1" style={{ color: 'var(--accent-bright)' }} dir="ltr">
-            {formatMoney(totalRetailValue, currency, lang)}
+            {formatDzdFirst(totalRetailValueDzd, totalRetailValue, lang)}
           </div>
           <div className="text-[10px] opacity-70">{retailProducts.length} SKU</div>
         </div>
         <div className="vip-surface-gold p-4">
           <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'قيمة المخزون بسعر الجملة', 'Wholesale Stock Value')}</div>
           <div className="text-xl font-black font-mono mt-1 text-sky-400" dir="ltr">
-            {formatMoney(totalWholesaleValue, currency, lang)}
+            {formatDzdFirst(totalWholesaleValueDzd, totalWholesaleValue, lang)}
           </div>
-          <div className="text-[10px] opacity-70">{t(lang, 'القيمة بسعر التكلفة:', 'Cost Value:')} {formatMoney(totalCostValue, currency, lang)}</div>
+          <div className="text-[10px] opacity-70">{t(lang, 'القيمة بسعر التكلفة:', 'Cost Value:')} {formatDzdFirst(totalCostValueDzd, totalCostValue, lang)}</div>
         </div>
         <div className="vip-surface-gold p-4">
           <div className="text-xs" style={{ color: 'var(--text-muted)' }}>{t(lang, 'تنبيهات نقص المخزون', 'Low / Out of Stock')}</div>
@@ -173,7 +176,7 @@ export const CommerceInventoryManagerView: React.FC<InventoryManagerProps> = ({
                     ...movForm,
                     productId: e.target.value,
                     newStock: p?.stock ?? 0,
-                    unitCostUsd: p?.costPriceUsd ?? 10,
+                    unitCostDzd: p?.costPriceDzd ?? 1500,
                   });
                 }}
                 className="vip-input w-full px-3 py-2 text-xs"
@@ -232,8 +235,8 @@ export const CommerceInventoryManagerView: React.FC<InventoryManagerProps> = ({
               )}
               {movForm.type === 'in' ? (
                 <div>
-                  <label className="block font-bold mb-1">{t(lang, 'تكلفة الوحدة ($)', 'Unit Cost ($)')}</label>
-                  <input type="number" min={0} step="0.5" value={movForm.unitCostUsd} onChange={(e) => setMovForm({ ...movForm, unitCostUsd: Number(e.target.value) })} className="vip-input w-full px-3 py-2 font-mono" />
+                  <label className="block font-bold mb-1">{t(lang, 'تكلفة الوحدة (دج)', 'Unit Cost (DZD)')}</label>
+                  <input type="number" min={0} step="0.5" value={movForm.unitCostDzd} onChange={(e) => setMovForm({ ...movForm, unitCostDzd: Number(e.target.value) })} className="vip-input w-full px-3 py-2 font-mono" />
                 </div>
               ) : (
                 <div>

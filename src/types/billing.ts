@@ -33,7 +33,9 @@ export interface DemoAccountInfo {
 
 export interface SummaryMetrics {
   mrrUsd: number;
+  mrrDzd?: number;
   arrUsd: number;
+  arrDzd?: number;
   activeClientsCount: number;
   vipClientsCount: number;
   totalSubscribers: number;
@@ -50,21 +52,34 @@ export interface SummaryMetrics {
   sectorsCount: number;
   schoolStudentsCount: number;
   schoolCollectedUsd: number;
+  schoolCollectedDzd?: number;
   schoolRemainingUsd: number;
+  schoolRemainingDzd?: number;
   schoolAttendanceRate: number;
   retailTotalSalesUsd: number;
+  retailTotalSalesDzd?: number;
   retailTotalProfitUsd: number;
+  retailTotalProfitDzd?: number;
   retailLowStockCount: number;
   accountingIncomeUsd: number;
+  accountingIncomeDzd?: number;
   accountingExpenseUsd: number;
+  accountingExpenseDzd?: number;
   accountingNetProfitUsd: number;
+  accountingNetProfitDzd?: number;
   budgetPlannedUsd: number;
+  budgetPlannedDzd?: number;
   budgetActualUsd: number;
+  budgetActualDzd?: number;
   fixedAssetsTotalUsd: number;
+  fixedAssetsTotalDzd?: number;
   fixedAssetsNetBookUsd: number;
+  fixedAssetsNetBookDzd?: number;
   clinicAppointmentsCount: number;
   clinicRevenueUsd: number;
+  clinicRevenueDzd?: number;
   customSectorsRevUsd: number;
+  customSectorsRevDzd?: number;
 }
 
 export interface BizFlowNotification {

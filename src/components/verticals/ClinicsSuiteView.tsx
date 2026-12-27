@@ -15,7 +15,7 @@ import {
   FlaskConical,
 } from 'lucide-react';
 import type { AppState, Language } from '../../types';
-import { formatMoney } from '../../lib/format';
+import { formatDzdFirst } from '../../lib/format';
 import { t } from '../../lib/i18n';
 import { api } from '../../lib/api';
 
@@ -73,7 +73,7 @@ export const ClinicsSuiteView: React.FC<ClinicsProps> = ({
     specialtyAr: 'كشف عام',
     specialtyEn: 'Consultation',
     time: '14:30',
-    feeUsd: 45,
+    feeDzd: 2000,
   });
 
   // Wave 6C ClinicPro states
@@ -318,7 +318,7 @@ export const ClinicsSuiteView: React.FC<ClinicsProps> = ({
                         </div>
                         <div className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
                           {lang === 'ar' ? apt.doctorAr : apt.doctorEn} • {lang === 'ar' ? apt.specialtyAr : apt.specialtyEn} •{' '}
-                          <strong className="font-mono" dir="ltr">{formatMoney(apt.feeUsd, currency, lang)}</strong>
+                          <strong className="font-mono" dir="ltr">{formatDzdFirst(apt.feeDzd, apt.feeUsd, lang)}</strong>
                         </div>
                       </div>
                     </div>
@@ -397,12 +397,12 @@ export const ClinicsSuiteView: React.FC<ClinicsProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold mb-1">{t(lang, 'أتعاب الكشف ($)', 'Fee ($)')}</label>
+                  <label className="block text-xs font-bold mb-1">{t(lang, 'أتعاب الكشف (دج)', 'Fee (دج)')}</label>
                   <input
                     type="number"
                     min={10}
-                    value={form.feeUsd}
-                    onChange={(e) => setForm({ ...form, feeUsd: Number(e.target.value) })}
+                    value={form.feeDzd}
+                    onChange={(e) => setForm({ ...form, feeDzd: Number(e.target.value) })}
                     className="vip-input w-full px-3 py-2 text-sm font-mono"
                   />
                 </div>

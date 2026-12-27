@@ -432,7 +432,7 @@ export const BookstoreSupermarketProView: React.FC<Props> = ({ state, onFullStat
                     </div>
                   </div>
                   <div className="font-black text-emerald-400">
-                    {formatDzd(Math.round(Number(s.totalUsd || 0) * 135), lang)}
+                    {Number(s.totalDzd || 0) > 0 ? formatDzd(Number(s.totalDzd), lang) : `$${Number(s.totalUsd || 0)} (قديم)`}
                   </div>
                 </div>
               ))}

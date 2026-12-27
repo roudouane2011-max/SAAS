@@ -132,7 +132,7 @@ app.post('/api/schools/students', (req, res) => {
   if (!authCtx) return;
   if (!assertAppProvisioned(req, res, store, authCtx, 'app-school-saas')) return;
   const { tenant } = authCtx;
-  const { name, nameEn, classId, guardianName, guardianPhone, feeTotalUsd = 135, feePaidUsd = 0, attendance = 'present' } = req.body;
+  const { name, nameEn, classId, guardianName, guardianPhone, feeTotalUsd = 135, feePaidUsd = 0, feeTotalDzd, feePaidDzd = 0, attendance = 'present' } = req.body;
 
   if (!name || !String(name).trim()) return res.status(400).json({ error: 'اسم التلميذ مطلوب' });
 
@@ -151,8 +151,13 @@ app.post('/api/schools/students', (req, res) => {
     classNameEn: cls.nameEn,
     guardianName: String(guardianName || 'ولي الأمر').trim(),
     guardianPhone: String(guardianPhone || '0550-00-00-00').trim(),
-    feeTotalUsd: Math.max(10, Number(feeTotalUsd) || 135),
-    feePaidUsd: Math.max(0, Number(feePaidUsd) || 0),
+    currency: Number(feeTotalDzd) > 0 ? 'DZD' : 'USD',
+    feeTotalUsd: Number(feeTotalDzd) > 0 ? 0 : Math.max(10, Number(feeTotalUsd) || 135),
+    feePaidUsd: Number(feeTotalDzd) > 0 ? 0 : Math.max(0, Number(feePaidUsd) || 0),
+    ...(Number(feeTotalDzd) > 0 ? {
+      feeTotalDzd: Math.max(0, Number(feeTotalDzd)),
+      feePaidDzd: Math.min(Math.max(0, Number(feeTotalDzd)), Math.max(0, Number(feePaidDzd) || 0)),
+    } : {}),
     attendance: ['present', 'absent', 'late'].includes(attendance) ? attendance : 'present',
     enrolledAt: new Date().toISOString().slice(0, 10),
     academicYear: '2025 / 2026',
@@ -202,6 +207,17 @@ app.patch('/api/schools/students/:id', (req, res) => {
 
   if (req.body.attendance && ['present', 'absent', 'late'].includes(req.body.attendance)) {
     student.attendance = req.body.attendance;
+  }
+  if (req.body.payAmountDzd && Number(req.body.payAmountDzd) > 0) {
+    const amt = Number(req.body.payAmountDzd);
+    student.feePaidDzd = Math.min(Number(student.feeTotalDzd || 0), Number(student.feePaidDzd || 0) + amt);
+    pushActivity(store, tenant.id, 'school', `تحصيل قسط دراسي بقيمة ${amt} دج للتلميذ "${student.name}"`, `Tuition payment of ${amt} DZD collected for "${student.nameEn}"`);
+  }
+  if (req.body.feePaidDzd !== undefined && Number(student.feeTotalDzd) > 0) {
+    student.feePaidDzd = Math.min(Number(student.feeTotalDzd), Math.max(0, Number(req.body.feePaidDzd) || 0));
+  }
+  if (req.body.feePaidUsd !== undefined && !(Number(student.feeTotalDzd) > 0)) {
+    student.feePaidUsd = Math.min(Number(student.feeTotalUsd || 0), Math.max(0, Number(req.body.feePaidUsd) || 0));
   }
   if (req.body.payAmountUsd && Number(req.body.payAmountUsd) > 0) {
     const amt = Number(req.body.payAmountUsd);
@@ -256,7 +272,7 @@ app.post('/api/schools/classes', (req, res) => {
   const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
   if (!authCtx) return;
   const { tenant } = authCtx;
-  const { nameAr, nameEn, teacherAr, teacherEn, room, monthlyFeeUsd = 45 } = req.body;
+  const { nameAr, nameEn, teacherAr, teacherEn, room, monthlyFeeUsd = 45, monthlyFeeDzd } = req.body;
   if (!nameAr || !String(nameAr).trim()) return res.status(400).json({ error: 'اسم القسم مطلوب' });
   const cls = {
     id: `cls-${Date.now()}`,
@@ -266,7 +282,9 @@ app.post('/api/schools/classes', (req, res) => {
     teacherAr: String(teacherAr || 'أ. المعلم').trim(),
     teacherEn: String(teacherEn || teacherAr || 'Teacher').trim(),
     room: String(room || 'A-05').trim(),
-    monthlyFeeUsd: Math.max(10, Number(monthlyFeeUsd) || 45),
+    currency: Number(monthlyFeeDzd) > 0 ? 'DZD' : 'USD',
+    monthlyFeeUsd: Number(monthlyFeeDzd) > 0 ? 0 : Math.max(10, Number(monthlyFeeUsd) || 45),
+    ...(Number(monthlyFeeDzd) > 0 ? { monthlyFeeDzd: Math.max(0, Number(monthlyFeeDzd)) } : {}),
   };
   store.schoolClasses.push(cls);
   writeStore(store);
@@ -333,9 +351,18 @@ app.post('/api/retail/products', (req, res) => {
     sku: String(sku || `${activeVertical.slice(0, 3).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`).toUpperCase().trim(),
     categoryAr: String(categoryAr || menuSection || vMeta.categoryAr).trim(),
     categoryEn: String(categoryEn || vMeta.categoryEn).trim(),
-    sellPriceUsd: Math.max(0.5, Number(sellPriceUsd) || 40),
-    costPriceUsd: Math.max(0, Number(costPriceUsd) || 20),
+    // DZD-native product: prices entered in dinars live in *Dzd only;
+    // legacy *Usd is 0 (never converted). USD-entered products unchanged.
+    currency: Number(req.body.sellPriceDzd) > 0 ? 'DZD' : 'USD',
+    sellPriceUsd: Number(req.body.sellPriceDzd) > 0 && req.body.sellPriceUsd === undefined ? 0 : Math.max(0.5, Number(sellPriceUsd) || 40),
+    costPriceUsd: Number(req.body.sellPriceDzd) > 0 && req.body.costPriceUsd === undefined ? 0 : Math.max(0, Number(costPriceUsd) || 20),
     wholesalePriceUsd: wholesalePriceUsd !== undefined && wholesalePriceUsd !== '' ? Math.max(0, Number(wholesalePriceUsd)) : undefined,
+    ...(Number(req.body.sellPriceDzd) > 0 ? {
+      sellPriceDzd: Math.max(0, Number(req.body.sellPriceDzd)),
+      costPriceDzd: Math.max(0, Number(req.body.costPriceDzd) || 0),
+      ...(req.body.wholesalePriceDzd !== undefined && req.body.wholesalePriceDzd !== ''
+        ? { wholesalePriceDzd: Math.max(0, Number(req.body.wholesalePriceDzd)) } : {}),
+    } : {}),
     minWholesaleQty: minWholesaleQty !== undefined && minWholesaleQty !== '' ? Math.max(1, Number(minWholesaleQty)) : undefined,
     stock: initialStock,
     minStockAlert: Math.max(1, Number(minStockAlert) || 5),
@@ -385,6 +412,9 @@ app.patch('/api/retail/products/:id', (req, res) => {
   const product = store.retailProducts.find((p) => p.id === req.params.id);
   if (!assertSameTenantOrHq(req, res, authCtx, product)) return;
   if (req.body.restockBy) product.stock += Math.max(1, Number(req.body.restockBy));
+  if (req.body.sellPriceDzd !== undefined) { product.sellPriceDzd = Math.max(0, Number(req.body.sellPriceDzd)); product.currency = 'DZD'; }
+  if (req.body.costPriceDzd !== undefined) product.costPriceDzd = Math.max(0, Number(req.body.costPriceDzd));
+  if (req.body.wholesalePriceDzd !== undefined) product.wholesalePriceDzd = Math.max(0, Number(req.body.wholesalePriceDzd));
   if (req.body.sellPriceUsd !== undefined) product.sellPriceUsd = Number(req.body.sellPriceUsd);
   if (req.body.wholesalePriceUsd !== undefined) product.wholesalePriceUsd = Math.max(0, Number(req.body.wholesalePriceUsd));
   if (req.body.stock !== undefined) product.stock = Math.max(0, Number(req.body.stock));
@@ -482,20 +512,29 @@ app.post('/api/retail/sale', (req, res) => {
       ? Number(prod.wholesalePriceUsd)
       : Number(prod.sellPriceUsd);
     const unitPriceUsd = ln.unitPriceUsd !== undefined ? Math.max(0, Number(ln.unitPriceUsd)) : defaultUnitPrice;
-    resolvedLines.push({ prod, qty: lineQty, unitPriceUsd, variantNote: String(ln.variantNote || '').trim() });
+    const defaultUnitPriceDzd = useWholesale && Number(prod.wholesalePriceDzd) > 0
+      ? Number(prod.wholesalePriceDzd)
+      : Number(prod.sellPriceDzd || 0);
+    const unitPriceDzd = ln.unitPriceDzd !== undefined ? Math.max(0, Number(ln.unitPriceDzd)) : defaultUnitPriceDzd;
+    resolvedLines.push({ prod, qty: lineQty, unitPriceUsd, unitPriceDzd, variantNote: String(ln.variantNote || '').trim() });
   }
 
   // Deduct inventory atomically + log stock movements
   let rawSubtotal = 0;
   let rawCostTotal = 0;
+  let rawSubtotalDzd = 0;
+  let rawCostTotalDzd = 0;
   let totalQty = 0;
-  const saleItems = resolvedLines.map(({ prod, qty: lineQty, unitPriceUsd, variantNote }) => {
+  const saleItems = resolvedLines.map(({ prod, qty: lineQty, unitPriceUsd, unitPriceDzd, variantNote }) => {
     const prevStock = Number(prod.stock || 0);
     const nextStock = Math.max(0, Math.round((prevStock - lineQty) * 1000) / 1000);
     prod.stock = nextStock;
     const lineTotalUsd = Math.round(unitPriceUsd * lineQty * 100) / 100;
     rawSubtotal += lineTotalUsd;
     rawCostTotal += Number(prod.costPriceUsd || 0) * lineQty;
+    const lineTotalDzd = Math.round(unitPriceDzd * lineQty * 100) / 100;
+    rawSubtotalDzd += lineTotalDzd;
+    rawCostTotalDzd += Number(prod.costPriceDzd || 0) * lineQty;
     totalQty += lineQty;
     recordStockMovement(store, {
       tenantId: tenant.id,
@@ -519,6 +558,7 @@ app.post('/api/retail/sale', (req, res) => {
       unitPriceUsd,
       costPriceUsd: Number(prod.costPriceUsd || 0),
       lineTotalUsd,
+      ...(unitPriceDzd > 0 ? { unitPriceDzd, costPriceDzd: Number(prod.costPriceDzd || 0), lineTotalDzd } : {}),
       variantNote: variantNote || [prod.imei, prod.variantSize, prod.variantColor].filter(Boolean).join(' / '),
     };
   });
@@ -529,6 +569,12 @@ app.post('/api/retail/sale', (req, res) => {
   const tvaAmountUsd = Math.round(subtotalUsd * (safeTvaPct / 100) * 100) / 100;
   const totalUsd = Math.round((subtotalUsd + tvaAmountUsd) * 100) / 100;
   const profitUsd = Math.round((subtotalUsd - rawCostTotal) * 100) / 100;
+  // DZD totals computed from DZD prices only (mixed carts keep both
+  // currency totals separate — no invented conversion between them).
+  const subtotalDzd = Math.round(rawSubtotalDzd * (1 - safeDiscountPct / 100) * 100) / 100;
+  const tvaAmountDzd = Math.round(subtotalDzd * (safeTvaPct / 100) * 100) / 100;
+  const totalDzd = Math.round((subtotalDzd + tvaAmountDzd) * 100) / 100;
+  const profitDzd = Math.round((subtotalDzd - rawCostTotalDzd) * 100) / 100;
 
   const validPaymentMethods = ['cash', 'cib', 'edahabia', 'card', 'credit', 'installment'];
   const resolvedPayment = validPaymentMethods.includes(paymentMethod) ? paymentMethod : 'cash';
@@ -540,6 +586,7 @@ app.post('/api/retail/sale', (req, res) => {
   }
   if (resolvedPayment === 'credit' && linkedClient) {
     linkedClient.creditBalanceUsd = Math.round((Number(linkedClient.creditBalanceUsd || 0) + totalUsd) * 100) / 100;
+    if (totalDzd > 0) linkedClient.creditBalanceDzd = Math.round((Number(linkedClient.creditBalanceDzd || 0) + totalDzd) * 100) / 100;
   }
 
   const resolvedVertical =
@@ -557,6 +604,7 @@ app.post('/api/retail/sale', (req, res) => {
 
   let createdInstallment = null;
   if (resolvedPayment === 'installment') {
+    const isDzdSale = totalDzd > 0 && totalUsd <= 0;
     const safeDown = Math.min(totalUsd, Math.max(0, Number(downPaymentUsd) || 0));
     createdInstallment = createInstallmentPlan(store, {
       tenantId: tenant.id,
@@ -568,6 +616,10 @@ app.post('/api/retail/sale', (req, res) => {
       verticalType: resolvedVertical,
       totalAmountUsd: totalUsd,
       downPaymentUsd: safeDown,
+      ...(isDzdSale ? {
+        totalAmountDzd: totalDzd,
+        downPaymentDzd: Math.min(totalDzd, Math.max(0, Number(req.body.downPaymentDzd) || 0)),
+      } : {}),
       installmentsCount: Number(installmentsCount) || 3,
       firstDueDate,
       saleId,
@@ -575,6 +627,9 @@ app.post('/api/retail/sale', (req, res) => {
     });
     if (linkedClient && createdInstallment.remainingUsd > 0) {
       linkedClient.creditBalanceUsd = Math.round((Number(linkedClient.creditBalanceUsd || 0) + createdInstallment.remainingUsd) * 100) / 100;
+    }
+    if (linkedClient && Number(createdInstallment.remainingDzd) > 0) {
+      linkedClient.creditBalanceDzd = Math.round((Number(linkedClient.creditBalanceDzd || 0) + createdInstallment.remainingDzd) * 100) / 100;
     }
   }
 
@@ -600,6 +655,11 @@ app.post('/api/retail/sale', (req, res) => {
     tvaAmountUsd,
     totalUsd,
     profitUsd,
+    ...(totalDzd > 0 ? {
+      currency: totalUsd > 0 ? 'MIXED' : 'DZD',
+      unitPriceDzd: saleItems.length === 1 ? (saleItems[0].unitPriceDzd || 0) : subtotalDzd,
+      subtotalDzd, tvaAmountDzd, totalDzd, profitDzd,
+    } : {}),
     customerName: String(customerName || linkedClient?.name || (resolvedVertical === 'restaurants' && tableNumber ? `طاولة ${tableNumber}` : 'زبون نقدي')).trim(),
     paymentMethod: resolvedPayment,
     installmentPlanId: createdInstallment?.id,

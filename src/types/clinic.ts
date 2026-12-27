@@ -8,6 +8,7 @@ export interface ClinicAppointment {
   specialtyEn: string;
   time: string;
   feeUsd: number;
+  feeDzd?: number;
   status: 'confirmed' | 'waiting' | 'completed' | 'cancelled';
 }
 
@@ -19,6 +20,7 @@ export interface CustomSector {
   descEn: string;
   iconKey: string;
   monthlyRevUsd: number;
+  monthlyRevDzd?: number;
   activeAccounts: number;
   growthPct: number;
   status: 'active' | 'vip_concierge';

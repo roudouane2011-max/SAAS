@@ -148,10 +148,12 @@ export const CommerceProHubView: React.FC<Props> = ({ state, onFullState, onToas
   const pendingApprovalsCount = useMemo(() => approvals.filter((a) => a.status === 'pending').length, [approvals]);
 
   const zakatCalc = useMemo(() => {
-    const stockCostDzd = Math.round(products.reduce((a, p) => a + Number(p.stock || 0) * Number(p.costPriceUsd || p.sellPriceUsd || 0), 0) * 135);
+    // DZD-native figures only — legacy USD balances are never converted
+    // at an invented rate into the zakat base.
+    const stockCostDzd = Math.round(products.reduce((a, p) => a + Number(p.stock || 0) * Number(p.costPriceDzd || p.sellPriceDzd || 0), 0));
     const cashDzd = activeCashSession ? Number(activeCashSession.expectedCashDzd || 0) : 85000;
-    const receivablesDzd = Math.round((state.clients || []).reduce((a, c) => a + Number(c.creditBalanceUsd || 0), 0) * 135);
-    const payablesDzd = Math.round((state.bizflowPurchases || []).slice(0, 2).reduce((a, p) => a + Number(p.totalCostUsd || 0), 0) * 0.15 * 135);
+    const receivablesDzd = Math.round((state.clients || []).reduce((a, c) => a + Number(c.creditBalanceDzd || 0), 0));
+    const payablesDzd = Math.round((state.bizflowPurchases || []).slice(0, 2).reduce((a, p) => a + Number(p.totalCostDzd || 0), 0) * 0.15);
     const base = Math.max(0, stockCostDzd + cashDzd + receivablesDzd - payablesDzd);
     const nisab = Math.max(1000, Number(nisabDzd) || 120000);
     const eligible = base >= nisab;

@@ -3,7 +3,7 @@ import type { Dispatch, FormEvent, SetStateAction } from 'react';
 import { CreditCard, Minus, Plus, Printer, Receipt, Search, Utensils } from 'lucide-react';
 import type { AppState, CommerceVerticalId, Language, PosPaymentMethod, RestaurantOrderMode, RetailProduct, RetailSale } from '../../../types';
 import type { CartLine, NewProdForm, PurchaseForm, QuoteForm, StoreMeta, VerticalPreset } from './posTypes';
-import { formatMoney } from '../../../lib/format';
+import { formatDzd, formatDzdFirst } from '../../../lib/format';
 import { t, getLocalizedOrgName } from '../../../lib/i18n';
 import { POS_PAYMENT_LABELS, RESTAURANT_ORDER_MODE_LABELS, formatVerticalName } from '../../../lib/commerceVerticals';
 import { renderVerticalIcon } from './verticalIcon';
@@ -48,13 +48,15 @@ interface PosTabProps {
   discountPreview: number;
   tvaPreview: number;
   totalPreview: number;
+  previewUsd: { subtotal: number; discount: number; tva: number; total: number };
   getEffectiveUnitPrice: (prod: RetailProduct) => number;
+  getEffectiveUnitPriceDzd: (prod: RetailProduct) => number;
   addToCart: (prod: RetailProduct) => void;
   updateCartQty: (productId: string, delta: number) => void;
   handleCheckoutCart: (e: FormEvent) => Promise<void>;
 }
 
-export function PosTab({ lang, currency, auth, branches, clients, activePreset, activeVerticalId, filteredProducts, posSearch, setPosSearch, cart, selectedClientId, setSelectedClientId, selectedBranchId, setSelectedBranchId, paymentMethod, setPaymentMethod, useWholesalePrice, setUseWholesalePrice, installmentDownPayment, setInstallmentDownPayment, installmentMonths, setInstallmentMonths, discountPct, setDiscountPct, tvaPct, setTvaPct, tableNumber, setTableNumber, orderMode, setOrderMode, kitchenNote, setKitchenNote, customerName, setCustomerName, subtotalPreview, discountPreview, tvaPreview, totalPreview, getEffectiveUnitPrice, addToCart, updateCartQty, handleCheckoutCart }: PosTabProps) {
+export function PosTab({ lang, currency, auth, branches, clients, activePreset, activeVerticalId, filteredProducts, posSearch, setPosSearch, cart, selectedClientId, setSelectedClientId, selectedBranchId, setSelectedBranchId, paymentMethod, setPaymentMethod, useWholesalePrice, setUseWholesalePrice, installmentDownPayment, setInstallmentDownPayment, installmentMonths, setInstallmentMonths, discountPct, setDiscountPct, tvaPct, setTvaPct, tableNumber, setTableNumber, orderMode, setOrderMode, kitchenNote, setKitchenNote, customerName, setCustomerName, subtotalPreview, discountPreview, tvaPreview, totalPreview, previewUsd, getEffectiveUnitPrice, getEffectiveUnitPriceDzd, addToCart, updateCartQty, handleCheckoutCart }: PosTabProps) {
   return (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
           {/* Left: Product Quick-Pick Grid */}
@@ -106,7 +108,7 @@ export function PosTab({ lang, currency, auth, branches, clients, activePreset, 
                         </div>
                       </div>
                       <span className="text-xs font-black font-mono shrink-0" style={{ color: 'var(--accent-bright)' }} dir="ltr">
-                        {formatMoney(getEffectiveUnitPrice(prod), currency, lang)}
+                        {formatDzdFirst(getEffectiveUnitPriceDzd(prod), getEffectiveUnitPrice(prod), lang)}
                       </span>
                     </div>
 
@@ -147,9 +149,9 @@ export function PosTab({ lang, currency, auth, branches, clients, activePreset, 
                             {prod.variantColor}
                           </span>
                         )}
-                        {prod.wholesalePriceUsd && (
+                        {(prod.wholesalePriceDzd || prod.wholesalePriceUsd) && (
                           <span className="px-1.5 py-0.5 rounded-md text-emerald-400 font-mono">
-                            {t(lang, 'جملة:', 'Wh:', 'Gros:')} {formatMoney(prod.wholesalePriceUsd, currency, lang)}
+                            {t(lang, 'جملة:', 'Wh:', 'Gros:')} {formatDzdFirst(prod.wholesalePriceDzd, prod.wholesalePriceUsd, lang)}
                           </span>
                         )}
                       </div>
@@ -205,7 +207,7 @@ export function PosTab({ lang, currency, auth, branches, clients, activePreset, 
                     <div className="min-w-0 flex-1">
                       <div className="font-bold truncate">{lang === 'ar' ? line.product.nameAr : line.product.nameEn}</div>
                       <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                        {formatMoney(getEffectiveUnitPrice(line.product), currency, lang)} / {line.product.unit || 'قطعة'}
+                        {formatDzdFirst(getEffectiveUnitPriceDzd(line.product), getEffectiveUnitPrice(line.product), lang)} / {line.product.unit || 'قطعة'}
                         {line.variantNote ? ` • ${line.variantNote}` : ''}
                       </div>
                     </div>
@@ -219,7 +221,7 @@ export function PosTab({ lang, currency, auth, branches, clients, activePreset, 
                       </button>
                     </div>
                     <div className="font-mono font-black w-20 text-end" dir="ltr" style={{ color: 'var(--accent-bright)' }}>
-                      {formatMoney(getEffectiveUnitPrice(line.product) * line.qty, currency, lang)}
+                      {formatDzdFirst(getEffectiveUnitPriceDzd(line.product) * line.qty, getEffectiveUnitPrice(line.product) * line.qty, lang)}
                     </div>
                   </div>
                 ))
@@ -355,22 +357,28 @@ export function PosTab({ lang, currency, auth, branches, clients, activePreset, 
               <div className="p-3 rounded-xl border space-y-1 text-xs" style={{ background: 'var(--bg-surface-elevated)', borderColor: 'var(--accent-border)' }}>
                 <div className="flex justify-between">
                   <span>{t(lang, 'المجموع قبل الضريبة:', 'Subtotal:', 'Sous-total :')}</span>
-                  <span className="font-mono" dir="ltr">{formatMoney(subtotalPreview, currency, lang)}</span>
+                  <span className="font-mono" dir="ltr">{formatDzd(subtotalPreview, lang)}</span>
                 </div>
                 {discountPct > 0 && (
                   <div className="flex justify-between text-amber-400">
                     <span>{t(lang, `الخصم (${discountPct}%):`, `Discount (${discountPct}%):`)}</span>
-                    <span className="font-mono" dir="ltr">-{formatMoney(discountPreview, currency, lang)}</span>
+                    <span className="font-mono" dir="ltr">-{formatDzd(discountPreview, lang)}</span>
                   </div>
                 )}
                 <div className="flex justify-between">
                   <span>{auth.tenant.taxLabel || 'TVA'} ({tvaPct}%):</span>
-                  <span className="font-mono" dir="ltr">{formatMoney(tvaPreview, currency, lang)}</span>
+                  <span className="font-mono" dir="ltr">{formatDzd(tvaPreview, lang)}</span>
                 </div>
                 <div className="flex justify-between text-sm font-black pt-1 border-t" style={{ borderColor: 'var(--border-subtle)', color: 'var(--accent-bright)' }}>
                   <span>{t(lang, 'الإجمالي للدفع:', 'Total Due:', 'Total à Payer :')}</span>
-                  <span className="font-mono" dir="ltr">{formatMoney(totalPreview, currency, lang)}</span>
+                  <span className="font-mono" dir="ltr">{formatDzd(totalPreview, lang)}</span>
                 </div>
+                {previewUsd.total > 0 && (
+                  <div className="flex justify-between text-[11px] opacity-80 pt-1 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                    <span>{t(lang, 'أصناف قديمة بالدولار (بلا تحويل):', 'Legacy USD items (not converted):')}</span>
+                    <span className="font-mono" dir="ltr">${previewUsd.total.toFixed(2)} (قديم)</span>
+                  </div>
+                )}
               </div>
 
               <button type="submit" disabled={cart.length === 0} className="w-full py-2.5 rounded-xl text-xs sm:text-sm font-extrabold vip-btn-primary flex items-center justify-center gap-2 disabled:opacity-50">

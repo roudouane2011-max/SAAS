@@ -3,7 +3,7 @@ import type { Dispatch, FormEvent, SetStateAction } from 'react';
 import { ArrowRightLeft, CheckCircle2, Truck } from 'lucide-react';
 import type { AppState, Language, PosPaymentMethod, RestaurantOrderMode, RetailProduct, RetailSale } from '../../../types';
 import type { CartLine, NewProdForm, PurchaseForm, QuoteForm, StoreMeta, VerticalPreset } from './posTypes';
-import { formatMoney } from '../../../lib/format';
+import { formatDzdFirst } from '../../../lib/format';
 import { t, getLocalizedOrgName } from '../../../lib/i18n';
 
 interface QuotesPurchasesTabProps {
@@ -44,7 +44,7 @@ export function QuotesPurchasesTab({ lang, currency, bizflowQuotes, bizflowPurch
                   value={quoteForm.productId}
                   onChange={(e) => {
                     const p = retailProducts.find((x) => x.id === e.target.value);
-                    setQuoteForm({ ...quoteForm, productId: e.target.value, unitPriceUsd: p?.sellPriceUsd || 25 });
+                    setQuoteForm({ ...quoteForm, productId: e.target.value, unitPriceDzd: p?.sellPriceDzd || 2500 });
                   }}
                   className="vip-input px-2.5 py-1.5 text-xs"
                 >
@@ -55,7 +55,7 @@ export function QuotesPurchasesTab({ lang, currency, bizflowQuotes, bizflowPurch
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <input type="number" min={0.5} step="0.5" value={quoteForm.qty} onChange={(e) => setQuoteForm({ ...quoteForm, qty: Number(e.target.value) })} placeholder="الكمية" className="vip-input px-2.5 py-1.5 text-xs font-mono" />
-                <input type="number" min={0.5} step="0.5" value={quoteForm.unitPriceUsd} onChange={(e) => setQuoteForm({ ...quoteForm, unitPriceUsd: Number(e.target.value) })} placeholder="سعر الوحدة" className="vip-input px-2.5 py-1.5 text-xs font-mono" />
+                <input type="number" min={0.5} step="0.5" value={quoteForm.unitPriceDzd} onChange={(e) => setQuoteForm({ ...quoteForm, unitPriceDzd: Number(e.target.value) })} placeholder="سعر الوحدة" className="vip-input px-2.5 py-1.5 text-xs font-mono" />
                 <button type="submit" className="py-1.5 px-3 rounded-xl text-xs font-bold vip-btn-primary">
                   {t(lang, 'إنشاء عرض سعر +', 'Create Quote +', 'Créer Devis +')}
                 </button>
@@ -78,7 +78,7 @@ export function QuotesPurchasesTab({ lang, currency, bizflowQuotes, bizflowPurch
                     <span style={{ color: 'var(--text-secondary)' }}>
                       {q.items.map((it) => `${it.nameAr} ×${it.qty}`).join(' • ')}
                     </span>
-                    <span className="font-mono font-black" dir="ltr">{formatMoney(q.totalUsd, currency, lang)}</span>
+                    <span className="font-mono font-black" dir="ltr">{formatDzdFirst(q.totalDzd, q.totalUsd, lang)}</span>
                   </div>
                   <div className="flex items-center justify-between pt-1">
                     <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
@@ -119,7 +119,7 @@ export function QuotesPurchasesTab({ lang, currency, bizflowQuotes, bizflowPurch
                   value={purchaseForm.productId}
                   onChange={(e) => {
                     const p = retailProducts.find((x) => x.id === e.target.value);
-                    setPurchaseForm({ ...purchaseForm, productId: e.target.value, unitCostUsd: p?.costPriceUsd || 12 });
+                    setPurchaseForm({ ...purchaseForm, productId: e.target.value, unitCostDzd: p?.costPriceDzd || 1500 });
                   }}
                   className="vip-input px-2.5 py-1.5 text-xs"
                 >
@@ -130,7 +130,7 @@ export function QuotesPurchasesTab({ lang, currency, bizflowQuotes, bizflowPurch
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <input type="number" min={1} value={purchaseForm.qty} onChange={(e) => setPurchaseForm({ ...purchaseForm, qty: Number(e.target.value) })} placeholder="الكمية الواردة" className="vip-input px-2.5 py-1.5 text-xs font-mono" />
-                <input type="number" min={0.1} step="0.5" value={purchaseForm.unitCostUsd} onChange={(e) => setPurchaseForm({ ...purchaseForm, unitCostUsd: Number(e.target.value) })} placeholder="سعر الشراء" className="vip-input px-2.5 py-1.5 text-xs font-mono" />
+                <input type="number" min={0.1} step="0.5" value={purchaseForm.unitCostDzd} onChange={(e) => setPurchaseForm({ ...purchaseForm, unitCostDzd: Number(e.target.value) })} placeholder="سعر الشراء" className="vip-input px-2.5 py-1.5 text-xs font-mono" />
                 <button type="submit" className="py-1.5 px-3 rounded-xl text-xs font-bold vip-btn-primary">
                   {t(lang, 'إدخال للمخزون +', 'Receive Stock +', 'Réceptionner +')}
                 </button>
@@ -150,7 +150,7 @@ export function QuotesPurchasesTab({ lang, currency, bizflowQuotes, bizflowPurch
                     </div>
                   </div>
                   <div className="font-mono font-black text-end" dir="ltr">
-                    <div className="text-emerald-400">+{formatMoney(pur.totalCostUsd, currency, lang)}</div>
+                    <div className="text-emerald-400">+{formatDzdFirst(pur.totalCostDzd, pur.totalCostUsd, lang)}</div>
                     <div className="text-[10px] opacity-60">{t(lang, 'تمت التزويد ✓', 'Restocked ✓')}</div>
                   </div>
                 </div>

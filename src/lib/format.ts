@@ -14,6 +14,17 @@ export function formatDzd(amountDzd: number, lang: Language): string {
   return `DZD ${formatted}`;
 }
 
+/** DZD-first display (owner decision 2026-12-27): a dinar-entered amount
+ * shows in DZD; a legacy USD amount shows as USD labelled legacy — it is
+ * NEVER converted at an invented rate (the old 135/138 multipliers). */
+export function formatDzdFirst(dzd: number | undefined | null, usd: number | undefined | null, lang: Language): string {
+  if (dzd !== undefined && dzd !== null && Number(dzd) > 0) return formatDzd(Number(dzd), lang);
+  const v = Number(usd || 0);
+  const formatted = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(v);
+  return lang === 'ar' ? `$${formatted} (قديم)` : `$${formatted} (legacy)`;
+}
+export const isDzdRecord = (dzd: number | undefined | null): boolean => Number(dzd || 0) > 0;
+
 export function formatNumber(value: number, lang: Language = 'ar'): string {
   const localeTag = lang === 'ar' ? 'ar-DZ' : lang === 'fr' ? 'fr-DZ' : 'en-US';
   return new Intl.NumberFormat(localeTag, { maximumFractionDigits: 2 }).format(Number(value || 0));

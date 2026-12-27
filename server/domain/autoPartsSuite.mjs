@@ -209,7 +209,7 @@ function addMonthsISO(months) {
   return d.toISOString().slice(0, 10);
 }
 
-export function createAutoPartSale(store, tenantId, { lines = [], vehicleId = null, clientName = '', paymentMethod = 'cash', createdBy = 'system' } = {}) {
+export function createAutoPartSale(store, tenantId, { lines = [], vehicleId = null, clientName = '', paymentMethod = 'cash', createdBy = 'system', clientOpId = null } = {}) {
   ensureAutoPartsStore(store);
   if (!Array.isArray(lines) || lines.length === 0) {
     throw new AutoPartsError('سطر بيع واحد على الأقل مطلوب (400)');
@@ -269,6 +269,7 @@ export function createAutoPartSale(store, tenantId, { lines = [], vehicleId = nu
     totalDzd: subtotalDzd + coreTotalDzd,
     profitDzd,
     paymentMethod: String(paymentMethod || 'cash').trim() || 'cash',
+    clientOpId: clientOpId ? String(clientOpId) : null,
     createdBy,
     createdAt: now,
   };

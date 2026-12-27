@@ -3,7 +3,7 @@ import type { Dispatch, FormEvent, SetStateAction } from 'react';
 import { Printer, Receipt, X } from 'lucide-react';
 import type { AppState, Language, PosPaymentMethod, RestaurantOrderMode, RetailProduct, RetailSale } from '../../../types';
 import type { CartLine, NewProdForm, PurchaseForm, QuoteForm, StoreMeta, VerticalPreset } from './posTypes';
-import { formatMoney } from '../../../lib/format';
+import { formatDzdFirst } from '../../../lib/format';
 import { t, getLocalizedOrgName } from '../../../lib/i18n';
 import { POS_PAYMENT_LABELS, RESTAURANT_ORDER_MODE_LABELS, formatVerticalName } from '../../../lib/commerceVerticals';
 
@@ -85,19 +85,19 @@ export function PrintInvoiceModal({ lang, settings, auth, invoiceModal, setInvoi
                   <div className="border-y py-1.5 border-slate-300 space-y-1">
                     {(invoiceModal.sale.items?.length
                       ? invoiceModal.sale.items
-                      : [{ nameAr: invoiceModal.sale.itemNameAr, qty: invoiceModal.sale.qty, unitPriceUsd: invoiceModal.sale.unitPriceUsd || invoiceModal.sale.totalUsd, lineTotalUsd: invoiceModal.sale.totalUsd }]
+                      : [{ nameAr: invoiceModal.sale.itemNameAr, qty: invoiceModal.sale.qty, unitPriceUsd: invoiceModal.sale.unitPriceUsd || invoiceModal.sale.totalUsd, lineTotalUsd: invoiceModal.sale.totalUsd, unitPriceDzd: invoiceModal.sale.unitPriceDzd, lineTotalDzd: invoiceModal.sale.totalDzd }]
                     ).map((ln, i) => (
                       <div key={i} className="flex justify-between gap-2">
                         <span>{ln.nameAr} ×{ln.qty}</span>
-                        <span>${ln.lineTotalUsd}</span>
+                        <span>{formatDzdFirst(ln.lineTotalDzd, ln.lineTotalUsd, lang)}</span>
                       </div>
                     ))}
                   </div>
                   <div className="space-y-0.5 text-[11px]">
-                    <div className="flex justify-between"><span>TVA ({invoiceModal.sale.tvaPct ?? 19}%)</span><span>${invoiceModal.sale.tvaAmountUsd ?? 0}</span></div>
+                    <div className="flex justify-between"><span>TVA ({invoiceModal.sale.tvaPct ?? 19}%)</span><span>{formatDzdFirst(invoiceModal.sale.tvaAmountDzd, invoiceModal.sale.tvaAmountUsd ?? 0, lang)}</span></div>
                     <div className="flex justify-between font-black text-sm pt-1 border-t border-slate-800">
                       <span>TOTAL</span>
-                      <span>${invoiceModal.sale.totalUsd}</span>
+                      <span>{formatDzdFirst(invoiceModal.sale.totalDzd, invoiceModal.sale.totalUsd, lang)}</span>
                     </div>
                     <div className="text-[10px] text-center pt-1">
                       {POS_PAYMENT_LABELS[invoiceModal.sale.paymentMethod]?.[lang] || invoiceModal.sale.paymentMethod}
@@ -144,7 +144,7 @@ export function PrintInvoiceModal({ lang, settings, auth, invoiceModal, setInvoi
                     <tbody>
                       {(invoiceModal.sale.items?.length
                         ? invoiceModal.sale.items
-                        : [{ nameAr: invoiceModal.sale.itemNameAr, qty: invoiceModal.sale.qty, unit: 'قطعة', unitPriceUsd: invoiceModal.sale.unitPriceUsd || invoiceModal.sale.totalUsd, lineTotalUsd: invoiceModal.sale.totalUsd, variantNote: '' }]
+                        : [{ nameAr: invoiceModal.sale.itemNameAr, qty: invoiceModal.sale.qty, unit: 'قطعة', unitPriceUsd: invoiceModal.sale.unitPriceUsd || invoiceModal.sale.totalUsd, lineTotalUsd: invoiceModal.sale.totalUsd, unitPriceDzd: invoiceModal.sale.unitPriceDzd, lineTotalDzd: invoiceModal.sale.totalDzd, variantNote: '' }]
                       ).map((ln, idx) => (
                         <tr key={idx} className="border-b border-slate-200">
                           <td className="p-2">
@@ -152,8 +152,8 @@ export function PrintInvoiceModal({ lang, settings, auth, invoiceModal, setInvoi
                             {ln.variantNote && <div className="text-[10px] text-slate-500">{ln.variantNote}</div>}
                           </td>
                           <td className="p-2 text-center font-mono">{ln.qty} {ln.unit || ''}</td>
-                          <td className="p-2 text-end font-mono">${ln.unitPriceUsd}</td>
-                          <td className="p-2 text-end font-mono font-bold">${ln.lineTotalUsd}</td>
+                          <td className="p-2 text-end font-mono">{formatDzdFirst(ln.unitPriceDzd, ln.unitPriceUsd, lang)}</td>
+                          <td className="p-2 text-end font-mono font-bold">{formatDzdFirst(ln.lineTotalDzd, ln.lineTotalUsd, lang)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -161,11 +161,11 @@ export function PrintInvoiceModal({ lang, settings, auth, invoiceModal, setInvoi
 
                   <div className="flex justify-end">
                     <div className="w-64 space-y-1 border border-slate-300 p-3 rounded-lg bg-slate-50">
-                      <div className="flex justify-between"><span>Sous-total / المجموع:</span><span className="font-mono">${invoiceModal.sale.subtotalUsd ?? invoiceModal.sale.totalUsd}</span></div>
-                      <div className="flex justify-between"><span>TVA / الضريبة ({invoiceModal.sale.tvaPct ?? 19}%):</span><span className="font-mono">${invoiceModal.sale.tvaAmountUsd ?? 0}</span></div>
+                      <div className="flex justify-between"><span>Sous-total / المجموع:</span><span className="font-mono">{formatDzdFirst(invoiceModal.sale.subtotalDzd, invoiceModal.sale.subtotalUsd ?? invoiceModal.sale.totalUsd, lang)}</span></div>
+                      <div className="flex justify-between"><span>TVA / الضريبة ({invoiceModal.sale.tvaPct ?? 19}%):</span><span className="font-mono">{formatDzdFirst(invoiceModal.sale.tvaAmountDzd, invoiceModal.sale.tvaAmountUsd ?? 0, lang)}</span></div>
                       <div className="flex justify-between font-black text-sm border-t border-slate-800 pt-1">
                         <span>TOTAL TTC:</span>
-                        <span className="font-mono">${invoiceModal.sale.totalUsd}</span>
+                        <span className="font-mono">{formatDzdFirst(invoiceModal.sale.totalDzd, invoiceModal.sale.totalUsd, lang)}</span>
                       </div>
                     </div>
                   </div>

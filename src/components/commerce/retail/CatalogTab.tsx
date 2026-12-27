@@ -3,7 +3,7 @@ import type { Dispatch, FormEvent, SetStateAction } from 'react';
 import { PackagePlus, Trash2 } from 'lucide-react';
 import type { AppState, CommerceVerticalId, Language, PosPaymentMethod, RestaurantOrderMode, RetailProduct, RetailSale } from '../../../types';
 import type { CartLine, NewProdForm, PurchaseForm, QuoteForm, StoreMeta, VerticalPreset } from './posTypes';
-import { formatMoney } from '../../../lib/format';
+import { formatDzdFirst } from '../../../lib/format';
 import { t, getLocalizedOrgName } from '../../../lib/i18n';
 import { formatVerticalName } from '../../../lib/commerceVerticals';
 
@@ -54,11 +54,11 @@ export function CatalogTab({ lang, currency, auth, activePreset, activeVerticalI
               <div className="grid grid-cols-3 gap-2">
                 <div>
                   <label className="block text-[11px] font-bold mb-1">{t(lang, 'سعر البيع ($)', 'Sell Price ($)', 'Prix Vente ($)')}</label>
-                  <input type="number" step="0.5" min={0.5} value={newProd.sellPriceUsd} onChange={(e) => setNewProd({ ...newProd, sellPriceUsd: Number(e.target.value) })} className="vip-input w-full px-2.5 py-1.5 text-xs font-mono" />
+                  <input type="number" step="0.5" min={0.5} value={newProd.sellPriceDzd} onChange={(e) => setNewProd({ ...newProd, sellPriceDzd: Number(e.target.value) })} className="vip-input w-full px-2.5 py-1.5 text-xs font-mono" />
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold mb-1">{t(lang, 'سعر التكلفة ($)', 'Cost ($)', 'Coût ($)')}</label>
-                  <input type="number" step="0.5" min={0} value={newProd.costPriceUsd} onChange={(e) => setNewProd({ ...newProd, costPriceUsd: Number(e.target.value) })} className="vip-input w-full px-2.5 py-1.5 text-xs font-mono" />
+                  <input type="number" step="0.5" min={0} value={newProd.costPriceDzd} onChange={(e) => setNewProd({ ...newProd, costPriceDzd: Number(e.target.value) })} className="vip-input w-full px-2.5 py-1.5 text-xs font-mono" />
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold mb-1">{t(lang, 'الوحدة', 'Unit', 'Unité')}</label>
@@ -150,7 +150,7 @@ export function CatalogTab({ lang, currency, auth, activePreset, activeVerticalI
                             {p.authorOrBrand && <span>• {p.authorOrBrand}</span>}
                             {p.imei && <span className="font-mono text-sky-400">• IMEI: {p.imei}</span>}
                             {p.warrantyMonths && <span className="text-emerald-400">• 🛡️ {p.warrantyMonths} {t(lang, 'شهر', 'mo')}</span>}
-                            {p.wholesalePriceUsd && <span className="text-emerald-400 font-mono">• {t(lang, 'جملة:', 'Wh:')} ${p.wholesalePriceUsd}</span>}
+                            {(p.wholesalePriceDzd || p.wholesalePriceUsd) && <span className="text-emerald-400 font-mono">• {t(lang, 'جملة:', 'Wh:')} {formatDzdFirst(p.wholesalePriceDzd, p.wholesalePriceUsd, lang)}</span>}
                             {p.variantSize && !p.imei && <span className="font-bold text-amber-400">• {p.variantSize}</span>}
                             {p.variantColor && <span>• {p.variantColor}</span>}
                             {p.barcode && <span className="font-mono">• {p.barcode}</span>}
@@ -158,8 +158,8 @@ export function CatalogTab({ lang, currency, auth, activePreset, activeVerticalI
                           </div>
                         </td>
                         <td className="py-2.5 text-center font-mono">
-                          <div className="font-bold" dir="ltr" style={{ color: 'var(--accent-bright)' }}>{formatMoney(p.sellPriceUsd, currency, lang)}</div>
-                          <div className="text-[10px] opacity-60" dir="ltr">{formatMoney(p.costPriceUsd, currency, lang)}</div>
+                          <div className="font-bold" dir="ltr" style={{ color: 'var(--accent-bright)' }}>{formatDzdFirst(p.sellPriceDzd, p.sellPriceUsd, lang)}</div>
+                          <div className="text-[10px] opacity-60" dir="ltr">{formatDzdFirst(p.costPriceDzd, p.costPriceUsd, lang)}</div>
                         </td>
                         <td className="py-2.5 text-center">
                           <span className={`px-2 py-0.5 rounded-full font-mono font-bold text-[11px] ${low ? 'bg-amber-500/20 text-amber-400' : 'bg-emerald-500/15 text-emerald-400'}`}>

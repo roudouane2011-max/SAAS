@@ -98,11 +98,16 @@ app.post('/api/bizflow/quotes', (req, res) => {
   if (!rawItems.length) return res.status(400).json({ error: 'أضف بنداً واحداً على الأقل في عرض السعر' });
 
   let subtotalUsd = 0;
+  let subtotalDzd = 0;
   const items = rawItems.map((it) => {
     const qty = Math.max(0.5, Number(it.qty) || 1);
-    const unitPriceUsd = Math.max(0.5, Number(it.unitPriceUsd) || 10);
+    const isDzdLine = Number(it.unitPriceDzd) > 0;
+    const unitPriceUsd = isDzdLine ? 0 : Math.max(0.5, Number(it.unitPriceUsd) || 10);
     const lineTotalUsd = Math.round(qty * unitPriceUsd * 100) / 100;
     subtotalUsd += lineTotalUsd;
+    const unitPriceDzd = isDzdLine ? Math.max(0, Number(it.unitPriceDzd)) : 0;
+    const lineTotalDzd = Math.round(qty * unitPriceDzd * 100) / 100;
+    subtotalDzd += lineTotalDzd;
     return {
       productId: it.productId || undefined,
       nameAr: String(it.nameAr || it.nameEn || 'صنف').trim(),
@@ -110,11 +115,13 @@ app.post('/api/bizflow/quotes', (req, res) => {
       qty,
       unitPriceUsd,
       lineTotalUsd,
+      ...(isDzdLine ? { unitPriceDzd, lineTotalDzd } : {}),
     };
   });
 
   const tvaPct = Math.min(35, Math.max(0, Number(req.body.tvaPct ?? tenant.tvaRate ?? 19)));
   const totalUsd = Math.round(subtotalUsd * (1 + tvaPct / 100) * 100) / 100;
+  const totalDzd = Math.round(subtotalDzd * (1 + tvaPct / 100) * 100) / 100;
   const validUntil =
     String(req.body.validUntil || '').trim() ||
     new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10);
@@ -128,9 +135,11 @@ app.post('/api/bizflow/quotes', (req, res) => {
     clientName,
     verticalType: VALID_SHOP_VERTICALS.includes(req.body.verticalType) ? req.body.verticalType : tenant.shopVertical || 'grocery',
     items,
+    currency: subtotalDzd > 0 && subtotalUsd <= 0 ? 'DZD' : 'USD',
     subtotalUsd: Math.round(subtotalUsd * 100) / 100,
     tvaPct,
     totalUsd,
+    ...(subtotalDzd > 0 ? { subtotalDzd: Math.round(subtotalDzd * 100) / 100, totalDzd } : {}),
     status: ['draft', 'sent', 'accepted', 'rejected'].includes(req.body.status) ? req.body.status : 'draft',
     validUntil,
     notes: String(req.body.notes || '').trim(),
@@ -203,6 +212,11 @@ app.post('/api/bizflow/quotes/:id/convert', (req, res) => {
       unitPriceUsd: it.unitPriceUsd,
       costPriceUsd: prod ? Number(prod.costPriceUsd || 0) : Math.round(it.unitPriceUsd * 0.6),
       lineTotalUsd: it.lineTotalUsd,
+      ...(Number(it.unitPriceDzd) > 0 ? {
+        unitPriceDzd: it.unitPriceDzd,
+        costPriceDzd: prod ? Number(prod.costPriceDzd || 0) : 0,
+        lineTotalDzd: it.lineTotalDzd,
+      } : {}),
       variantNote: prod ? [prod.variantSize, prod.variantColor].filter(Boolean).join(' / ') : '',
     };
   });
@@ -233,6 +247,12 @@ app.post('/api/bizflow/quotes/:id/convert', (req, res) => {
     tvaAmountUsd: Math.round((quote.totalUsd - quote.subtotalUsd) * 100) / 100,
     totalUsd: quote.totalUsd,
     profitUsd: Math.round((quote.subtotalUsd - totalCost) * 100) / 100,
+    ...(Number(quote.totalDzd) > 0 ? {
+      currency: 'DZD', subtotalDzd: quote.subtotalDzd,
+      tvaAmountDzd: Math.round((quote.totalDzd - quote.subtotalDzd) * 100) / 100,
+      totalDzd: quote.totalDzd,
+      profitDzd: Math.round((quote.subtotalDzd - saleItems.reduce((acc, l) => acc + Number(l.costPriceDzd || 0) * l.qty, 0)) * 100) / 100,
+    } : {}),
     customerName: quote.clientName,
     paymentMethod,
     storeNameAr: settings.storeNameAr || settings.brandNameAr,
@@ -301,14 +321,17 @@ app.post('/api/bizflow/purchases', (req, res) => {
   const prod = store.retailProducts.find((p) => p.id === productId);
   if (!assertSameTenantOrHq(req, res, authCtx, prod)) return;
 
-  const unitCostUsd = Math.max(0.1, Number(req.body.unitCostUsd) || Number(prod.costPriceUsd) || 10);
+  const isDzdPurchase = Number(req.body.unitCostDzd) > 0;
+  const unitCostUsd = isDzdPurchase ? 0 : Math.max(0.1, Number(req.body.unitCostUsd) || Number(prod.costPriceUsd) || 10);
   const totalCostUsd = Math.round(unitCostUsd * qty * 100) / 100;
+  const unitCostDzd = isDzdPurchase ? Math.max(0, Number(req.body.unitCostDzd)) : 0;
+  const totalCostDzd = Math.round(unitCostDzd * qty * 100) / 100;
   const tvaPct = Math.min(35, Math.max(0, Number(req.body.tvaPct ?? 19)));
 
   // Restock inventory & update latest unit cost
   const prevStock = Number(prod.stock || 0);
   prod.stock = Math.round((prevStock + qty) * 1000) / 1000;
-  prod.costPriceUsd = unitCostUsd;
+  if (isDzdPurchase) prod.costPriceDzd = unitCostDzd; else prod.costPriceUsd = unitCostUsd;
   recordStockMovement(store, {
     tenantId: tenant.id,
     product: prod,
@@ -319,6 +342,7 @@ app.post('/api/bizflow/purchases', (req, res) => {
     branchId: req.body.branchId || undefined,
     reason: `تزويد مخزون بموجب فاتورة شراء من ${supplierName}`,
     unitCostUsd,
+    unitCostDzd: isDzdPurchase ? unitCostDzd : undefined,
     createdBy: authCtx.user.fullName,
   });
 
@@ -333,8 +357,10 @@ app.post('/api/bizflow/purchases', (req, res) => {
     productNameAr: prod.nameAr,
     productNameEn: prod.nameEn,
     qty,
+    currency: isDzdPurchase ? 'DZD' : 'USD',
     unitCostUsd,
     totalCostUsd,
+    ...(isDzdPurchase ? { unitCostDzd, totalCostDzd } : {}),
     tvaPct,
     verticalType: prod.verticalType || tenant.shopVertical || 'grocery',
     createdAt: new Date().toISOString().slice(0, 10),
@@ -386,8 +412,9 @@ app.post('/api/bizflow/installments', (req, res) => {
 
   const clientName = String(req.body.clientName || '').trim();
   const productNameAr = String(req.body.productNameAr || req.body.titleAr || '').trim();
+  const totalAmountDzd = Number(req.body.totalAmountDzd) || 0;
   const totalAmountUsd = Math.max(1, Number(req.body.totalAmountUsd) || 0);
-  if (!clientName || !productNameAr || !totalAmountUsd) {
+  if (!clientName || !productNameAr || (!totalAmountDzd && !totalAmountUsd)) {
     return res.status(400).json({ error: 'اسم العميل، وصف السلعة والمبلغ الإجمالي مطلوبة لعقد التقسيط' });
   }
 
@@ -433,6 +460,8 @@ app.post('/api/bizflow/installments', (req, res) => {
     verticalType: req.body.verticalType || tenant.shopVertical || 'wholesale',
     totalAmountUsd,
     downPaymentUsd: Number(req.body.downPaymentUsd) || 0,
+    totalAmountDzd,
+    downPaymentDzd: Number(req.body.downPaymentDzd) || 0,
     installmentsCount: Number(req.body.installmentsCount) || 3,
     firstDueDate: req.body.firstDueDate,
     notes: req.body.notes,
@@ -441,6 +470,9 @@ app.post('/api/bizflow/installments', (req, res) => {
   if (linkedClient && plan.remainingUsd > 0) {
     linkedClient.creditBalanceUsd = Math.round((Number(linkedClient.creditBalanceUsd || 0) + plan.remainingUsd) * 100) / 100;
   }
+  if (linkedClient && Number(plan.remainingDzd) > 0) {
+    linkedClient.creditBalanceDzd = Math.round((Number(linkedClient.creditBalanceDzd || 0) + plan.remainingDzd) * 100) / 100;
+  }
 
   recordAudit(store, {
     organizationId: tenant.id,
@@ -448,7 +480,9 @@ app.post('/api/bizflow/installments', (req, res) => {
     action: 'bizflow.installment_created',
     entity: 'installment',
     entityId: plan.id,
-    summaryAr: `إنشاء عقد تقسيط (${plan.planNo}) للعميل \"${plan.clientName}\" — الإجمالي ${plan.totalAmountUsd}$ والمتبقي ${plan.remainingUsd}$`,
+    summaryAr: plan.currency === 'DZD'
+      ? `إنشاء عقد تقسيط (${plan.planNo}) للعميل \"${plan.clientName}\" — الإجمالي ${plan.totalAmountDzd} دج والمتبقي ${plan.remainingDzd} دج`
+      : `إنشاء عقد تقسيط (${plan.planNo}) للعميل \"${plan.clientName}\" — الإجمالي ${plan.totalAmountUsd}$ والمتبقي ${plan.remainingUsd}$`,
     summaryFr: `Plan de paiement créé (${plan.planNo}) pour \"${plan.clientName}\" — Reste ${plan.remainingUsd}$`,
     summaryEn: `Created installment plan (${plan.planNo}) for \"${plan.clientName}\" — Remaining $${plan.remainingUsd}`,
     ip: getClientIp(req),
@@ -475,21 +509,29 @@ app.post('/api/bizflow/installments/:id/pay', (req, res) => {
   const plan = (store.bizflowInstallments || []).find((i) => i.id === req.params.id);
   if (!assertSameTenantOrHq(req, res, authCtx, plan)) return;
 
-  if (plan.status === 'completed' || Number(plan.remainingUsd) <= 0) {
+  const isDzdPlan = plan.currency === 'DZD' || Number(plan.remainingDzd) > 0;
+  const remainingBefore = isDzdPlan ? Number(plan.remainingDzd || 0) : Number(plan.remainingUsd || 0);
+  if (plan.status === 'completed' || remainingBefore <= 0) {
     return res.status(400).json({ error: 'تم تسديد كامل هذا العقد بالفعل ✓' });
   }
 
-  const requestedAmount = Math.max(0.1, Number(req.body.amountUsd) || Number(plan.installmentAmountUsd) || 0);
-  const appliedAmount = Math.min(Number(plan.remainingUsd), Math.round(requestedAmount * 100) / 100);
+  const requestedAmount = Math.max(0.1, Number(isDzdPlan ? req.body.amountDzd : req.body.amountUsd)
+    || Number(isDzdPlan ? plan.installmentAmountDzd : plan.installmentAmountUsd) || 0);
+  const appliedAmount = Math.min(remainingBefore, Math.round(requestedAmount * 100) / 100);
   const method = ['cash', 'cib', 'edahabia', 'card'].includes(req.body.method) ? req.body.method : 'cash';
 
-  plan.paidAmountUsd = Math.round((Number(plan.paidAmountUsd || 0) + appliedAmount) * 100) / 100;
-  plan.remainingUsd = Math.max(0, Math.round((Number(plan.remainingUsd || 0) - appliedAmount) * 100) / 100);
+  if (isDzdPlan) {
+    plan.paidAmountDzd = Math.round((Number(plan.paidAmountDzd || 0) + appliedAmount) * 100) / 100;
+    plan.remainingDzd = Math.max(0, Math.round((Number(plan.remainingDzd || 0) - appliedAmount) * 100) / 100);
+  } else {
+    plan.paidAmountUsd = Math.round((Number(plan.paidAmountUsd || 0) + appliedAmount) * 100) / 100;
+    plan.remainingUsd = Math.max(0, Math.round((Number(plan.remainingUsd || 0) - appliedAmount) * 100) / 100);
+  }
   plan.paidInstallmentsCount = Number(plan.paidInstallmentsCount || 0) + 1;
 
   const payRec = {
     id: `ip-${Date.now()}`,
-    amountUsd: appliedAmount,
+    ...(isDzdPlan ? { amountDzd: appliedAmount } : { amountUsd: appliedAmount }),
     method,
     paidAt: new Date().toISOString().slice(0, 10),
     note: String(req.body.note || `دفعة رقم ${plan.paidInstallmentsCount}`).trim(),
@@ -497,8 +539,9 @@ app.post('/api/bizflow/installments/:id/pay', (req, res) => {
   plan.paymentHistory = Array.isArray(plan.paymentHistory) ? [...plan.paymentHistory, payRec] : [payRec];
 
   // Advance due date by 30 days unless completed
-  if (plan.remainingUsd <= 0.009) {
-    plan.remainingUsd = 0;
+  const remainingAfter = isDzdPlan ? Number(plan.remainingDzd || 0) : Number(plan.remainingUsd || 0);
+  if (remainingAfter <= 0.009) {
+    if (isDzdPlan) plan.remainingDzd = 0; else plan.remainingUsd = 0;
     plan.status = 'completed';
   } else {
     plan.status = 'active';
@@ -508,7 +551,9 @@ app.post('/api/bizflow/installments/:id/pay', (req, res) => {
   // Sync CRM client credit balance downward
   if (plan.clientId) {
     const cl = store.clients.find((c) => c.id === plan.clientId && c.tenantId === tenant.id);
-    if (cl) {
+    if (cl && isDzdPlan) {
+      cl.creditBalanceDzd = Math.max(0, Math.round((Number(cl.creditBalanceDzd || 0) - appliedAmount) * 100) / 100);
+    } else if (cl) {
       cl.creditBalanceUsd = Math.max(0, Math.round((Number(cl.creditBalanceUsd || 0) - appliedAmount) * 100) / 100);
     }
   }
@@ -519,7 +564,9 @@ app.post('/api/bizflow/installments/:id/pay', (req, res) => {
     action: 'bizflow.installment_paid',
     entity: 'installment',
     entityId: plan.id,
-    summaryAr: `تحصيل دفعة تقسيط (${plan.planNo}) بقيمة ${appliedAmount}$ (${method}) — المتبقي ${plan.remainingUsd}$`,
+    summaryAr: isDzdPlan
+      ? `تحصيل دفعة تقسيط (${plan.planNo}) بقيمة ${appliedAmount} دج (${method}) — المتبقي ${plan.remainingDzd} دج`
+      : `تحصيل دفعة تقسيط (${plan.planNo}) بقيمة ${appliedAmount}$ (${method}) — المتبقي ${plan.remainingUsd}$`,
     summaryFr: `Versement reçu (${plan.planNo}) : ${appliedAmount}$ — Reste ${plan.remainingUsd}$`,
     summaryEn: `Collected installment payment (${plan.planNo}): $${appliedAmount} — Remaining $${plan.remainingUsd}`,
     ip: getClientIp(req),
@@ -589,9 +636,15 @@ app.post('/api/bizflow/repairs', (req, res) => {
     deviceModel,
     imei: String(req.body.imei || '').trim(),
     faultDescription,
-    repairCostUsd: Math.max(0, Number(req.body.repairCostUsd) || 25),
-    partsCostUsd: Math.max(0, Number(req.body.partsCostUsd) || 0),
-    advanceDepositUsd: Math.max(0, Number(req.body.advanceDepositUsd) || 0),
+    currency: Number(req.body.repairCostDzd) > 0 ? 'DZD' : 'USD',
+    repairCostUsd: Number(req.body.repairCostDzd) > 0 ? 0 : Math.max(0, Number(req.body.repairCostUsd) || 25),
+    partsCostUsd: Number(req.body.repairCostDzd) > 0 ? 0 : Math.max(0, Number(req.body.partsCostUsd) || 0),
+    advanceDepositUsd: Number(req.body.repairCostDzd) > 0 ? 0 : Math.max(0, Number(req.body.advanceDepositUsd) || 0),
+    ...(Number(req.body.repairCostDzd) > 0 ? {
+      repairCostDzd: Math.max(0, Number(req.body.repairCostDzd) || 0),
+      partsCostDzd: Math.max(0, Number(req.body.partsCostDzd) || 0),
+      advanceDepositDzd: Math.max(0, Number(req.body.advanceDepositDzd) || 0),
+    } : {}),
     warrantyDays: Math.max(0, Number(req.body.warrantyDays) || 30),
     technicianName: String(req.body.technicianName || 'فني الصيانة').trim(),
     status: 'received',
@@ -638,6 +691,9 @@ app.patch('/api/bizflow/repairs/:id', (req, res) => {
   const prevStatus = repair.status;
   if (req.body.status && validStatuses.includes(req.body.status)) repair.status = req.body.status;
   if (req.body.technicianName !== undefined) repair.technicianName = String(req.body.technicianName).trim();
+  if (req.body.repairCostDzd !== undefined) { repair.repairCostDzd = Math.max(0, Number(req.body.repairCostDzd)); repair.currency = 'DZD'; }
+  if (req.body.partsCostDzd !== undefined) repair.partsCostDzd = Math.max(0, Number(req.body.partsCostDzd));
+  if (req.body.advanceDepositDzd !== undefined) repair.advanceDepositDzd = Math.max(0, Number(req.body.advanceDepositDzd));
   if (req.body.repairCostUsd !== undefined) repair.repairCostUsd = Math.max(0, Number(req.body.repairCostUsd));
   if (req.body.partsCostUsd !== undefined) repair.partsCostUsd = Math.max(0, Number(req.body.partsCostUsd));
   if (req.body.advanceDepositUsd !== undefined) repair.advanceDepositUsd = Math.max(0, Number(req.body.advanceDepositUsd));
@@ -648,7 +704,10 @@ app.patch('/api/bizflow/repairs/:id', (req, res) => {
   let generatedSale = null;
   if (repair.status === 'delivered' && prevStatus !== 'delivered') {
     repair.deliveredAt = new Date().toISOString().slice(0, 10);
-    const netDue = Math.max(0, Math.round((Number(repair.repairCostUsd || 0) - Number(repair.advanceDepositUsd || 0)) * 100) / 100);
+    const isDzdRepair = repair.currency === 'DZD' || Number(repair.repairCostDzd) > 0;
+    const netDue = isDzdRepair
+      ? Math.max(0, Math.round((Number(repair.repairCostDzd || 0) - Number(repair.advanceDepositDzd || 0)) * 100) / 100)
+      : Math.max(0, Math.round((Number(repair.repairCostUsd || 0) - Number(repair.advanceDepositUsd || 0)) * 100) / 100);
     if (req.body.billOnDeliver !== false && netDue > 0 && !repair.deliveredInvoiceNo) {
       const invoiceNo = `FAC-REP-${Math.floor(100 + Math.random() * 899)}`;
       repair.deliveredInvoiceNo = invoiceNo;
@@ -671,20 +730,25 @@ app.patch('/api/bizflow/repairs/:id', (req, res) => {
             nameEn: `Repair ${repair.deviceModel}`,
             qty: 1,
             unit: 'خدمة',
-            unitPriceUsd: netDue,
-            costPriceUsd: Number(repair.partsCostUsd || 0),
-            lineTotalUsd: netDue,
+            unitPriceUsd: isDzdRepair ? 0 : netDue,
+            costPriceUsd: isDzdRepair ? 0 : Number(repair.partsCostUsd || 0),
+            lineTotalUsd: isDzdRepair ? 0 : netDue,
+            ...(isDzdRepair ? { unitPriceDzd: netDue, costPriceDzd: Number(repair.partsCostDzd || 0), lineTotalDzd: netDue } : {}),
             variantNote: repair.imei ? `IMEI: ${repair.imei}` : '',
           },
         ],
         qty: 1,
-        unitPriceUsd: netDue,
-        subtotalUsd: netDue,
+        unitPriceUsd: isDzdRepair ? 0 : netDue,
+        subtotalUsd: isDzdRepair ? 0 : netDue,
         discountPct: 0,
         tvaPct: 0,
         tvaAmountUsd: 0,
-        totalUsd: netDue,
-        profitUsd: Math.round((netDue - Number(repair.partsCostUsd || 0)) * 100) / 100,
+        totalUsd: isDzdRepair ? 0 : netDue,
+        profitUsd: isDzdRepair ? 0 : Math.round((netDue - Number(repair.partsCostUsd || 0)) * 100) / 100,
+        ...(isDzdRepair ? {
+          currency: 'DZD', unitPriceDzd: netDue, subtotalDzd: netDue, tvaAmountDzd: 0,
+          totalDzd: netDue, profitDzd: Math.round((netDue - Number(repair.partsCostDzd || 0)) * 100) / 100,
+        } : {}),
         customerName: repair.clientName,
         paymentMethod: ['cash', 'cib', 'edahabia', 'card'].includes(req.body.paymentMethod) ? req.body.paymentMethod : 'cash',
         storeNameAr: settings.storeNameAr || settings.brandNameAr,
@@ -776,6 +840,13 @@ app.get('/api/bizflow/inventory-summary', (req, res) => {
     products.reduce((a, p) => a + Number(p.wholesalePriceUsd || p.sellPriceUsd || 0) * Number(p.stock || 0), 0) * 100
   ) / 100;
 
+  // DZD-native inventory values (legacy USD products contribute 0 here —
+  // never converted at an invented rate).
+  const inventoryCostValueDzd = Math.round(products.reduce((a, p) => a + Number(p.costPriceDzd || 0) * Number(p.stock || 0), 0) * 100) / 100;
+  const inventoryRetailValueDzd = Math.round(products.reduce((a, p) => a + Number(p.sellPriceDzd || 0) * Number(p.stock || 0), 0) * 100) / 100;
+  const inventoryWholesaleValueDzd = Math.round(
+    products.reduce((a, p) => a + Number(p.wholesalePriceDzd || p.sellPriceDzd || 0) * Number(p.stock || 0), 0) * 100
+  ) / 100;
   const lowStockItems = products.filter((p) => Number(p.stock || 0) <= Number(p.minStockAlert || 5));
   const outOfStockItems = products.filter((p) => Number(p.stock || 0) <= 0);
 
@@ -810,6 +881,9 @@ app.get('/api/bizflow/inventory-summary', (req, res) => {
     inventoryCostValueUsd,
     inventoryRetailValueUsd,
     inventoryWholesaleValueUsd,
+    inventoryCostValueDzd,
+    inventoryRetailValueDzd,
+    inventoryWholesaleValueDzd,
     totalSkus: products.length,
     lowStockCount: lowStockItems.length,
     outOfStockCount: outOfStockItems.length,
@@ -847,6 +921,9 @@ app.post('/api/bizflow/inventory-movements', (req, res) => {
     nextStock = Math.round((prevStock + qty) * 1000) / 1000;
     if (req.body.unitCostUsd !== undefined && Number(req.body.unitCostUsd) > 0) {
       prod.costPriceUsd = Number(req.body.unitCostUsd);
+    }
+    if (req.body.unitCostDzd !== undefined && Number(req.body.unitCostDzd) > 0) {
+      prod.costPriceDzd = Number(req.body.unitCostDzd);
     }
     const brId = req.body.branchId || (store.branches || []).find((b) => b.organizationId === tenant.id)?.id;
     if (brId) {
@@ -906,6 +983,7 @@ app.post('/api/bizflow/inventory-movements', (req, res) => {
     toBranchId: req.body.toBranchId || undefined,
     reason: reason || (type === 'transfer' ? 'تحويل مخزني بين الفروع' : type === 'adjustment' ? 'تسوية جرد مباشرة' : type === 'in' ? 'إدخال مخزون' : 'إخراج مخزون'),
     unitCostUsd: prod.costPriceUsd,
+    unitCostDzd: prod.costPriceDzd,
     createdBy: authCtx.user.fullName,
   });
 
