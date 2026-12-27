@@ -40,8 +40,8 @@ console.log('\n3. Real data + screenshot honesty');
 assert(view.includes('api.getStorefrontPrograms()') && view.includes('api.getStorefrontSettings()'), 'live catalog + settings are the only data source');
 assert(!view.includes('18000') && !view.includes('35000'), 'no hardcoded model prices');
 for (const shot of ['phonepro', 'smartstore', 'quincaillerie', 'clinicpro']) {
-  assert(existsSync(`public/store-shots/${shot}.png`), `real screenshot shipped: ${shot}.png`);
-  assert(view.includes(`/store-shots/${shot}.png`), `screenshot mapped to its own program: ${shot}`);
+  assert(existsSync(`public/store-shots/${shot}.webp`), `real screenshot shipped: ${shot}.webp`);
+  assert(view.includes(`/store-shots/${shot}.webp`), `screenshot mapped to its own program: ${shot}`);
 }
 assert(view.includes('sf-shot-fallback'), 'programs without a safe shot get an honest fallback panel');
 assert(view.includes('active.sample') && view.includes('سعر تجريبي'), 'sample prices stay labelled, never presented as final');
