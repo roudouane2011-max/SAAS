@@ -75,6 +75,32 @@ export function registerGamingRoutes(app, ctx) {
     res.json({ ok: true, data: buildGamingOverview(store, authCtx.tenant.id) });
   });
 
+
+  // Daily revenue report — real closed sessions only, no seed figures.
+  app.get('/api/gaming/reports/daily', (req, res) => {
+    const store = readStore();
+    const authCtx = authorizeRequest(req, res, store);
+    if (!authCtx) return;
+    if (!authCtx.token) {
+      return res.status(401).json({ error: 'Video Game Lounge requires an authenticated session (401).' });
+    }
+    const day = String(req.query.day || new Date().toISOString().slice(0, 10));
+    const sessions = (store.gamingSessions || []).filter((x) =>
+      (x.tenantId === authCtx.tenant.id || x.organizationId === authCtx.tenant.id) &&
+      x.status === 'closed' && String(x.closedAt || '').slice(0, 10) === day);
+    const byStation = {};
+    let totalDzd = 0, minutes = 0, extrasDzd = 0;
+    for (const x of sessions) {
+      totalDzd += Number(x.totalDzd) || 0;
+      minutes += Number(x.billableMinutes) || 0;
+      extrasDzd += Number(x.extrasTotalDzd) || 0;
+      const k = x.stationLabel || x.stationId || 'unknown';
+      byStation[k] = byStation[k] || { sessions: 0, totalDzd: 0, minutes: 0 };
+      byStation[k].sessions += 1; byStation[k].totalDzd += Number(x.totalDzd) || 0; byStation[k].minutes += Number(x.billableMinutes) || 0;
+    }
+    res.json({ ok: true, data: { day, closedSessions: sessions.length, totalDzd, extrasDzd, billableMinutes: minutes, byStation } });
+  });
+
   app.post('/api/gaming/stations', (req, res) => {
     const { store, authCtx } = writeGate(req, res);
     if (!authCtx) return;
