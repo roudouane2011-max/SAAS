@@ -17,7 +17,7 @@ export type { MarketBatchRecord, MarketPromotionRecord, MarketSupplierRecord } f
 export type { AiSupplierInvoiceRecord, SchoolImportBatchRecord, SchoolTuitionFeeRecord, SupplierProductAliasRecord } from './types/school-pro';
 export type { LaunchCenterResult, LaunchPilotChecklist, LaunchPilotRecord, LaunchPilotSector, LaunchPilotStatus, LaunchPilotSummary, LaunchPreflightResult, LaunchReadinessItem, PilotHealth, PilotOpsEntry, PilotOpsResult } from './types/launch';
 export type { NotificationChannelsStatus, NotificationOutboxRecord, NotificationTemplateInfo } from './types/notifications';
-export type { OfflineLicenseInfo, SyncOperationInput, SyncOperationKind, SyncReceipt, SyncStatusInfo } from './types/sync';
+export type { OfflineLicenseInfo, SyncConflictInfo, SyncDeviceInfo, SyncOperationInput, SyncOperationKind, SyncPullResult, SyncReceipt, SyncStatusInfo } from './types/sync';
 export type { AiAgent, AiEngineeringStatus, AiFinding, AiFindingSeverity, AiFindingStatus, SupportAnswer, SupportCategory, SupportTicket, SupportTicketStatus } from './types/support-ai';
 export type { DesktopActivation, InstallerManifest, MyProgramLicense, OwnerLicenseRow, OwnerLicensingOverview, OwnerPaymentRow, ProgramInvoice, ProgramLicense, StoreProgram, StoreTestimonial, StorefrontPublicSettings } from './types/storefront';
 export type { AiProviderPublicConfig, DevAgentSummary, DevAuditPage, DevCenterOverview, DevProviderSummary, DevSyncRecent, NotifyChannelPublicConfig, NotifyProviderPublicConfig } from './types/providers';

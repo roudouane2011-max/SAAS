@@ -17,7 +17,9 @@ const retry = pushSyncOperations(store, 'org-test', [op], 'test@test');
 check('retry deduped, no double entry', retry[0].deduped === true && store.journalEntries.length === 1);
 const bad = pushSyncOperations(store, 'org-test', [{ clientOpId: 'je-2', kind: 'module.journal.create',
   payload: { lines: [{ account: 'الصندوق', debitDzd: 100 }, { account: 'إيراد', creditDzd: 90 }] } }], 'test@test');
-check('unbalanced refused without mutation', bad[0].status === 'failed' && store.journalEntries.length === 1);
+check('unbalanced refused without mutation, parked as money_conflict for review (Phase 23)',
+  bad[0].status === 'conflict' && bad[0].conflictType === 'money_conflict' && store.journalEntries.length === 1
+  && store.syncConflicts.filter((c) => c.status === 'pending').length === 1);
 let threw = false;
 try { createJournalEntry(store, 'org-test', { lines: [{ account: 'أ', debitDzd: 5, creditDzd: 5 }, { account: 'ب', creditDzd: 5 }] }); } catch { threw = true; }
 check('debit+credit same line refused', threw && store.journalEntries.length === 1);

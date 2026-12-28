@@ -213,8 +213,8 @@ try {
     body: { operations: [{ clientOpId: '8u-sale-huge', kind: 'market_quick_sale', payload: { barcodeOrSku: batch.barcode, qty: stock0 + 100 } }] },
   });
   const recHuge = pushHuge.data?.receipts?.[0] || {};
-  assert(pushHuge.data?.failed === 1 && recHuge.status === 'failed' && /stock|المخزون/i.test(recHuge.error || ''),
-    `Over-stock offline sale rejected softly (${recHuge.error || 'no error'})`);
+  assert(pushHuge.data?.conflicts === 1 && recHuge.status === 'conflict' && recHuge.conflictType === 'stock_conflict' && /stock|المخزون/i.test(recHuge.error || ''),
+    `Over-stock offline sale parked as stock_conflict for review, Phase 23 (${recHuge.error || 'no error'})`);
   assert((await stockNow()) === stock0 - 2, 'Stock unchanged after insufficient-stock rejection');
 
   // 4d. All-failed batch: persisted failed receipts + sync.push_failed audit (NOT push_applied).

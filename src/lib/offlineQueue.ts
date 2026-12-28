@@ -19,6 +19,45 @@ import { assertOfflineQueueAllowed } from './offlineLicense';
 
 export type QueuedOperation = DeviceQueuedOperation;
 
+// Phase 23: stable per-device identity + server cursor, persisted locally.
+// The server tracks this device's cursor; pull only returns newer changes.
+const DEVICE_ID_KEY = 'elgolea_sync_device_id';
+const CURSOR_KEY = 'elgolea_sync_cursor';
+
+export function syncDeviceId(): string {
+  try {
+    let id = localStorage.getItem(DEVICE_ID_KEY);
+    if (!id) {
+      id = `dev-${Date.now().toString(36)}-${Math.floor(100000 + Math.random() * 899999)}`;
+      localStorage.setItem(DEVICE_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    return 'dev-ephemeral';
+  }
+}
+
+export function syncCursor(): number {
+  try {
+    return Number(localStorage.getItem(CURSOR_KEY) || 0) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveSyncCursor(cursor: number) {
+  try {
+    localStorage.setItem(CURSOR_KEY, String(cursor));
+  } catch { /* cursor re-derives from server device record */ }
+}
+
+/** Pull applied changes after this device's cursor; advances the cursor. */
+export async function pullSyncChanges(): Promise<{ changes: number; pendingConflicts: number }> {
+  const res = await api.pullSyncChanges(syncDeviceId(), syncCursor());
+  saveSyncCursor(res.nextCursor);
+  return { changes: res.changes.filter((c) => !c.own).length, pendingConflicts: res.pendingConflicts };
+}
+
 export async function enqueueOfflineOperation(
   kind: SyncOperationInput['kind'],
   payload: Record<string, unknown>
@@ -58,31 +97,42 @@ export interface FlushResult {
   pushed: number;
   applied: number;
   duplicates: number;
+  conflicts: number;
   failed: number;
   remaining: number;
+  pendingConflicts?: number;
   error?: string;
 }
 
 /** Pushes all pending operations (max 50/batch) and clears terminal ones locally. */
 export async function flushOfflineQueue(): Promise<FlushResult> {
   const pending = await pendingOfflineOperations();
-  if (pending.length === 0) return { pushed: 0, applied: 0, duplicates: 0, failed: 0, remaining: 0 };
+  if (pending.length === 0) return { pushed: 0, applied: 0, duplicates: 0, conflicts: 0, failed: 0, remaining: 0 };
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return { pushed: 0, applied: 0, duplicates: 0, failed: 0, remaining: pending.length, error: 'offline' };
+    return { pushed: 0, applied: 0, duplicates: 0, conflicts: 0, failed: 0, remaining: pending.length, error: 'offline' };
   }
   try {
     const batch = pending.slice(0, 50);
     const res = await api.pushSyncOperations(
-      batch.map((o) => ({ clientOpId: o.clientOpId, kind: o.kind, payload: o.payload, source: o.source }))
+      batch.map((o) => ({ clientOpId: o.clientOpId, kind: o.kind, payload: o.payload, source: o.source })),
+      syncDeviceId()
     );
     const terminalIds = batch.map((o) => o.clientOpId);
     await removeOfflineOperations(terminalIds);
+    // Advance this device's cursor past everything the server has applied.
+    let pendingConflicts = res.conflicts;
+    try {
+      const pulled = await pullSyncChanges();
+      pendingConflicts = pulled.pendingConflicts;
+    } catch { /* pull is best-effort; cursor re-syncs next flush */ }
     return {
       pushed: batch.length,
       applied: res.applied,
       duplicates: res.duplicates,
+      conflicts: res.conflicts,
       failed: res.failed,
       remaining: pending.length - batch.length,
+      pendingConflicts,
     };
   } catch (err) {
     // Not authenticated / network down: keep the queue intact for the next attempt.
@@ -90,6 +140,7 @@ export async function flushOfflineQueue(): Promise<FlushResult> {
       pushed: 0,
       applied: 0,
       duplicates: 0,
+      conflicts: 0,
       failed: 0,
       remaining: pending.length,
       error: err instanceof Error ? err.message : 'sync failed',
