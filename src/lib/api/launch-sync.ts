@@ -1,6 +1,6 @@
 // Wave 12C — launch-sync API methods, split verbatim from the former api.ts monolith (ADR-046).
 import { buildHeaders, handleJson, reqJson } from './core';
-import type { AppState, LaunchCenterResult, LaunchPilotRecord, LaunchPilotSummary, LaunchPreflightResult, PilotOpsResult, NotificationChannelsStatus, NotificationOutboxRecord, OfflineLicenseInfo, NotificationTemplateInfo, SyncOperationInput, SyncReceipt, SyncStatusInfo } from '../../types';
+import type { AppState, LaunchCenterResult, LaunchPilotRecord, LaunchPilotSummary, LaunchPreflightResult, PilotOpsResult, NotificationChannelsStatus, NotificationOutboxRecord, OfflineLicenseInfo, NotificationTemplateInfo, SyncConflictInfo, SyncOperationInput, SyncPullResult, SyncReceipt, SyncStatusInfo } from '../../types';
 
 export const launchSyncApi = {
 getLaunchCenter: () =>
@@ -76,11 +76,25 @@ getLaunchCenter: () =>
     reqJson<{ ok: boolean; suppression: Record<string, unknown> }>('/api/notifications/opt-out', payload),
 
   // Phase 8A: Offline-First Sync Engine
-  pushSyncOperations: (operations: SyncOperationInput[]) =>
-    reqJson<{ ok: boolean; receipts: SyncReceipt[]; applied: number; duplicates: number; failed: number; state: AppState }>(
+  pushSyncOperations: (operations: SyncOperationInput[], deviceId?: string) =>
+    reqJson<{ ok: boolean; receipts: SyncReceipt[]; applied: number; duplicates: number; conflicts: number; failed: number; serverCursor: number; state: AppState }>(
       '/api/sync/push',
-      { operations }
+      { operations, deviceId }
     ),
+
+  // Phase 23: per-device cursor pull + conflict review queue.
+  pullSyncChanges: (deviceId: string, since?: number) =>
+    fetch(`/api/sync/pull?deviceId=${encodeURIComponent(deviceId)}${since !== undefined ? `&since=${since}` : ''}`, { headers: buildHeaders() }).then((r) =>
+      handleJson<SyncPullResult>(r)
+    ),
+
+  getSyncConflicts: () =>
+    fetch('/api/sync/conflicts', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; conflicts: SyncConflictInfo[] }>(r)
+    ),
+
+  resolveSyncConflict: (id: string, action: 'retry' | 'discard') =>
+    reqJson<{ ok: boolean; conflict: SyncConflictInfo }>(`/api/sync/conflicts/${encodeURIComponent(id)}/resolve`, { action }),
 
   getSyncStatus: () =>
     fetch('/api/sync/status', { headers: buildHeaders() }).then((r) =>

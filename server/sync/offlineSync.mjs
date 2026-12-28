@@ -32,7 +32,116 @@ export function sanitizeSyncSource(raw) {
 
 export function ensureSyncStore(store) {
   store.syncReceipts = Array.isArray(store.syncReceipts) ? store.syncReceipts : [];
+  store.syncDevices = Array.isArray(store.syncDevices) ? store.syncDevices : [];
+  store.syncConflicts = Array.isArray(store.syncConflicts) ? store.syncConflicts : [];
+  if (!Number.isFinite(store.syncSeq)) {
+    store.syncSeq = store.syncReceipts.reduce((m, r) => Math.max(m, Number(r.seq) || 0), 0);
+  }
   return store.syncReceipts;
+}
+
+// --- Phase 23: per-device cursor + server-decided conflict review ---------
+// Each device registers a stable deviceId; every receipt gets a monotonic
+// server seq. Pull returns applied changes after the device cursor and
+// advances it — a device never re-downloads what it already saw, and its
+// own pushes are echoed back only as cursor advancement, not re-applied.
+// Money/stock conflicts are NOT silently overwritten and NOT dropped: the
+// server parks them in a review queue (status 'conflict') for a human to
+// retry (after fixing stock/balance) or discard, fully audited.
+
+export function sanitizeDeviceId(raw) {
+  const v = String(raw || '').trim();
+  return /^[A-Za-z0-9._-]{3,80}$/.test(v) ? v : null;
+}
+
+export function touchSyncDevice(store, tenantId, deviceId, source) {
+  ensureSyncStore(store);
+  const id = sanitizeDeviceId(deviceId);
+  if (!id) return null;
+  let dev = store.syncDevices.find((d) => d.tenantId === tenantId && d.deviceId === id);
+  if (!dev) {
+    dev = {
+      tenantId, deviceId: id, source: sanitizeSyncSource(source),
+      cursor: 0, pushes: 0, pulls: 0,
+      firstSeenAt: new Date().toISOString(), lastSeenAt: new Date().toISOString(),
+    };
+    store.syncDevices.unshift(dev);
+  }
+  dev.lastSeenAt = new Date().toISOString();
+  if (source) dev.source = sanitizeSyncSource(source);
+  return dev;
+}
+
+const CONFLICT_PATTERNS = [
+  { type: 'stock_conflict', re: /المخزون غير كافٍ/ },
+  { type: 'money_conflict', re: /قيد غير متوازن/ },
+];
+
+export function classifySyncConflict(error) {
+  const msg = String(error || '');
+  const hit = CONFLICT_PATTERNS.find((p) => p.re.test(msg));
+  return hit ? hit.type : null;
+}
+
+export function pullSyncChanges(store, tenantId, { deviceId, since, source } = {}) {
+  ensureSyncStore(store);
+  const dev = touchSyncDevice(store, tenantId, deviceId, source);
+  const from = Number.isFinite(Number(since)) && Number(since) >= 0
+    ? Number(since)
+    : (dev ? dev.cursor : 0);
+  const changes = store.syncReceipts
+    .filter((r) => r.tenantId === tenantId && Number(r.seq) > from && r.status === 'applied')
+    .sort((a, b) => Number(a.seq) - Number(b.seq))
+    .slice(0, 200)
+    .map((r) => ({
+      seq: r.seq, clientOpId: r.clientOpId, kind: r.kind, deviceId: r.deviceId || null,
+      refId: r.refId, refNo: r.refNo, totalDzd: r.totalDzd, appliedAt: r.appliedAt,
+      own: dev ? r.deviceId === dev.deviceId : false,
+    }));
+  const nextCursor = changes.length ? changes[changes.length - 1].seq : Math.max(from, store.syncSeq || 0);
+  if (dev) { dev.cursor = nextCursor; dev.pulls += 1; }
+  const pendingConflicts = store.syncConflicts
+    .filter((c) => c.tenantId === tenantId && c.status === 'pending').length;
+  return { deviceId: dev?.deviceId || null, since: from, nextCursor, changes, pendingConflicts };
+}
+
+export function listSyncConflicts(store, tenantId, status = 'pending') {
+  ensureSyncStore(store);
+  return store.syncConflicts.filter(
+    (c) => c.tenantId === tenantId && (status === 'all' || c.status === status),
+  );
+}
+
+export function resolveSyncConflict(store, tenantId, conflictId, action, resolvedBy = 'system') {
+  ensureSyncStore(store);
+  const conflict = store.syncConflicts.find((c) => c.tenantId === tenantId && c.id === conflictId);
+  if (!conflict) return { error: 'conflict not found', httpStatus: 404 };
+  if (conflict.status !== 'pending') return { error: `conflict already ${conflict.status}`, httpStatus: 409 };
+  if (action === 'discard') {
+    conflict.status = 'discarded';
+    conflict.resolvedBy = resolvedBy;
+    conflict.resolvedAt = new Date().toISOString();
+    return { conflict };
+  }
+  if (action === 'retry') {
+    const retryOpId = `${conflict.clientOpId}:retry:${conflict.id}`;
+    const receipts = pushSyncOperations(store, tenantId, [{
+      clientOpId: retryOpId, kind: conflict.kind, payload: conflict.payload,
+      source: conflict.source, deviceId: conflict.deviceId,
+    }], resolvedBy);
+    const receipt = receipts[0];
+    if (receipt.status === 'applied' || receipt.deduped) {
+      conflict.status = 'resolved';
+      conflict.resolvedBy = resolvedBy;
+      conflict.resolvedAt = new Date().toISOString();
+      conflict.resolutionRefNo = receipt.refNo || null;
+    } else {
+      conflict.lastRetryError = receipt.error || 'retry failed';
+      conflict.lastRetryAt = new Date().toISOString();
+    }
+    return { conflict, receipt };
+  }
+  return { error: 'action must be retry or discard', httpStatus: 400 };
 }
 
 /**
@@ -179,8 +288,10 @@ export function applySchoolTuition(store, tenantId, payload = {}) {
  * Each operation: { clientOpId, kind, payload }
  * Returns receipts aligned with input order.
  */
-export function pushSyncOperations(store, tenantId, operations, createdBy = 'system') {
+export function pushSyncOperations(store, tenantId, operations, createdBy = 'system', opts = {}) {
   ensureSyncStore(store);
+  const batchDevice = touchSyncDevice(store, tenantId, opts.deviceId, opts.source);
+  if (batchDevice) batchDevice.pushes += 1;
   const receipts = [];
 
   for (const op of operations) {
@@ -211,10 +322,12 @@ export function pushSyncOperations(store, tenantId, operations, createdBy = 'sys
 
     const receipt = {
       id: `sync-${Date.now()}-${Math.floor(100 + Math.random() * 899)}-${receipts.length}`,
+      seq: ++store.syncSeq,
       tenantId,
       clientOpId,
       kind,
       source,
+      deviceId: sanitizeDeviceId(op?.deviceId) || batchDevice?.deviceId || null,
       status: 'failed',
       refId: null,
       refNo: null,
@@ -287,6 +400,27 @@ export function pushSyncOperations(store, tenantId, operations, createdBy = 'sys
       }
     }
 
+    // Server-decided conflict: park money/stock clashes for human review
+    // instead of dropping them or silently overwriting server state.
+    if (receipt.status === 'failed' && receipt.error && !clientOpId.includes(':retry:')) {
+      const conflictType = classifySyncConflict(receipt.error);
+      if (conflictType) {
+        receipt.status = 'conflict';
+        const conflict = {
+          id: `conf-${Date.now()}-${Math.floor(100 + Math.random() * 899)}-${store.syncConflicts.length}`,
+          tenantId, clientOpId, kind, source,
+          deviceId: receipt.deviceId, type: conflictType,
+          reason: receipt.error, payload,
+          status: 'pending', createdBy,
+          createdAt: new Date().toISOString(),
+          resolvedBy: null, resolvedAt: null,
+        };
+        store.syncConflicts.unshift(conflict);
+        receipt.conflictId = conflict.id;
+        receipt.conflictType = conflictType;
+      }
+    }
+
     store.syncReceipts.unshift(receipt);
     receipts.push(receipt);
   }
@@ -304,8 +438,12 @@ export function getSyncStatus(store, tenantId) {
   }
   return {
     bySource,
+    serverCursor: store.syncSeq || 0,
+    devices: store.syncDevices.filter((d) => d.tenantId === tenantId),
+    pendingConflicts: store.syncConflicts.filter((c) => c.tenantId === tenantId && c.status === 'pending').length,
     totalReceipts: mine.length,
     applied: mine.filter((r) => r.status === 'applied').length,
+    conflicts: mine.filter((r) => r.status === 'conflict').length,
     failed: mine.filter((r) => r.status === 'failed').length,
     lastSyncAt: mine.length ? mine[0].createdAt : null,
     lastAppliedAt: mine.find((r) => r.appliedAt)?.appliedAt || null,

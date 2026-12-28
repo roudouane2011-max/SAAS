@@ -3,7 +3,7 @@
 import { readStore, writeStore } from '../core/db.mjs';
 import { computeSubscriptionLifecycle } from '../core/rbac.mjs';
 import { recordAudit } from '../core/audit.mjs';
-import { ensureSyncStore, pushSyncOperations, getSyncStatus, SYNC_OPERATION_KINDS } from '../sync/offlineSync.mjs';
+import { ensureSyncStore, pushSyncOperations, getSyncStatus, pullSyncChanges, listSyncConflicts, resolveSyncConflict, SYNC_OPERATION_KINDS } from '../sync/offlineSync.mjs';
 import { issueOfflineLicense } from '../sync/offlineLicense.mjs';
 
 export function registerSyncMobileRoutes(app, ctx) {
@@ -19,9 +19,12 @@ app.post('/api/sync/push', (req, res) => {
   if (operations.length === 0) return res.status(400).json({ error: 'operations array is required (1..50)' });
   if (operations.length > 50) return res.status(400).json({ error: 'operations batch exceeds 50 — split the push' });
   ensureSyncStore(store);
-  const receipts = pushSyncOperations(store, authCtx.tenant.id, operations, authCtx.user.email);
+  const receipts = pushSyncOperations(store, authCtx.tenant.id, operations, authCtx.user.email, {
+    deviceId: req.body?.deviceId, source: req.body?.source,
+  });
   const applied = receipts.filter((r) => r.status === 'applied').length;
   const duplicates = receipts.filter((r) => r.deduped).length;
+  const conflicts = receipts.filter((r) => r.status === 'conflict').length;
   const failed = receipts.filter((r) => r.status === 'failed').length;
   const auditAction = failed > 0 && applied === 0 ? 'sync.push_failed' : failed > 0 ? 'sync.push_partial' : 'sync.push_applied';
   const auditStatus = failed > 0 && applied === 0 ? 'failed' : failed > 0 ? 'partial' : 'success';
@@ -34,12 +37,66 @@ app.post('/api/sync/push', (req, res) => {
     summaryAr: `مزامنة دون اتصال: ${applied} طُبّقت، ${duplicates} مكررة (تجاهلت)، ${failed} فشلت`,
     summaryFr: `Synchro offline : ${applied} appliquées, ${duplicates} doublons ignorés, ${failed} échecs`,
     summaryEn: `Offline sync push: ${applied} applied, ${duplicates} duplicates skipped, ${failed} failed`,
-    details: { total: operations.length, applied, duplicates, failed },
+    details: { total: operations.length, applied, duplicates, conflicts, failed },
     status: auditStatus,
     ip: getClientIp(req),
   });
   writeStore(store);
-  res.status(201).json({ ok: true, receipts, applied, duplicates, failed, state: buildHydratedResponse(store, authCtx, req) });
+  res.status(201).json({ ok: true, receipts, applied, duplicates, conflicts, failed, serverCursor: store.syncSeq || 0, state: buildHydratedResponse(store, authCtx, req) });
+});
+
+// Phase 23 — per-device cursor pull: applied changes after the device
+// cursor, cursor advanced server-side. Own pushes flagged own=true.
+app.get('/api/sync/pull', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'Sync pull requires an authenticated session (401).' });
+  ensureSyncStore(store);
+  const result = pullSyncChanges(store, authCtx.tenant.id, {
+    deviceId: req.query.deviceId,
+    since: req.query.since !== undefined ? Number(req.query.since) : undefined,
+    source: req.query.source,
+  });
+  writeStore(store);
+  res.json({ ok: true, ...result });
+});
+
+// Phase 23 — conflict review queue: money/stock clashes parked by the
+// server, resolved by a human (retry after fixing, or discard). Audited.
+app.get('/api/sync/conflicts', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'Sync conflicts require an authenticated session (401).' });
+  ensureSyncStore(store);
+  const status = ['pending', 'resolved', 'discarded', 'all'].includes(req.query.status) ? req.query.status : 'pending';
+  res.json({ ok: true, conflicts: listSyncConflicts(store, authCtx.tenant.id, status) });
+});
+
+app.post('/api/sync/conflicts/:id/resolve', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'Sync conflict resolve requires an authenticated session (401).' });
+  ensureSyncStore(store);
+  const action = String(req.body?.action || '');
+  const result = resolveSyncConflict(store, authCtx.tenant.id, req.params.id, action, authCtx.user.email);
+  if (result.error) return res.status(result.httpStatus || 400).json({ error: result.error });
+  recordAudit(store, {
+    organizationId: authCtx.tenant.id,
+    user: authCtx.user,
+    action: `sync.conflict_${result.conflict.status}`,
+    entity: 'sync_conflict',
+    entityId: result.conflict.id,
+    summaryAr: `تعارض مزامنة (${result.conflict.type}) صار ${result.conflict.status} بفعل ${action}`,
+    summaryFr: `Conflit de synchro (${result.conflict.type}) : ${result.conflict.status} via ${action}`,
+    summaryEn: `Sync conflict (${result.conflict.type}) ${result.conflict.status} via ${action}`,
+    details: { action, clientOpId: result.conflict.clientOpId, kind: result.conflict.kind },
+    ip: getClientIp(req),
+  });
+  writeStore(store);
+  res.json({ ok: true, conflict: result.conflict, receipt: result.receipt || null });
 });
 
 app.get('/api/sync/status', (req, res) => {

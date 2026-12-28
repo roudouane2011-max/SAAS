@@ -16,7 +16,8 @@ check('stock decremented once', store.autoParts[0].stockQty === 3);
 const retry = pushSyncOperations(store, 'org-test', [op], 'test@test');
 check('retry deduped, no double sale', retry[0].deduped === true && store.autoPartSales.length === 1 && store.autoParts[0].stockQty === 3);
 const bad = pushSyncOperations(store, 'org-test', [{ clientOpId: 'op-2', kind: 'module.auto_part.sale', payload: { lines: [{ partId: part.id, qty: 99 }] } }], 'test@test');
-check('insufficient stock fails without mutation', bad[0].status === 'failed' && store.autoParts[0].stockQty === 3);
+check('insufficient stock parked as stock_conflict without mutation (Phase 23)',
+  bad[0].status === 'conflict' && bad[0].conflictType === 'stock_conflict' && store.autoParts[0].stockQty === 3);
 check('sync kind registered', SYNC_OPERATION_KINDS.includes('module.auto_part.sale'));
 check('kernel spareparts engine', moduleForProgram('spareparts')?.maturity === 'engine' && moduleForProgram('spareparts').offlineOps.includes('module.auto_part.sale'));
 check('core sync op idempotent', CORE_SYNC_OPERATIONS.some((o) => o.kind === 'module.auto_part.sale' && o.idempotent));

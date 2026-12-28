@@ -11,11 +11,15 @@ export interface SyncOperationInput {
 
 export interface SyncReceipt {
   id: string;
+  seq?: number;
   tenantId: string;
   clientOpId: string;
   kind: string;
   source?: string;
-  status: 'applied' | 'failed' | 'duplicate';
+  deviceId?: string | null;
+  status: 'applied' | 'failed' | 'duplicate' | 'conflict';
+  conflictId?: string;
+  conflictType?: string;
   refId: string | null;
   refNo: string | null;
   totalDzd: number | null;
@@ -27,10 +31,48 @@ export interface SyncReceipt {
   detail?: Record<string, unknown>;
 }
 
+export interface SyncDeviceInfo {
+  tenantId: string;
+  deviceId: string;
+  source: string;
+  cursor: number;
+  pushes: number;
+  pulls: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+}
+
+export interface SyncConflictInfo {
+  id: string;
+  tenantId: string;
+  clientOpId: string;
+  kind: string;
+  deviceId: string | null;
+  type: 'stock_conflict' | 'money_conflict';
+  reason: string;
+  status: 'pending' | 'resolved' | 'discarded';
+  createdAt: string;
+  resolvedBy: string | null;
+  resolvedAt: string | null;
+}
+
+export interface SyncPullResult {
+  ok: boolean;
+  deviceId: string | null;
+  since: number;
+  nextCursor: number;
+  changes: Array<{ seq: number; clientOpId: string; kind: string; deviceId: string | null; own: boolean }>;
+  pendingConflicts: number;
+}
+
 export interface SyncStatusInfo {
   bySource?: Record<string, number>;
+  serverCursor?: number;
+  devices?: SyncDeviceInfo[];
+  pendingConflicts?: number;
   totalReceipts: number;
   applied: number;
+  conflicts?: number;
   failed: number;
   lastSyncAt: string | null;
   lastAppliedAt: string | null;
