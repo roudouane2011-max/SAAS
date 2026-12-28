@@ -68,6 +68,12 @@ getStorefrontPrograms: () =>
     reqJson<{ ok: boolean; program: StoreProgram }>(`/api/storefront/owner/programs/${id}`, patch, 'PATCH'),
   issueOwnerLicense: (payload: { programId: string; tenantId: string; months?: number; deviceLabel?: string }) =>
     reqJson<{ ok: boolean; license: ProgramLicense; mode: string }>('/api/storefront/owner/licenses/issue', payload, 'POST'),
+  // Signed native-download link: founder/licensed gets a 10-minute URL and
+  // the browser downloads with progress (no giant JS blob).
+  requestDownloadLink: (programId: string) =>
+    reqJson<{ ok: boolean; url: string; fileName: string; sizeBytes: number | null; version: string | null; founder: boolean; entitlementState: string }>(
+      `/api/storefront/programs/${encodeURIComponent(programId)}/download-link`, {}, 'POST'
+    ),
   // Wave 14B — permanent gated download: authenticated fetch (the license is
   // re-checked server-side on every request), saved via object URL.
   downloadProgramInstaller: async (programId: string): Promise<{ blob: Blob; fileName: string }> => {

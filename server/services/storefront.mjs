@@ -396,7 +396,7 @@ function syncAllProgramEntitlements(store) {
  * own license for THIS program is trial/active, including the Wave 10
  * 7-day grace; past grace (read-only) or without a license it refuses.
  */
-export function authorizeProgramDownload(store, { programId, tenantId, now = Date.now() } = {}) {
+export function authorizeProgramDownload(store, { programId, tenantId, isFounder = false, now = Date.now() } = {}) {
   ensureStorefrontStore(store);
   const program = store.storePrograms.find((x) => x.id === programId && x.status !== 'archived');
   if (!program) throw new StorefrontError('program_not_found', `Unknown program: ${programId}`);
@@ -404,6 +404,17 @@ export function authorizeProgramDownload(store, { programId, tenantId, now = Dat
     .filter((l) => l.programId === programId && l.tenantId === tenantId)
     .sort((a, b) => (Date.parse(b.endsAt || 0) || 0) - (Date.parse(a.endsAt || 0) || 0));
   const license = mine.find((l) => licenseEntitlementState(l, now).access === 'full') || null;
+  // Founder downloads his own programs directly — no trial, no licence
+  // needed (2026-12-28: founder hit trial 409 trying to install).
+  if (isFounder) {
+    if (!installerAvailable(program)) {
+      const err = new StorefrontError('installer_not_published', `Installer for ${program.name} is not published yet`);
+      err.program = publicProgram(program);
+      err.license = license;
+      throw err;
+    }
+    return { program, license, entitlement: { state: 'founder', access: 'full' }, founder: true };
+  }
   if (!license) {
     const err = new StorefrontError(mine.length ? 'license_expired' : 'license_required',
       mine.length ? `License for ${program.name} expired (past grace)` : `No license for ${program.name} in this account`);

@@ -6,6 +6,7 @@ import { recordAudit } from '../core/audit.mjs';
 import { createChargilyCheckout, GatewayNotConfiguredError } from '../services/billing.mjs';
 import { ensureStorefrontStore, listStorefrontPrograms, getStorefrontProgram, startProgramTrial, listTenantLicenses, linkLicenseDevice, transferLicenseDevice, activateProgramLicense, installerManifestFor, programPurchasePrice, listTenantProgramInvoices, updateStorefrontSettings, getPublicStorefrontSettings, addStoreTestimonial, removeStoreTestimonial, LICENSE_TRANSFER_LIMIT, StorefrontError, STORE_CATEGORIES, TRIAL_DAYS, authorizeProgramDownload, publicProgram, localActivationFor, verifyLocalActivationKey } from '../services/storefront.mjs';
 import { streamProgramInstaller } from '../services/programDownloads.mjs';
+import { createDownloadToken, verifyDownloadToken } from '../core/auth.mjs';
 
 export function registerStorefrontRoutes(app, ctx) {
   const { getBaseUrl, getClientIp, authorizeRequest, requireAiCompanyHq, activatePaidTransaction } = ctx;
@@ -55,7 +56,7 @@ app.post('/api/storefront/programs/:id/trial', (req, res) => {
     });
   } catch (err) {
     if (err instanceof StorefrontError && err.code === 'program_not_found') return res.status(404).json({ error: 'البرنامج غير موجود (404)' });
-    if (err instanceof StorefrontError && err.code === 'trial_exists') return res.status(409).json({ error: 'لديك تجريب نشط لهذا البرنامج (409)', license: err.license });
+    if (err instanceof StorefrontError && err.code === 'trial_exists') return res.status(409).json({ error: `عندك تجربة نشطة لهذا البرنامج حتى ${String(err.license?.endsAt || '').slice(0, 10)} — لا حاجة لبدئها من جديد، نزّل المثبّت مباشرة (409)`, code: 'trial_exists', programId: req.params.id, license: err.license });
     if (err instanceof StorefrontError && err.code === 'trial_already_used') return res.status(409).json({ error: 'لقد استُهلكت تجربتك المجانية لهذا البرنامج سابقًا (حساب/هاتف/جهاز) — اشترِ الآن من المتجر أو تواصل معنا (409)', code: 'trial_already_used', programId: req.params.id, alreadyUsed: true });
     throw err;
   }
@@ -76,6 +77,48 @@ app.post('/api/storefront/programs/:id/trial', (req, res) => {
   res.status(201).json({ ok: true, license: { ...license, localActivation: localActivationFor(license) } });
 });
 
+
+// Signed native-download link (2026-12-28 field fix): founder / licensed
+// customer asks once with their session, gets a 10-minute URL bound to
+// user+tenant+program+tokenVersion, and the browser downloads natively
+// with progress — no 100MB JS blob, no trial POST when already entitled.
+app.post('/api/storefront/programs/:id/download-link', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'تنزيل البرنامج يتطلب تسجيل الدخول (401)', code: 'login_required', programId: req.params.id });
+  try {
+    const granted = authorizeProgramDownload(store, {
+      programId: req.params.id, tenantId: authCtx.tenant.id,
+      isFounder: Boolean(authCtx.user?.isFounder),
+    });
+    const dt = createDownloadToken({
+      userId: authCtx.user.id, tenantId: authCtx.tenant.id,
+      programId: req.params.id, tv: authCtx.user.tokenVersion,
+    });
+    return res.json({
+      ok: true,
+      url: `/api/storefront/programs/${encodeURIComponent(req.params.id)}/download?dt=${dt}`,
+      fileName: granted.program.releaseFile?.fileName || `${req.params.id}-installer.exe`,
+      sizeBytes: granted.program.releaseFile?.sizeBytes || null,
+      version: granted.program.version || null,
+      founder: Boolean(granted.founder),
+      entitlementState: granted.entitlement.state,
+    });
+  } catch (err) {
+    if (err instanceof StorefrontError) {
+      const status = err.code === 'program_not_found' ? 404 : err.code === 'installer_not_published' ? 409 : 403;
+      const messages = {
+        program_not_found: 'البرنامج غير موجود (404)',
+        license_required: 'لا يوجد ترخيص لهذا البرنامج في حسابك — ابدأ تجربة أو اشترِ أولًا (403)',
+        license_expired: 'انتهى ترخيص هذا البرنامج (بعد مهلة السماح) — جدّد للتنزيل (403)',
+        installer_not_published: 'مثبّت هذا البرنامج لم يُنشر بعد (409)',
+      };
+      return res.status(status).json({ error: messages[err.code] || err.message, code: err.code, programId: req.params.id });
+    }
+    throw err;
+  }
+});
 
 // Wave 14B — permanent license-gated download link (stable per program).
 // Every request re-checks login + this tenant's license for THIS program
@@ -100,20 +143,47 @@ app.get('/api/storefront/programs/:id/download', async (req, res) => {
     ip: getClientIp(req),
     status,
   });
-  const authCtx = authorizeRequest(req, res, store);
-  if (!authCtx) {
-    // Production authorizeRequest already answered 401/403 — the denial is
-    // still audited (append-only JSONL; no store rewrite for guests).
-    auditDownload(null, 'denied', 'login_required');
-    return;
+  // Native-download path: short-lived signed token in the URL (issued by
+  // POST download-link after the same gate). Verified + bound to user,
+  // tenant, program and tokenVersion; the gate below re-checks anyway.
+  let authCtx = null;
+  const dtPayload = req.query?.dt ? verifyDownloadToken(String(req.query.dt)) : null;
+  if (dtPayload && dtPayload.programId === programId) {
+    const rawUser = (store.users || []).find((u) => u.id === dtPayload.userId) || null;
+    const tenant = (store.tenants || []).find((t) => t.id === dtPayload.tenantId) || null;
+    if (rawUser && tenant && (Number(dtPayload.tv) || 0) === (Number(rawUser.tokenVersion) || 0)) {
+      authCtx = {
+        token: 'download-token',
+        tenant,
+        user: {
+          id: rawUser.id, tenantId: tenant.id, email: rawUser.email,
+          fullName: rawUser.fullName, role: rawUser.role,
+          isFounder: rawUser.role === 'founder',
+          tokenVersion: Number(rawUser.tokenVersion) || 0,
+        },
+      };
+    }
   }
-  if (!authCtx.token) {
-    auditDownload(authCtx, 'denied', 'login_required');
-    return res.status(401).json({ error: 'تنزيل البرنامج يتطلب تسجيل الدخول وترخيصًا صالحًا (401)', code: 'login_required', programId });
+  if (!authCtx) {
+    if (req.query?.dt) {
+      auditDownload(null, 'denied', 'download_link_expired');
+      return res.status(401).json({ error: 'انتهت صلاحية رابط التنزيل — ارجع للمتجر واضغط تنزيل من جديد (401)', code: 'download_link_expired', programId });
+    }
+    authCtx = authorizeRequest(req, res, store);
+    if (!authCtx) {
+      // Production authorizeRequest already answered 401/403 — the denial is
+      // still audited (append-only JSONL; no store rewrite for guests).
+      auditDownload(null, 'denied', 'login_required');
+      return;
+    }
+    if (!authCtx.token) {
+      auditDownload(authCtx, 'denied', 'login_required');
+      return res.status(401).json({ error: 'تنزيل البرنامج يتطلب تسجيل الدخول وترخيصًا صالحًا (401)', code: 'login_required', programId });
+    }
   }
   let granted;
   try {
-    granted = authorizeProgramDownload(store, { programId, tenantId: authCtx.tenant.id });
+    granted = authorizeProgramDownload(store, { programId, tenantId: authCtx.tenant.id, isFounder: Boolean(authCtx.user?.isFounder) });
   } catch (err) {
     if (err instanceof StorefrontError) {
       const status = err.code === 'program_not_found' ? 404 : err.code === 'installer_not_published' ? 409 : 403;
@@ -133,16 +203,18 @@ app.get('/api/storefront/programs/:id/download', async (req, res) => {
     throw err;
   }
   const { program, license, entitlement } = granted;
-  license.downloadCount = Number(license.downloadCount || 0) + 1;
-  license.lastDownloadAt = new Date().toISOString();
+  if (license) {
+    license.downloadCount = Number(license.downloadCount || 0) + 1;
+    license.lastDownloadAt = new Date().toISOString();
+  }
   program.downloadCount = Number(program.downloadCount || 0) + 1;
   auditDownload(authCtx, 'success', entitlement.state, {
     programName: program.name,
-    licenseId: license.id,
+    licenseId: license?.id || null,
     version: program.version || null,
     entitlementState: entitlement.state,
     source: program.releaseFile?.storedName ? 'server' : 'external',
-    downloadCount: license.downloadCount,
+    downloadCount: license?.downloadCount ?? program.downloadCount,
   });
   writeStore(store);
   try {
@@ -150,7 +222,7 @@ app.get('/api/storefront/programs/:id/download', async (req, res) => {
   } catch (err) {
     if (!res.headersSent) {
       auditDownload(authCtx, 'denied', err instanceof StorefrontError ? err.code : 'download_failed', {
-        programName: program.name, licenseId: license.id,
+        programName: program.name, licenseId: license?.id || null,
       });
       writeStore(store);
       return res.status(502).json({ error: 'تعذّر جلب ملف المثبّت حاليًا — حاول لاحقًا (502)', code: err instanceof StorefrontError ? err.code : 'download_failed', programId });
