@@ -2,7 +2,7 @@
 // Behavior-preserving split: registration order and handler bodies are unchanged.
 import { writeStore } from '../core/db.mjs';
 import { recordAudit } from '../core/audit.mjs';
-import { ensureStorefrontStore, updateStoreProgram, issueManualLicense, summarizeOwnerLicensing, StorefrontError, publishProgramRelease, clearProgramRelease, publicProgram } from '../services/storefront.mjs';
+import { ensureStorefrontStore, updateStoreProgram, issueManualLicense, summarizeOwnerLicensing, StorefrontError, publishProgramRelease, clearProgramRelease, publicProgram, localActivationFor, localKeyHint } from '../services/storefront.mjs';
 import { storeUploadedRelease, removeReleaseFile, RELEASE_MAX_BYTES, RELEASE_ALLOWED_EXTENSIONS } from '../services/programDownloads.mjs';
 
 export function registerOwnerConsoleRoutes(app, ctx) {
@@ -162,11 +162,11 @@ app.post('/api/storefront/owner/licenses/issue', (req, res) => {
     summaryAr: `إصدار يدوي (${issued.mode}): ${issued.license.programId} للمؤسسة ${tenantId} حتى ${issued.license.endsAt.slice(0, 10)}`,
     summaryFr: `Émission manuelle (${issued.mode}) : ${issued.license.programId} pour ${tenantId} jusqu’au ${issued.license.endsAt.slice(0, 10)}`,
     summaryEn: `Manual issuance (${issued.mode}): ${issued.license.programId} for ${tenantId} until ${issued.license.endsAt.slice(0, 10)}`,
-    details: { programId: issued.license.programId, tenantId, licenseId: issued.license.id, mode: issued.mode, endsAt: issued.license.endsAt },
+    details: { programId: issued.license.programId, tenantId, licenseId: issued.license.id, mode: issued.mode, endsAt: issued.license.endsAt, localKeyHint: localKeyHint(issued.license) },
     ip: getClientIp(req),
   });
   writeStore(store);
-  res.status(issued.mode === 'created' ? 201 : 200).json({ ok: true, license: issued.license, mode: issued.mode });
+  res.status(issued.mode === 'created' ? 201 : 200).json({ ok: true, license: { ...issued.license, localActivation: localActivationFor(issued.license) }, mode: issued.mode });
 });
 
 }
