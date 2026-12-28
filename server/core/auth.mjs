@@ -95,6 +95,41 @@ export function bumpTokenVersion(user) {
 }
 
 /**
+ * Short-lived signed program-download token (2026-12-28 field fix).
+ * Large installers (100MB+) fetched as a JS blob show no progress and
+ * appear dead; the browser's native download manager needs a plain URL.
+ * This token rides in that URL for 10 minutes, is bound to one user +
+ * tenant + program + tokenVersion (a session revocation kills it too),
+ * and the download route re-checks the licence/founder gate on use.
+ */
+const DOWNLOAD_TOKEN_TTL_MS = 10 * 60 * 1000;
+export function createDownloadToken({ userId, tenantId, programId, tv }) {
+  const body = Buffer.from(JSON.stringify({
+    purpose: 'program-download', userId, tenantId, programId,
+    tv: Number(tv) || 0, exp: Date.now() + DOWNLOAD_TOKEN_TTL_MS,
+  })).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET)
+    .update(`download:${body}`).digest('base64url');
+  return `${body}.${sig}`;
+}
+export function verifyDownloadToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
+  const expected = crypto.createHmac('sha256', SESSION_SECRET)
+    .update(`download:${body}`).digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expected);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    if (payload.purpose !== 'program-download' || !payload.exp || Date.now() > payload.exp) return null;
+    return payload;
+  } catch { return null; }
+}
+
+/**
  * Returns all organizations a user is allowed to access along with their effective role in each.
  * A single user can belong to MULTIPLE organizations (Requirement A5).
  */
@@ -174,6 +209,10 @@ export function extractAuthContext(req, store) {
         fullNameEn: foundUser.fullNameEn || foundUser.fullName,
         email: foundUser.email,
         role: normalizeRole(foundUser.role),
+        // Raw founder identity survives effective-role rewriting below
+        // (founder browsing another tenant reads as 'owner' there, but is
+        // still the founder for owner gates like direct download).
+        isFounder: normalizeRole(foundUser.role) === 'founder',
         locale: foundUser.locale || 'ar',
         tokenVersion: Number(foundUser.tokenVersion) || 0,
       };

@@ -28,7 +28,7 @@ async function main() {
   check(view.includes('api.registerTenant'), 'Storefront offers account creation (register form)');
   check(view.includes('api.login('), 'Storefront offers customer sign-in');
   check(view.includes('api.startProgramTrial'), 'Trial CTA actually starts the trial (was: no UI caller)');
-  check(view.includes('api.downloadProgramInstaller'), 'Trial flow downloads the gated installer');
+  check(view.includes('api.requestDownloadLink'), 'Trial flow downloads the gated installer (signed native link)');
   check(view.includes('api.getMyLicenses'), 'My programs lists the customer licenses');
   check(view.includes('setAuthCredentials(res.token, res.tenant.id)'), 'Session stored without a page reload');
   check(!view.includes('window.location.reload'), 'No reload into the host-separation 404');

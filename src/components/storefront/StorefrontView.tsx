@@ -476,21 +476,28 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
     if (hasToken) void refreshLicenses();
   }, [refreshLicenses]);
 
+  // Native browser download via a short-lived signed link: founder and
+  // licensed customers download directly (progress in the browser), no
+  // trial POST and no 100MB JS blob that looks dead (2026-12-28 fix).
   const downloadProgram = useCallback(async (p: StoreProgram) => {
     setBusyProgram(p.id);
     try {
-      const { blob, fileName } = await api.downloadProgramInstaller(p.id);
-      const url = URL.createObjectURL(blob);
+      const link = await api.requestDownloadLink(p.id);
       const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName;
+      a.href = link.url;
+      a.download = link.fileName;
       document.body.appendChild(a);
       a.click();
       a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-      onToast(tr(`بدأ تنزيل ${p.name} — ثبّته ثم فعّله من حسابك`, `${p.name} download started`, `Téléchargement de ${p.name} démarré`));
+      const mb = link.sizeBytes ? ` (${Math.round(link.sizeBytes / 1048576)} MB)` : '';
+      onToast(tr(`بدأ تنزيل ${p.name}${mb} — تابعه في تنزيلات المتصفح ثم ثبّته`, `${p.name} download started${mb} — follow it in browser downloads`, `Téléchargement de ${p.name} démarré${mb}`));
+      return true;
     } catch (err) {
-      onToast(err instanceof Error ? err.message : tr('تعذّر التنزيل', 'Download failed', 'Échec du téléchargement'));
+      const code = (err as { code?: string })?.code;
+      if (code !== 'license_required') {
+        onToast(err instanceof Error ? err.message : tr('تعذّر التنزيل', 'Download failed', 'Échec du téléchargement'));
+      }
+      return false;
     } finally {
       setBusyProgram('');
     }
@@ -501,27 +508,27 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
       onToast(tr(`${p.name} تطبيق أندرويد/خدمة — تواصل معنا على واتساب للتفعيل`, `${p.name} is an Android/service app — contact us on WhatsApp`, `${p.name} est une application Android/service`));
       return;
     }
+    // Already entitled (founder or active licence/trial): download now,
+    // never POST a trial that can only answer 409.
+    if (await downloadProgram(p)) return;
     setBusyProgram(p.id);
     try {
-      const licenses = await refreshLicenses();
-      const mine = licenses.find((l) => l.programId === p.id && l.entitlement?.downloadAllowed);
-      if (!mine) {
-        try {
-          await api.startProgramTrial(p.id);
-          onToast(tr(`بدأت تجربتك المجانية ${trialDays} يومًا لـ${p.name}`, `Your ${trialDays}-day free trial of ${p.name} started`, `Essai gratuit de ${p.name} démarré`));
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : '';
-          if (!/409|تجريب نشط|استهلكت/.test(msg)) throw err;
-          if (/استهلكت/.test(msg)) { onToast(msg); return; }
-        }
-        await refreshLicenses();
-      }
+      await api.startProgramTrial(p.id);
+      onToast(tr(`بدأت تجربتك المجانية ${trialDays} يومًا لـ${p.name}`, `Your ${trialDays}-day free trial of ${p.name} started`, `Essai gratuit de ${p.name} démarré`));
     } catch (err) {
-      onToast(err instanceof Error ? err.message : tr('تعذّر بدء التجربة', 'Could not start the trial', "Impossible de démarrer l'essai"));
-      setBusyProgram('');
-      return;
+      const code = (err as { code?: string })?.code;
+      const msg = err instanceof Error ? err.message : '';
+      if (code === 'trial_already_used') { onToast(msg); setBusyProgram(''); return; }
+      if (code !== 'trial_exists') {
+        onToast(msg || tr('تعذّر بدء التجربة', 'Could not start the trial', "Impossible de démarrer l'essai"));
+        setBusyProgram('');
+        return;
+      }
+      // 409 trial_exists: say why clearly, then download directly.
+      onToast(msg);
     }
     setBusyProgram('');
+    void refreshLicenses();
     await downloadProgram(p);
   }, [downloadProgram, onToast, refreshLicenses, tr, trialDays]);
 
