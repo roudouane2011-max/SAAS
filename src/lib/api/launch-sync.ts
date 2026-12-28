@@ -88,13 +88,13 @@ getLaunchCenter: () =>
       handleJson<SyncPullResult>(r)
     ),
 
-  getSyncConflicts: () =>
-    fetch('/api/sync/conflicts', { headers: buildHeaders() }).then((r) =>
+  getSyncConflicts: (status: 'pending' | 'resolved' | 'discarded' | 'all' = 'pending') =>
+    fetch(`/api/sync/conflicts?status=${encodeURIComponent(status)}`, { headers: buildHeaders() }).then((r) =>
       handleJson<{ ok: boolean; conflicts: SyncConflictInfo[] }>(r)
     ),
 
   resolveSyncConflict: (id: string, action: 'retry' | 'discard') =>
-    reqJson<{ ok: boolean; conflict: SyncConflictInfo }>(`/api/sync/conflicts/${encodeURIComponent(id)}/resolve`, { action }),
+    reqJson<{ ok: boolean; conflict: SyncConflictInfo; receipt: SyncReceipt | null }>(`/api/sync/conflicts/${encodeURIComponent(id)}/resolve`, { action }),
 
   getSyncStatus: () =>
     fetch('/api/sync/status', { headers: buildHeaders() }).then((r) =>

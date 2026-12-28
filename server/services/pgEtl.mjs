@@ -603,12 +603,34 @@ export async function exportJson(client) {
 }
 
 export async function runMigrations(client) {
-  const baseline = fs.readFileSync(path.join(ROOT, 'database/schema.sql'), 'utf8');
-  await client.query(baseline);
   const dir = path.join(ROOT, 'database/migrations');
   const files = fs.readdirSync(dir).filter((f) => /^\d{4}_.*\.sql$/.test(f)).sort();
+  // Least-privilege scheduler login (elgolea_etl, 2026-12-28): migrations
+  // already recorded with a matching checksum are skipped, so the hourly
+  // ETL needs no DDL rights at all (no CREATE/ALTER/GRANT, and no
+  // superuser for 0001's ALTER ROLE ... BYPASSRLS). Applying a NEW or
+  // changed migration still requires the operator's migrator/superuser
+  // login (scripts/pg-etl.mjs migrate); until then the scheduler run
+  // fails loudly and the app keeps serving from the kernel document.
+  // Schema changes must ship as a new numbered migration: the baseline
+  // schema.sql is skipped once any migration is recorded.
+  let recorded = new Map();
+  const reg = await client.query("SELECT to_regclass('public.schema_migrations') AS t");
+  if (reg.rows[0].t) {
+    const { rows } = await client.query('SELECT version, checksum FROM schema_migrations');
+    recorded = new Map(rows.map((r) => [r.version, r.checksum]));
+  }
+  const pending = files.filter((f) => {
+    const sql = fs.readFileSync(path.join(dir, f), 'utf8');
+    return recorded.get(f.slice(0, 4)) !== `sha256:${sha256(sql)}`;
+  });
+  if (recorded.size && !pending.length) return [];
+  if (!recorded.size) {
+    const baseline = fs.readFileSync(path.join(ROOT, 'database/schema.sql'), 'utf8');
+    await client.query(baseline);
+  }
   const applied = [];
-  for (const f of files) {
+  for (const f of pending) {
     const sql = fs.readFileSync(path.join(dir, f), 'utf8');
     const version = f.slice(0, 4);
     await client.query(sql);
