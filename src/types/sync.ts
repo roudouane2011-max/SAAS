@@ -47,13 +47,19 @@ export interface SyncConflictInfo {
   tenantId: string;
   clientOpId: string;
   kind: string;
+  source?: string;
   deviceId: string | null;
   type: 'stock_conflict' | 'money_conflict';
   reason: string;
+  payload?: Record<string, unknown>;
   status: 'pending' | 'resolved' | 'discarded';
+  createdBy?: string;
   createdAt: string;
   resolvedBy: string | null;
   resolvedAt: string | null;
+  resolutionRefNo?: string | null;
+  lastRetryError?: string;
+  lastRetryAt?: string;
 }
 
 export interface SyncPullResult {

@@ -17,10 +17,24 @@ shop, clinic appointments, accounting (migration 0007), spare parts
 - `ETL_SCHEDULE_MINUTES` — interval. Default **60** when
   `STORE_BACKEND=postgres`, disabled otherwise. `0` disables explicitly.
 - `ETL_FIRST_RUN_DELAY_MS` — first run delay after boot (default 30000).
-- `ETL_DATABASE_URL` — migrator login granted `elgolea_migrator`
-  (BYPASSRLS) for migrations + load. Falls back to `DATABASE_URL`.
-  The app login itself should stay `elgolea_app` (NOBYPASSRLS); never
-  hand the migrator login to request-serving code paths other than ETL.
+- `ETL_DATABASE_URL` — dedicated least-privilege login `elgolea_etl`
+  (since 2026-12-28): LOGIN + BYPASSRLS (FORCE RLS covers every tenant
+  table and the load writes all tenants without an org GUC), connection
+  limit 2, SELECT/INSERT/UPDATE only on the 23 ETL target tables,
+  SELECT/INSERT/DELETE only on `migration_issues`, SELECT only on
+  `schema_migrations`, USAGE on `migration_issues_id_seq` and on schema
+  `public` (no CREATE). No DELETE/TRUNCATE/DDL anywhere else, no access
+  to `kernel_store` or the other tables, NOSUPERUSER/NOCREATEDB/
+  NOCREATEROLE/NOREPLICATION. Password lives only in the server `.env`
+  (600). Falls back to `DATABASE_URL` if unset — do not rely on that.
+  Migrations already recorded with a matching checksum are skipped by
+  `runMigrations`, so the hourly login needs no DDL rights; applying a
+  NEW migration is an operator step with the migrator/superuser login
+  (`scripts/pg-etl.mjs migrate`), after which the operator grants the
+  new table(s) to `elgolea_etl`. Schema changes must ship as a new
+  numbered migration. The app login itself should stay `elgolea_app`
+  (NOBYPASSRLS); never hand the migrator login to request-serving code
+  paths other than ETL.
 - One run at a time: an overlapping tick is skipped, never queued.
 - A failed run is logged (`[etl] relational fill failed …`) and recorded
   in status; the app keeps serving from the kernel document. User writes
