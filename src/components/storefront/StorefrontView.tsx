@@ -995,9 +995,9 @@ export function StorefrontView({ lang, onEnterPlatform, onToast }: Props) {
             </nav>
             <nav aria-label={tr('قانوني', 'Legal', 'Légal')}>
               <h3 className="font-black mb-3">{tr('قانوني', 'Legal', 'Légal')}</h3>
-              <a href="#faq" className="sf-footer-link">{tr('الخصوصية', 'Privacy', 'Confidentialité')}</a>
-              <a href="#faq" className="sf-footer-link">{tr('الشروط', 'Terms', 'Conditions')}</a>
-              <a href="#faq" className="sf-footer-link">{tr('الاسترجاع', 'Refunds', 'Remboursements')}</a>
+              <a href="/privacy.html" className="sf-footer-link">{tr('الخصوصية', 'Privacy', 'Confidentialité')}</a>
+              <a href="/terms.html" className="sf-footer-link">{tr('الشروط', 'Terms', 'Conditions')}</a>
+              <a href="/refunds.html" className="sf-footer-link">{tr('الاسترجاع', 'Refunds', 'Remboursements')}</a>
               {settings?.salesPhone && (
                 <span className="sf-footer-link" dir="ltr">{settings.salesPhone}</span>
               )}
