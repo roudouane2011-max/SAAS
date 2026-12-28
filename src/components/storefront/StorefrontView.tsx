@@ -12,9 +12,9 @@ import {
   Check, ChevronLeft, ChevronRight, Pause, Play, MessageCircle, Phone, Download, KeyRound,
   ShieldCheck, CreditCard, RefreshCw, Headphones, BadgeCheck, Plus, Sparkles, Star,
 } from 'lucide-react';
-import type { Language, StoreProgram, StorefrontPublicSettings } from '../../types';
+import type { Language, MyProgramLicense, StoreProgram, StorefrontPublicSettings } from '../../types';
 import { t } from '../../lib/i18n';
-import { api } from '../../lib/api';
+import { api, setAuthCredentials } from '../../lib/api';
 import './StorefrontView.css';
 
 interface Props {
@@ -236,7 +236,8 @@ function FaqItem({ q, a, open, onToggle }: { q: string; a: string; open: boolean
   );
 }
 
-export function StorefrontView({ lang, onEnterPlatform, onToast }: Props) {
+export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToast }: Props) {
+  void _onEnterPlatform; // customer flow stays on the storefront (2026-12-28)
   const tr = useCallback((ar: string, en: string, fr: string) => t(lang, ar, en, fr), [lang]);
   const reduced = useReducedMotion();
   const [programs, setPrograms] = useState<StoreProgram[]>([]);
@@ -256,6 +257,18 @@ export function StorefrontView({ lang, onEnterPlatform, onToast }: Props) {
   const [scrolled, setScrolled] = useState(false);
   const [scrollPct, setScrollPct] = useState(0);
   const [stepsIn, setStepsIn] = useState(false);
+  // Customer account ON the storefront (2026-12-28 fix): register/login,
+  // trial start and gated download all use allowlisted storefront APIs, so
+  // a customer never needs the control plane (cloud.*) to install.
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<'register' | 'login'>('register');
+  const [signedIn, setSignedIn] = useState(false);
+  const [myLicenses, setMyLicenses] = useState<MyProgramLicense[]>([]);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [pendingProgram, setPendingProgram] = useState<StoreProgram | null>(null);
+  const [busyProgram, setBusyProgram] = useState('');
+  const [form, setForm] = useState({ orgNameAr: '', fullName: '', email: '', password: '' });
 
   const heroRef = useRef<HTMLElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -444,7 +457,128 @@ export function StorefrontView({ lang, onEnterPlatform, onToast }: Props) {
 
   const waLink = (text: string) =>
     settings?.whatsappIntl ? `https://wa.me/${settings.whatsappIntl}?text=${encodeURIComponent(text)}` : null;
-  const enterWith = (p?: StoreProgram) => onEnterPlatform(p?.id);
+  const refreshLicenses = useCallback(async () => {
+    try {
+      const r = await api.getMyLicenses();
+      setMyLicenses(r.licenses || []);
+      setSignedIn(true);
+      return r.licenses || [];
+    } catch {
+      setSignedIn(false);
+      setMyLicenses([]);
+      return [];
+    }
+  }, []);
+
+  useEffect(() => {
+    let hasToken = false;
+    try { hasToken = Boolean(localStorage.getItem('bizflow_vip_token')); } catch { /* storage unavailable */ }
+    if (hasToken) void refreshLicenses();
+  }, [refreshLicenses]);
+
+  const downloadProgram = useCallback(async (p: StoreProgram) => {
+    setBusyProgram(p.id);
+    try {
+      const { blob, fileName } = await api.downloadProgramInstaller(p.id);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      onToast(tr(`بدأ تنزيل ${p.name} — ثبّته ثم فعّله من حسابك`, `${p.name} download started`, `Téléchargement de ${p.name} démarré`));
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : tr('تعذّر التنزيل', 'Download failed', 'Échec du téléchargement'));
+    } finally {
+      setBusyProgram('');
+    }
+  }, [onToast, tr]);
+
+  const startTrialAndDownload = useCallback(async (p: StoreProgram) => {
+    if (!p.installerAvailable) {
+      onToast(tr(`${p.name} تطبيق أندرويد/خدمة — تواصل معنا على واتساب للتفعيل`, `${p.name} is an Android/service app — contact us on WhatsApp`, `${p.name} est une application Android/service`));
+      return;
+    }
+    setBusyProgram(p.id);
+    try {
+      const licenses = await refreshLicenses();
+      const mine = licenses.find((l) => l.programId === p.id && l.entitlement?.downloadAllowed);
+      if (!mine) {
+        try {
+          await api.startProgramTrial(p.id);
+          onToast(tr(`بدأت تجربتك المجانية ${trialDays} يومًا لـ${p.name}`, `Your ${trialDays}-day free trial of ${p.name} started`, `Essai gratuit de ${p.name} démarré`));
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : '';
+          if (!/409|تجريب نشط|استهلكت/.test(msg)) throw err;
+          if (/استهلكت/.test(msg)) { onToast(msg); return; }
+        }
+        await refreshLicenses();
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : tr('تعذّر بدء التجربة', 'Could not start the trial', "Impossible de démarrer l'essai"));
+      setBusyProgram('');
+      return;
+    }
+    setBusyProgram('');
+    await downloadProgram(p);
+  }, [downloadProgram, onToast, refreshLicenses, tr, trialDays]);
+
+  const enterWith = (p?: StoreProgram) => {
+    if (!p) {
+      if (signedIn) { void refreshLicenses(); setAccountOpen(true); }
+      else { setAuthMode('register'); setAccountOpen(true); }
+      return;
+    }
+    if (!signedIn) {
+      setPendingProgram(p);
+      setAuthMode('register');
+      setAccountOpen(true);
+      return;
+    }
+    void startTrialAndDownload(p);
+  };
+
+  const submitAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthBusy(true);
+    setAuthError('');
+    try {
+      const res = authMode === 'register'
+        ? await api.registerTenant({
+            orgNameAr: form.orgNameAr.trim(),
+            fullName: form.fullName.trim(),
+            email: form.email.trim(),
+            password: form.password,
+            industry: 'business',
+            paymentProvider: 'chargily',
+          })
+        : await api.login(form.email.trim(), form.password);
+      setAuthCredentials(res.token, res.tenant.id);
+      setSignedIn(true);
+      await refreshLicenses();
+      onToast(authMode === 'register'
+        ? tr('تم فتح حسابك بنجاح — مرحبًا بك', 'Your account is ready — welcome', 'Votre compte est prêt — bienvenue')
+        : tr('تم تسجيل الدخول', 'Signed in', 'Connecté'));
+      const pending = pendingProgram;
+      setPendingProgram(null);
+      setAccountOpen(false);
+      if (pending) void startTrialAndDownload(pending);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : tr('تعذّر إتمام العملية', 'Something went wrong', 'Une erreur est survenue'));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const signOut = () => {
+    setAuthCredentials(null, null);
+    setSignedIn(false);
+    setMyLicenses([]);
+    setAccountOpen(false);
+    onToast(tr('تم تسجيل الخروج', 'Signed out', 'Déconnecté'));
+  };
   const shotOf = (p: StoreProgram) => (SHOTS[p.id] && shotOk[p.id] !== false ? SHOTS[p.id] : null);
 
   // Preload + async-decode only the NEXT program's screenshot so the
@@ -518,7 +652,7 @@ export function StorefrontView({ lang, onEnterPlatform, onToast }: Props) {
               </a>
             )}
             <button type="button" className="sf-btn sf-btn-ghost !min-h-[46px]" onClick={() => enterWith()}>
-              {tr('دخول الزبائن', 'Customer Login', 'Connexion client')}
+              {signedIn ? tr('حسابي وبرامجي', 'My account & programs', 'Mon compte') : tr('فتح حساب / دخول', 'Create account / Sign in', 'Créer un compte / Connexion')}
             </button>
           </div>
         </div>
@@ -1010,6 +1144,100 @@ export function StorefrontView({ lang, onEnterPlatform, onToast }: Props) {
           </div>
         </div>
       </footer>
+
+      {/* ── Customer account: register/login + my programs (storefront APIs) ── */}
+      {accountOpen && (
+        <div className="sf-account-backdrop" role="dialog" aria-modal="true"
+          aria-label={tr('حساب الزبون', 'Customer account', 'Compte client')}
+          onClick={() => setAccountOpen(false)}>
+          <div className="sf-account-card" onClick={(e) => e.stopPropagation()}>
+            <button type="button" className="sf-account-close" aria-label={tr('إغلاق', 'Close', 'Fermer')}
+              onClick={() => setAccountOpen(false)}>×</button>
+            {signedIn ? (
+              <>
+                <h2 className="sf-display font-black text-[22px]">{tr('حسابي وبرامجي', 'My account & programs', 'Mon compte et mes programmes')}</h2>
+                <p className="mt-2 text-[13.5px] leading-[1.9]" style={{ color: 'var(--sf-muted)' }}>
+                  {tr('تراخيصك وتجاربك هنا — نزّل أي برنامج وثبّته على جهازك.', 'Your licenses and trials live here — download and install on your machine.', 'Vos licences et essais sont ici.')}
+                </p>
+                {myLicenses.length === 0 ? (
+                  <p className="mt-4 font-bold text-[14px]">{tr('لا تجربة أو ترخيص بعد — اختر برنامجًا واضغط «جرّب مجانًا».', 'No trial or license yet — pick a program and press Try free.', 'Aucun essai pour le moment.')}</p>
+                ) : (
+                  <ul className="mt-4 grid gap-3">
+                    {myLicenses.map((l) => {
+                      const prog = programs.find((x) => x.id === l.programId) || l.program || undefined;
+                      return (
+                        <li key={l.id} className="sf-account-license">
+                          <div>
+                            <div className="font-black" dir="ltr">{prog?.name || l.programName || l.programId}</div>
+                            <div className="text-[12.5px] font-bold" style={{ color: 'var(--sf-muted)' }}>
+                              {l.effectiveStatus} · {tr('متبقٍ', 'left', 'restant')} <span dir="ltr">{l.daysRemaining}</span> {tr('يومًا', 'days', 'jours')}
+                              {l.localActivation?.key ? <> · {tr('مفتاح التفعيل', 'Activation key', "Clé d'activation")} <span dir="ltr">{l.localActivation.key}</span></> : null}
+                            </div>
+                          </div>
+                          {prog?.installerAvailable && (
+                            <button type="button" className="sf-btn sf-btn-gold !py-2.5" disabled={busyProgram === prog.id}
+                              onClick={() => void downloadProgram(prog)}>
+                              <Download className="w-4 h-4" />
+                              {busyProgram === prog.id ? tr('جارٍ التنزيل…', 'Downloading…', 'Téléchargement…') : tr('تنزيل المثبت', 'Download installer', "Télécharger l'installeur")}
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                <button type="button" className="sf-btn sf-btn-ghost w-full mt-5 !py-3" onClick={signOut}>
+                  {tr('تسجيل الخروج', 'Sign out', 'Se déconnecter')}
+                </button>
+              </>
+            ) : (
+              <>
+                <h2 className="sf-display font-black text-[22px]">
+                  {authMode === 'register' ? tr('افتح حسابك وابدأ التجربة', 'Create your account and start the trial', 'Créez votre compte') : tr('تسجيل الدخول', 'Sign in', 'Connexion')}
+                </h2>
+                {pendingProgram && (
+                  <p className="mt-2 text-[13.5px] font-bold" style={{ color: 'var(--sf-gold2)' }}>
+                    {tr(`بعد فتح الحساب تبدأ تجربة ${pendingProgram.name} المجانية وينزل المثبت مباشرة.`, `After signup your free ${pendingProgram.name} trial starts and the installer downloads.`, `Après l'inscription, l'essai ${pendingProgram.name} démarre.`)}
+                  </p>
+                )}
+                <div className="sf-account-tabs" role="tablist">
+                  <button type="button" role="tab" aria-selected={authMode === 'register'}
+                    className={authMode === 'register' ? 'is-active' : ''} onClick={() => setAuthMode('register')}>
+                    {tr('حساب جديد', 'New account', 'Nouveau compte')}
+                  </button>
+                  <button type="button" role="tab" aria-selected={authMode === 'login'}
+                    className={authMode === 'login' ? 'is-active' : ''} onClick={() => setAuthMode('login')}>
+                    {tr('عندي حساب', 'I have an account', "J'ai un compte")}
+                  </button>
+                </div>
+                <form onSubmit={submitAuth} className="mt-4 grid gap-3">
+                  {authMode === 'register' && (
+                    <>
+                      <input required value={form.orgNameAr} onChange={(e) => setForm({ ...form, orgNameAr: e.target.value })}
+                        placeholder={tr('اسم المحل / المؤسسة', 'Shop / organization name', "Nom du commerce")} className="sf-account-input" />
+                      <input required value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+                        placeholder={tr('اسمك الكامل', 'Your full name', 'Votre nom complet')} className="sf-account-input" />
+                    </>
+                  )}
+                  <input required type="email" dir="ltr" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })}
+                    placeholder={tr('البريد الإلكتروني', 'Email', 'E-mail')} className="sf-account-input" />
+                  <input required type="password" dir="ltr" minLength={authMode === 'register' ? 8 : undefined}
+                    value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })}
+                    placeholder={tr('كلمة المرور (8 أحرف على الأقل)', 'Password (8+ characters)', 'Mot de passe (8+ caractères)')} className="sf-account-input" />
+                  {authError && <div className="text-[13px] font-bold text-rose-300">{authError}</div>}
+                  <button type="submit" disabled={authBusy} className="sf-btn sf-btn-gold w-full !py-3.5">
+                    {authBusy
+                      ? tr('جارٍ الإتمام…', 'Working…', 'En cours…')
+                      : authMode === 'register'
+                        ? tr('فتح الحساب وبدء التجربة', 'Create account & start trial', 'Créer le compte')
+                        : tr('تسجيل الدخول', 'Sign in', 'Connexion')}
+                  </button>
+                </form>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
