@@ -33,6 +33,7 @@ export const STOREFRONT_API_ALLOWLIST = [
   /^\/api\/storefront\/my-licenses$/,
   /^\/api\/storefront\/my-invoices$/,
   /^\/api\/storefront\/licenses\/activate$/,
+  /^\/api\/storefront\/licenses\/verify-local-key$/,
   /^\/api\/storefront\/licenses\/[^/]+\/(device|transfer)$/,
   // Public tenant pages
   /^\/api\/public\/clinic\/[^/]+\/(info|book)$/,

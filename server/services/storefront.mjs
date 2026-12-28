@@ -18,7 +18,8 @@
  * source, endsAt).
  */
 
-import { issueOfflineLicense, OFFLINE_GRACE_DAYS } from '../sync/offlineLicense.mjs';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { issueOfflineLicense, OFFLINE_GRACE_DAYS, resolveLicenseSecret } from '../sync/offlineLicense.mjs';
 import { normalizeAlgerianPhone } from './launchCenter.mjs';
 import { deriveEntitlement, ENTITLEMENT_GRACE_DAYS_DEFAULT } from '../core/entitlement.mjs';
 
@@ -49,6 +50,75 @@ export const PROGRAM_PLATFORM_MAP = {
   wassalni: { platformAppId: 'app-wassalni', sectorKey: 'delivery', shopVertical: null, launchTab: 'delivery', entitlementKey: 'program:wassalni' },
 };
 export const PROGRAM_DOWNLOAD_GRACE_DAYS = ENTITLEMENT_GRACE_DAYS_DEFAULT;
+
+/**
+ * Owner decision (2026-12-28) — ONE licence, no dual activation: the cloud
+ * licence is the basis, and for programs that carry their own local
+ * activation the local key is issued AUTOMATICALLY with the cloud licence
+ * (trial start, manual issue, paid purchase, and backfilled for licences
+ * that predate this) — the customer never makes a second request and the
+ * owner never issues a second key by hand. The key is DERIVED with
+ * HMAC-SHA256 from the server licence secret over (licence, program,
+ * tenant), so no plaintext key is stored; the same key survives
+ * trial→paid conversion and every renewal, while its VALIDITY always
+ * mirrors the cloud licence (endsAt + grace). Programs without a local
+ * installer/activation (cloud modules) get no key.
+ */
+export const LOCAL_ACTIVATION_PROGRAMS = {
+  phonepro: 'PHONE',
+  smartstore: 'SMART',
+  quincaillerie: 'QUINC',
+  clinicpro: 'CLINIC',
+  electro: 'ELECT',
+  fashion: 'FASHN',
+};
+export function programHasLocalActivation(programId) {
+  return Object.prototype.hasOwnProperty.call(LOCAL_ACTIVATION_PROGRAMS, programId);
+}
+const LOCAL_KEY_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // Crockford base32, no I/L/O/U
+export function deriveLocalActivationKey(license) {
+  if (!license || !programHasLocalActivation(license.programId)) return null;
+  const digest = createHmac('sha256', resolveLicenseSecret())
+    .update(`elg-local-key-v1:${license.id}:${license.programId}:${license.tenantId}`)
+    .digest();
+  let chars = '';
+  for (let i = 0; i < 20; i++) chars += LOCAL_KEY_ALPHABET[digest[i] % 32];
+  const groups = chars.match(/.{4}/g).join('-');
+  return `ELG-${LOCAL_ACTIVATION_PROGRAMS[license.programId]}-${groups}`;
+}
+/** Stamp issuance on the licence (idempotent); returns the customer shape. */
+export function ensureLocalActivationKey(license, { now = Date.now() } = {}) {
+  if (!license || !programHasLocalActivation(license.programId)) return null;
+  if (!license.localKeyIssuedAt) {
+    license.localKeyIssuedAt = new Date(now).toISOString();
+    license.localKeyVersion = 1;
+    license.localKeySource = 'cloud-license-auto';
+  }
+  return localActivationFor(license, now);
+}
+export function localActivationFor(license, now = Date.now()) {
+  if (!license || !programHasLocalActivation(license.programId)) return null;
+  const ent = licenseEntitlementState(license, now);
+  return {
+    key: deriveLocalActivationKey(license),
+    programId: license.programId,
+    autoIssued: true,
+    source: 'cloud-license',
+    issuedAt: license.localKeyIssuedAt || null,
+    status: ent.state,
+    access: ent.access,
+    endsAt: license.endsAt || null,
+    graceDays: PROGRAM_DOWNLOAD_GRACE_DAYS,
+    graceDaysRemaining: ent.graceDaysRemaining,
+  };
+}
+export function localKeyHint(license) {
+  const key = deriveLocalActivationKey(license);
+  return key ? `${key.slice(0, 10)}…${key.slice(-4)}` : null;
+}
+export function normalizeLocalActivationKey(key) {
+  return String(key || '').trim().toUpperCase().replace(/\s+/g, '');
+}
 export function programDownloadPath(programId) {
   return `/api/storefront/programs/${encodeURIComponent(programId)}/download`;
 }
@@ -160,7 +230,7 @@ export function installerAvailable(program) {
 export function publicProgram(program, { owner = false } = {}) {
   if (!program) return null;
   const map = programMapping(program.id) || {};
-  const out = { ...program, ...map, downloadPath: programDownloadPath(program.id), installerAvailable: installerAvailable(program) };
+  const out = { ...program, ...map, downloadPath: programDownloadPath(program.id), installerAvailable: installerAvailable(program), hasLocalActivation: programHasLocalActivation(program.id) };
   if (!owner) delete out.installerUrl;
   if (out.releaseFile) {
     const { storedName, ...rest } = out.releaseFile;
@@ -416,6 +486,16 @@ export function ensureStorefrontStore(store) {
   }
   if (!store.customerUiConfig || typeof store.customerUiConfig !== 'object') store.customerUiConfig = { headlineAr: '', sections: [], features: {}, supportFull: true, localManagement: true, updates: true, backups: true, agentHubLinked: true };
   if (!Array.isArray(store.storeTestimonials)) store.storeTestimonials = [];
+  // Auto-issued local keys: licences predating the decision are stamped
+  // here once — no customer or owner step (validity mirrors the licence).
+  for (const l of store.programLicenses) {
+    if (programHasLocalActivation(l.programId) && !l.localKeyIssuedAt) {
+      l.localKeyIssuedAt = l.startedAt || l.createdAt || new Date().toISOString();
+      l.localKeyVersion = 1;
+      l.localKeySource = 'cloud-license-auto-backfill';
+      seededNow = true;
+    }
+  }
   if (!Array.isArray(store.trialGrants)) store.trialGrants = [];
   if (!store.trialGrantsBackfilled) {
     for (const l of store.programLicenses) {
@@ -517,6 +597,7 @@ export function startProgramTrial(store, { programId, tenantId, userEmail = '', 
   };
   store.trialGrants.unshift(grant);
   license.trialGrantId = grant.id;
+  ensureLocalActivationKey(license, { now });
   if (verdict.exception) {
     verdict.exception.consumedByLicenseId = license.id;
     verdict.exception.consumedAt = new Date(now).toISOString();
@@ -577,6 +658,7 @@ export function listTenantLicenses(store, tenantId) {
           licenseValid: ent.access === 'full',
         };
       })(),
+      localActivation: localActivationFor(l, now),
       effectiveStatus: effectiveLicenseStatus(l, now),
       daysRemaining: licenseDaysRemaining(l, now),
     }));
@@ -695,6 +777,7 @@ export function issueManualLicense(store, { programId, tenantId, userEmail = '',
   if (liveActive) {
     liveActive.endsAt = new Date(Date.parse(liveActive.endsAt) + spanMs).toISOString();
     liveActive.source = 'owner-issued-cash';
+    ensureLocalActivationKey(liveActive, { now });
     syncProgramEntitlement(store, liveActive, { now });
     return { license: liveActive, mode: 'extended' };
   }
@@ -708,6 +791,7 @@ export function issueManualLicense(store, { programId, tenantId, userEmail = '',
       liveTrial.deviceLabel = String(deviceLabel).trim() || null;
       if (liveTrial.deviceLabel) liveTrial.deviceBoundAt = new Date(now).toISOString();
     }
+    ensureLocalActivationKey(liveTrial, { now });
     syncProgramEntitlement(store, liveTrial, { now });
     return { license: liveTrial, mode: 'converted' };
   }
@@ -730,6 +814,7 @@ export function issueManualLicense(store, { programId, tenantId, userEmail = '',
     createdAt: new Date(now).toISOString(),
   };
   store.programLicenses.unshift(license);
+  ensureLocalActivationKey(license, { now });
   syncProgramEntitlement(store, license, { now });
   return { license, mode: 'created' };
 }
@@ -770,6 +855,9 @@ export function summarizeOwnerLicensing(store) {
     lastActivatedAt: l.lastActivatedAt || null,
     activationCount: Number(l.activationCount || 0),
     source: l.source,
+    hasLocalActivation: programHasLocalActivation(l.programId),
+    localKeyHint: programHasLocalActivation(l.programId) ? localKeyHint(l) : null,
+    localKeyIssuedAt: l.localKeyIssuedAt || null,
   }));
   rows.sort((a, b) => Date.parse(b.startedAt || 0) - Date.parse(a.startedAt || 0));
 
@@ -911,6 +999,71 @@ export function activateProgramLicense(store, { programId, tenantId, userEmail =
     expiresAt: issued.expiresAt,
     graceDays: issued.graceDays ?? OFFLINE_GRACE_DAYS,
     effectiveStatus: eff,
+    localActivation: ensureLocalActivationKey(license, { now }),
+  };
+}
+
+/**
+ * Local-program key verification: the installed program presents the
+ * auto-issued key and the CLOUD licence decides validity (the basis) —
+ * trial/active and the 7-day grace verify, past grace refuses. With a
+ * device fingerprint a live licence also binds/refreshes the device and
+ * returns the offline token (same transfer budget as desktop activation),
+ * so the key alone completes local activation with no second account step.
+ * Unknown keys refuse generically (no licence existence leak).
+ */
+export function verifyLocalActivationKey(store, { programId, localKey, deviceFingerprint = null, deviceLabel = null } = {}) {
+  ensureStorefrontStore(store);
+  const program = store.storePrograms.find((x) => x.id === programId && x.status !== 'archived');
+  if (!program) throw new StorefrontError('program_not_found', `Unknown program: ${programId}`);
+  if (!programHasLocalActivation(programId)) {
+    throw new StorefrontError('no_local_activation', `${program.name} has no local activation key — the cloud licence alone applies`);
+  }
+  const candidate = normalizeLocalActivationKey(localKey);
+  if (!candidate) throw new StorefrontError('invalid_local_key', 'Local activation key is required');
+  const now = Date.now();
+  let license = null;
+  for (const l of store.programLicenses) {
+    if (l.programId !== programId) continue;
+    const expected = deriveLocalActivationKey(l);
+    const a = Buffer.from(candidate);
+    const b = Buffer.from(expected);
+    if (a.length === b.length && timingSafeEqual(a, b)) { license = l; break; }
+  }
+  if (!license) throw new StorefrontError('invalid_local_key', 'Local activation key not recognized for this program');
+  ensureLocalActivationKey(license, { now });
+  const ent = licenseEntitlementState(license, now);
+  if (ent.access !== 'full') {
+    const err = new StorefrontError('license_expired', `Cloud licence for ${programId} expired (past grace) at ${license.endsAt}`);
+    err.license = license;
+    throw err;
+  }
+  let activation = null;
+  if (deviceFingerprint) {
+    try {
+      const r = activateProgramLicense(store, {
+        programId, tenantId: license.tenantId, userEmail: license.userEmail || '',
+        deviceFingerprint, deviceLabel,
+      });
+      activation = { mode: r.mode, token: r.token, issuedAt: r.issuedAt, expiresAt: r.expiresAt, graceDays: r.graceDays };
+    } catch (err) {
+      // In grace the key still verifies; device binding waits for renewal.
+      if (!(err instanceof StorefrontError && err.code === 'license_expired' && ent.state === 'grace')) throw err;
+    }
+  }
+  return {
+    valid: true,
+    programId,
+    programName: program.name,
+    licenseId: license.id,
+    tenantId: license.tenantId,
+    status: ent.state,
+    effectiveStatus: effectiveLicenseStatus(license, now),
+    endsAt: license.endsAt || null,
+    graceDays: PROGRAM_DOWNLOAD_GRACE_DAYS,
+    graceDaysRemaining: ent.graceDaysRemaining,
+    localActivation: localActivationFor(license, now),
+    activation,
   };
 }
 
@@ -1019,6 +1172,7 @@ export function activateProgramPurchase(store, tx) {
   license.lastInvoiceNo = tx.invoiceNo || null;
   license.purchasedAt = new Date(now).toISOString();
   license.purchaseCount = Number(license.purchaseCount || 0) + 1;
+  ensureLocalActivationKey(license, { now });
   syncProgramEntitlement(store, license, { now });
   return { license, mode, months };
 }

@@ -4,7 +4,7 @@ import { default as path } from 'node:path';
 import { readStore, writeStore } from '../core/db.mjs';
 import { recordAudit } from '../core/audit.mjs';
 import { createChargilyCheckout, GatewayNotConfiguredError } from '../services/billing.mjs';
-import { ensureStorefrontStore, listStorefrontPrograms, getStorefrontProgram, startProgramTrial, listTenantLicenses, linkLicenseDevice, transferLicenseDevice, activateProgramLicense, installerManifestFor, programPurchasePrice, listTenantProgramInvoices, updateStorefrontSettings, getPublicStorefrontSettings, addStoreTestimonial, removeStoreTestimonial, LICENSE_TRANSFER_LIMIT, StorefrontError, STORE_CATEGORIES, TRIAL_DAYS, authorizeProgramDownload, publicProgram } from '../services/storefront.mjs';
+import { ensureStorefrontStore, listStorefrontPrograms, getStorefrontProgram, startProgramTrial, listTenantLicenses, linkLicenseDevice, transferLicenseDevice, activateProgramLicense, installerManifestFor, programPurchasePrice, listTenantProgramInvoices, updateStorefrontSettings, getPublicStorefrontSettings, addStoreTestimonial, removeStoreTestimonial, LICENSE_TRANSFER_LIMIT, StorefrontError, STORE_CATEGORIES, TRIAL_DAYS, authorizeProgramDownload, publicProgram, localActivationFor, verifyLocalActivationKey } from '../services/storefront.mjs';
 import { streamProgramInstaller } from '../services/programDownloads.mjs';
 
 export function registerStorefrontRoutes(app, ctx) {
@@ -72,7 +72,8 @@ app.post('/api/storefront/programs/:id/trial', (req, res) => {
     ip: getClientIp(req),
   });
   writeStore(store);
-  res.status(201).json({ ok: true, license });
+  // Local key rides with the cloud licence automatically — no second step.
+  res.status(201).json({ ok: true, license: { ...license, localActivation: localActivationFor(license) } });
 });
 
 
@@ -261,9 +262,75 @@ app.post('/api/storefront/licenses/activate', (req, res) => {
       expiresAt: result.expiresAt,
       graceDays: result.graceDays,
       license: result.license,
+      localActivation: result.localActivation || null,
       transferLimit: LICENSE_TRANSFER_LIMIT,
     },
   });
+});
+
+// Owner decision 2026-12-28 — local-program key verification. The installed
+// program presents the key that was auto-issued with the cloud licence; the
+// cloud licence decides validity. Key possession is the credential (100-bit
+// derived key), attempts are IP-rate-limited and audited without the key.
+const localKeyAttempts = new Map();
+app.post('/api/storefront/licenses/verify-local-key', (req, res) => {
+  const ip = getClientIp(req) || 'unknown';
+  const nowMs = Date.now();
+  const windowStart = nowMs - 10 * 60000;
+  const attempts = (localKeyAttempts.get(ip) || []).filter((t) => t > windowStart);
+  if (attempts.length >= 30) {
+    return res.status(429).json({ error: 'محاولات كثيرة — حاول بعد قليل (429)', code: 'too_many_attempts' });
+  }
+  attempts.push(nowMs);
+  localKeyAttempts.set(ip, attempts);
+  const store = readStore();
+  const programId = String(req.body?.programId || '');
+  if (!programId) return res.status(400).json({ error: 'programId مطلوب (400)' });
+  let result;
+  try {
+    result = verifyLocalActivationKey(store, {
+      programId,
+      localKey: req.body?.localKey,
+      deviceFingerprint: req.body?.deviceFingerprint || null,
+      deviceLabel: req.body?.deviceLabel || null,
+    });
+  } catch (err) {
+    if (err instanceof StorefrontError) {
+      const status = err.code === 'program_not_found' ? 404
+        : err.code === 'invalid_fingerprint' ? 400
+        : err.code === 'license_expired' || err.code === 'transfer_limit_reached' ? 409 : 403;
+      recordAudit(store, {
+        organizationId: err.license?.tenantId || 'unknown',
+        user: null,
+        action: 'storefront.local_key_denied',
+        entity: 'program_license',
+        entityId: err.license?.id || programId,
+        summaryAr: `رفض تحقق مفتاح محلي ${programId}: ${err.code}`,
+        summaryFr: `Vérification de clé locale refusée ${programId} : ${err.code}`,
+        summaryEn: `Local key verification denied ${programId}: ${err.code}`,
+        details: { programId, code: err.code },
+        ip,
+        status: 'denied',
+      });
+      writeStore(store);
+      return res.status(status).json({ ok: false, valid: false, error: err.message, code: err.code, programId });
+    }
+    throw err;
+  }
+  recordAudit(store, {
+    organizationId: result.tenantId,
+    user: null,
+    action: 'storefront.local_key_verified',
+    entity: 'program_license',
+    entityId: result.licenseId,
+    summaryAr: `تحقق مفتاح محلي ${result.programName} — الحالة ${result.status} حتى ${String(result.endsAt || '').slice(0, 10)}${result.activation ? ` (ربط جهاز: ${result.activation.mode})` : ''}`,
+    summaryFr: `Clé locale vérifiée ${result.programName} — ${result.status} jusqu’au ${String(result.endsAt || '').slice(0, 10)}`,
+    summaryEn: `Local key verified ${result.programName} — ${result.status} until ${String(result.endsAt || '').slice(0, 10)}${result.activation ? ` (device: ${result.activation.mode})` : ''}`,
+    details: { programId, licenseId: result.licenseId, status: result.status, deviceMode: result.activation?.mode || null },
+    ip,
+  });
+  writeStore(store);
+  res.json({ ok: true, ...result });
 });
 
 // Wave 9E — EL GOLEA DEV program purchase via Chargily (CIB/Edahabia).

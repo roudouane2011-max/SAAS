@@ -18,6 +18,7 @@ export interface StoreProgram {
   installerSizeMb?: number | null;
   installerPublishedAt?: string | null;
   installerAvailable?: boolean;
+  hasLocalActivation?: boolean;
   downloadPath?: string;
   platformAppId?: string;
   sectorKey?: string;
@@ -111,7 +112,21 @@ export interface ProgramEntitlement {
   licenseValid: boolean;
 }
 
+export interface LocalActivation {
+  key: string;
+  programId: string;
+  autoIssued: boolean;
+  source: string;
+  issuedAt: string | null;
+  status: string;
+  access: string;
+  endsAt: string | null;
+  graceDays: number;
+  graceDaysRemaining: number;
+}
+
 export interface MyProgramLicense extends ProgramLicense {
+  localActivation?: LocalActivation | null;
   program: StoreProgram | null;
   programName?: string;
   entitlement?: ProgramEntitlement;
@@ -143,6 +158,9 @@ export interface OwnerLicenseRow {
   activationCount: number;
   transferCount: number;
   source: string;
+  hasLocalActivation?: boolean;
+  localKeyHint?: string | null;
+  localKeyIssuedAt?: string | null;
 }
 
 export interface ProgramInvoice {

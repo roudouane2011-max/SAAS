@@ -55,6 +55,7 @@ The platform ships as a **web app (PWA)**, an optional **Windows desktop shell (
 - Catalog of installable apps (**BizFlow**, School SaaS, POS SaaS, Booking SaaS, **AI Builder**) with one-click **14-day isolated trials**
 - Server-side license enforcement, device linking/transfer, offline license files, and owner licensing console
 - Storefront programs, public catalog, plan pricing, promos, and checkout intents (Chargily / Stripe ready)
+- **One licence, no dual activation** — the cloud licence is the basis; for programs with local activation (PhonePro, SMART STORE PRO, QuincailleriePro, ClinicPro, ElectroMeublePro, EL GOLEA Fashion) the local key (`ELG-…`) is issued automatically with the cloud licence (trial, manual issue, purchase, backfill), shown in the customer account, kept across conversion/renewal, and verified by the installed program via `POST /api/storefront/licenses/verify-local-key` against the cloud licence (incl. 7-day grace). Keys are HMAC-derived — never stored in plaintext. Cloud-only modules get no local key. (Wave 25, `scripts/verify-local-key-autoissue-25.mjs`)
 
 ### 💼 Commerce Suite (BizFlow)
 

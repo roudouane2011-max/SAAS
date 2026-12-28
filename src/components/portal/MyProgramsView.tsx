@@ -18,6 +18,8 @@ import {
   Phone,
   Headphones,
   Gamepad2,
+  KeyRound,
+  Copy,
 } from 'lucide-react';
 import type { AppState, MyProgramLicense, NavTab, ProgramInvoice, StorefrontPublicSettings } from '../../types';
 import { t } from '../../lib/i18n';
@@ -327,6 +329,28 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
                     {l.deviceFingerprintHint ? ` · ${t(lang, 'بصمة الجهاز', 'Device fingerprint', 'Empreinte')} ${l.deviceFingerprintHint}` : ''}
                     {l.lastActivatedAt ? ` · ${t(lang, 'آخر تفعيل', 'Last activated', 'Dernière activation')} ${fmtDate(l.lastActivatedAt, lang)}` : ''}
                   </p>
+                  {l.localActivation?.key && (
+                    <div className="rounded-xl border px-3 py-2.5" style={{ borderColor: 'var(--glass-border-soft)', background: 'rgba(29,78,216,0.06)' }}>
+                      <p className="text-[11.5px] font-bold flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
+                        <KeyRound className="w-3.5 h-3.5" />
+                        {t(lang, 'مفتاح التفعيل المحلي — صدر تلقائيًا مع ترخيص السحابة، بلا خطوة ثانية', 'Local activation key — issued automatically with your cloud licence, no second step', 'Clé d’activation locale — émise automatiquement avec votre licence cloud')}
+                      </p>
+                      <div className="flex items-center gap-2 mt-1.5">
+                        <code dir="ltr" className="text-[12.5px] font-black tracking-wide break-all" style={{ color: 'var(--text-primary)', textAlign: 'start' }}>{l.localActivation.key}</code>
+                        <button
+                          type="button"
+                          className="vip-btn-secondary shrink-0 min-h-[36px] px-2.5 rounded-lg font-bold text-[12px] flex items-center gap-1"
+                          onClick={() => { void navigator.clipboard?.writeText(l.localActivation!.key); onToast(t(lang, 'نُسخ مفتاح التفعيل المحلي', 'Local activation key copied', 'Clé copiée')); }}
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          {t(lang, 'نسخ', 'Copy', 'Copier')}
+                        </button>
+                      </div>
+                      <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
+                        {t(lang, 'صلاحيته تتبع ترخيص السحابة: التجديد يمدّده تلقائيًا بنفس المفتاح.', 'Its validity follows the cloud licence: renewal extends it automatically with the same key.', 'Sa validité suit la licence cloud : le renouvellement la prolonge avec la même clé.')}
+                      </p>
+                    </div>
+                  )}
                   {l.effectiveStatus === 'trial' && (
                     <div>
                       <div className="h-2.5 rounded-full overflow-hidden" style={{ background: 'var(--glass-bg-soft)' }} aria-hidden="true">
