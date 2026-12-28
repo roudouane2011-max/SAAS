@@ -46,13 +46,23 @@ import { VipAuthModal } from './components/identity/VipAuthModal';
 const StorefrontView = lazy(() => import('./components/storefront/StorefrontView').then((m) => ({ default: m.StorefrontView })));
 import { getCurrentHostMode } from './lib/hostMode';
 import { isBlockedNavTab } from './lib/hiddenFeatures';
+import { desktopProgramFromSearch } from './lib/desktopDeepLink';
 
 export default function App() {
   const [state, setState] = useState<AppState | null>(null);
   const [activeTab, setActiveTab] = useState<NavTab>(() => {
+    // Desktop installers land on their program module (?desktop=<id>);
+    // the query survives the sign-in gate reload, so the module opens
+    // right after login too.
+    const desktop = typeof window !== 'undefined' ? desktopProgramFromSearch(window.location.search) : null;
+    if (desktop && !isBlockedNavTab(desktop.tab)) return desktop.tab;
     try { return sessionStorage.getItem('elgolea-store-program') ? 'dev_store' : 'dashboard'; }
     catch { return 'dashboard'; }
   });
+  useEffect(() => {
+    const desktop = desktopProgramFromSearch(window.location.search);
+    if (desktop) document.title = desktop.title;
+  }, []);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // Owner decision 2026-12-27: blocked fake tabs never render; any stale
   // shortcut or notification target falls back to the dashboard.
