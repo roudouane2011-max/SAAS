@@ -29,6 +29,16 @@ export const STOREFRONT_API_ALLOWLIST = [
   /^\/api\/storefront\/programs$/,
   /^\/api\/storefront\/programs\/[^/]+$/,
   /^\/api\/storefront\/programs\/[^/]+\/(installer|purchase|trial|download|download-link)$/,
+  // Phase 27 — personal installer issue + signed native download, and the
+  // public one-time claim the desktop stub posts to.
+  /^\/api\/storefront\/programs\/[^/]+\/personal-installer(\/download)?$/,
+  /^\/api\/storefront\/installer\/claim$/,
+  // Phase 27 — customer sign-in on the store host: Google OAuth (server
+  // side) + WhatsApp OTP. Desktop-login codes are redeemed on the CLOUD
+  // host only (/api/auth/desktop-login deliberately NOT allowlisted).
+  /^\/api\/storefront\/auth\/config$/,
+  /^\/api\/storefront\/auth\/google\/(start|callback)$/,
+  /^\/api\/storefront\/auth\/whatsapp\/(request|verify)$/,
   /^\/api\/storefront\/settings$/,
   /^\/api\/storefront\/my-licenses$/,
   /^\/api\/storefront\/my-invoices$/,

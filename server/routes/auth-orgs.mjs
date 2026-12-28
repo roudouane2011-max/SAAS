@@ -6,6 +6,7 @@ import { hashPassword, verifyPassword, createSignedToken, extractAuthContext, ge
 import { ROLE_META, ROLE_PERMISSIONS, VALID_ROLES, normalizeRole, computeSubscriptionLifecycle } from '../core/rbac.mjs';
 import { recordAudit, getOrgAuditLogs } from '../core/audit.mjs';
 import { VALID_SHOP_VERTICALS } from '../domain/commerce.mjs';
+import { consumeDesktopLoginCode } from '../services/personalInstaller.mjs';
 
 export function registerAuthOrgRoutes(app, ctx) {
   const { getClientIp, authorizeRequest, assertSameTenantOrHq, buildOrgOverview, buildHydratedResponse, provisionNewOrganization } = ctx;
@@ -104,6 +105,75 @@ app.post('/api/auth/login', (req, res) => {
   );
 
   res.json({
+    ok: true,
+    token,
+    user: authCtx.user,
+    tenant: authCtx.tenant,
+    userOrganizations: authCtx.userOrganizations,
+    state: buildHydratedResponse(store, authCtx, req),
+  });
+});
+
+// Phase 27 — desktop login code redemption. The personal-installer claim
+// mints a one-time 10-minute code and the stub opens the cloud host with
+// ?desktop=<programId>&loginCode=<code>; the SPA posts it here for a real
+// session. Cloud host only (hostSeparation does not allowlist it on the
+// storefront), IP-limited, code consumed exactly once, audited.
+const desktopLoginAttempts = new Map();
+app.post('/api/auth/desktop-login', (req, res) => {
+  const ip = getClientIp(req) || 'unknown';
+  const now = Date.now();
+  const recent = (desktopLoginAttempts.get(ip) || []).filter((t) => t > now - 10 * 60000);
+  if (recent.length >= 30) {
+    return res.status(429).json({ error: 'محاولات كثيرة — حاول بعد قليل (429)', code: 'too_many_attempts' });
+  }
+  recent.push(now);
+  desktopLoginAttempts.set(ip, recent);
+
+  const store = readStore();
+  const record = consumeDesktopLoginCode(store, req.body?.code);
+  const user = record ? (store.users || []).find((u) => u.id === record.userId) || null : null;
+  const tenant = record ? (store.tenants || []).find((t) => t.id === record.tenantId) || null : null;
+  if (!record || !user || !tenant) {
+    recordAudit(store, {
+      organizationId: record?.tenantId || 'unknown',
+      user: user || null,
+      action: 'auth.desktop_login_denied',
+      entity: 'session',
+      entityId: record?.tenantId || 'unknown',
+      summaryAr: 'رفض كود دخول سطح مكتب (غير صالح/منتهٍ/مستعمل)',
+      summaryFr: 'Code de connexion desktop refusé (invalide/expiré/utilisé)',
+      summaryEn: 'Desktop login code denied (invalid/expired/used)',
+      details: { programId: record?.programId || null },
+      ip,
+      status: 'denied',
+    });
+    writeStore(store);
+    return res.status(401).json({
+      error: 'كود الدخول غير صالح أو انتهت صلاحيته (10 دقائق) — شغّل المثبّت الشخصي من جديد أو ادخل بالبريد (401)',
+      code: 'desktop_code_invalid',
+    });
+  }
+
+  const token = createSignedToken({
+    userId: user.id, tenantId: tenant.id, role: normalizeRole(user.role),
+    tv: Number(user.tokenVersion) || 0,
+  });
+  recordAudit(store, {
+    organizationId: tenant.id,
+    user,
+    action: 'auth.desktop_login',
+    entity: 'session',
+    entityId: tenant.id,
+    summaryAr: `دخول سطح مكتب بكود المثبّت الشخصي: ${user.fullName} (${record.programId || '—'})`,
+    summaryFr: `Connexion desktop par code installateur : ${user.fullName}`,
+    summaryEn: `Desktop sign-in via installer code: ${user.fullName} (${record.programId || '—'})`,
+    details: { programId: record.programId || null },
+    ip,
+  });
+  writeStore(store);
+  const authCtx = extractAuthContext({ headers: { authorization: `Bearer ${token}` }, body: {} }, store);
+  return res.json({
     ok: true,
     token,
     user: authCtx.user,

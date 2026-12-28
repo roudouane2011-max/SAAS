@@ -3,6 +3,45 @@ import { buildHeaders, handleJson, reqJson } from './core';
 import type { StoreProgram, ProgramLicense, MyProgramLicense, OwnerLicensingOverview, EntitlementInventory, EntitlementGrant, TrialExceptionGrant, DesktopActivation, InstallerManifest, ProgramInvoice, StorefrontPublicSettings, StoreTestimonial } from '../../types';
 
 export const storefrontApi = {
+  // Personal-installer wave (2026-12-28): Google/WhatsApp sign-in on the
+  // storefront + a small installer generated in the customer's name.
+  // Which providers are actually configured server-side (honest UI state:
+  // an unconfigured provider renders disabled, never as a fake button).
+  authConfig: () =>
+    fetch('/api/storefront/auth/config', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; google: boolean; whatsapp: boolean }>(r)
+    ),
+  whatsappRequest: (phone: string) =>
+    reqJson<{ ok: boolean; expiresInSeconds?: number }>('/api/storefront/auth/whatsapp/request', { phone }, 'POST'),
+  whatsappVerify: (payload: { phone: string; code: string; fullName?: string; orgNameAr?: string }) =>
+    reqJson<{
+      ok: boolean;
+      token: string;
+      tenant: { id: string; [key: string]: unknown };
+      user: { id?: string; fullName?: string; email?: string; [key: string]: unknown };
+    }>('/api/storefront/auth/whatsapp/verify', payload, 'POST'),
+  // Consent-gated: the server mints a short-lived personal installer bound
+  // to this customer + license. Error codes include license_required
+  // (start the trial, then retry) — surfaced via err.code by handleJson.
+  requestPersonalInstaller: (programId: string) =>
+    reqJson<{
+      ok: boolean;
+      url: string;
+      fileName: string;
+      sizeBytes: number;
+      sha256: string;
+      customerName: string;
+      expiresAt: string;
+    }>(`/api/storefront/programs/${encodeURIComponent(programId)}/personal-installer`, { consent: true }, 'POST'),
+  // Desktop shell one-click sign-in: the personal installer opens the app
+  // with ?loginCode=… and the code is exchanged for a session here.
+  desktopLogin: (code: string) =>
+    reqJson<{
+      ok: boolean;
+      token: string;
+      tenant: { id: string; [key: string]: unknown };
+      user: { id?: string; fullName?: string; email?: string; [key: string]: unknown };
+    }>('/api/auth/desktop-login', { code }, 'POST'),
 getStorefrontPrograms: () =>
     fetch('/api/storefront/programs', { headers: buildHeaders() }).then((r) =>
       handleJson<{ ok: boolean; programs: StoreProgram[]; categories: string[]; trialDays: number }>(r)

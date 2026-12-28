@@ -10,6 +10,15 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
+# Generic personal desktop stub (Windows amd64, no external Go deps).
+# The store appends the encrypted per-customer payload to this binary.
+FROM golang:1.23-alpine AS stub-builder
+WORKDIR /src
+COPY desktop-stub ./desktop-stub
+RUN mkdir -p /out && cd desktop-stub && \
+    GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
+    go build -trimpath -ldflags "-H windowsgui -s -w" -o /out/elgolea-stub.exe .
+
 FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
@@ -22,6 +31,7 @@ COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY --from=builder /app/dist ./dist
+COPY --from=stub-builder /out/elgolea-stub.exe /app/server/assets/elgolea-stub.exe
 COPY server ./server
 COPY database ./database
 COPY docs ./docs

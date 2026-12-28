@@ -130,6 +130,50 @@ export function verifyDownloadToken(token) {
 }
 
 /**
+ * Derive a purpose-bound 32-byte server key from the session secret
+ * (HMAC-SHA256 key separation). Callers get key material for ONE purpose
+ * (e.g. personal-installer payload encryption) without the session secret
+ * itself ever leaving this module, and rotating SESSION_SECRET rotates
+ * every derived key with it.
+ */
+export function deriveServerKey(purpose) {
+  return crypto.createHmac('sha256', SESSION_SECRET)
+    .update(`elg-derive-v1:${String(purpose || '')}`)
+    .digest();
+}
+
+/**
+ * Short-lived purpose-bound signed token (same shape as the download
+ * token, generalized): the purpose string is part of the signed body AND
+ * the HMAC input, so a token minted for one purpose (personal-installer
+ * download, Google OAuth state, …) can never verify for another.
+ */
+export function createPurposeToken({ purpose, ttlMs = DOWNLOAD_TOKEN_TTL_MS, ...claims }) {
+  const body = Buffer.from(JSON.stringify({
+    purpose, ...claims, exp: Date.now() + ttlMs,
+  })).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET)
+    .update(`purpose:${purpose}:${body}`).digest('base64url');
+  return `${body}.${sig}`;
+}
+export function verifyPurposeToken(token, purpose) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
+  const expected = crypto.createHmac('sha256', SESSION_SECRET)
+    .update(`purpose:${purpose}:${body}`).digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expected);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    if (payload.purpose !== purpose || !payload.exp || Date.now() > payload.exp) return null;
+    return payload;
+  } catch { return null; }
+}
+
+/**
  * Returns all organizations a user is allowed to access along with their effective role in each.
  * A single user can belong to MULTIPLE organizations (Requirement A5).
  */
