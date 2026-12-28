@@ -18,7 +18,7 @@
  * so "works on my machine" and "green in CI" are the same command.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,9 +40,13 @@ if (!suites.length) {
 }
 
 const dataDir = mkdtempSync(join(tmpdir(), `elgolea-verify-${Date.now()}-`));
+// Phase 27: personal-installer issuance needs a stub binary; CI/local have
+// no built desktop-stub, so the battery server gets a deterministic fake.
+const stubPath = process.env.STUB_PATH || join(dataDir, 'elgolea-stub.exe');
+if (!process.env.STUB_PATH) writeFileSync(stubPath, Buffer.concat([Buffer.from('MZ-verify-stub'), Buffer.alloc(4096, 7)]));
 const server = spawn('node', ['server/index.mjs'], {
   cwd: ROOT,
-  env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', NODE_ENV: 'development', DATA_DIR: dataDir },
+  env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', NODE_ENV: 'development', DATA_DIR: dataDir, STUB_PATH: stubPath },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 let serverLog = '';

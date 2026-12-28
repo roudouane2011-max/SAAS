@@ -269,6 +269,24 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
   const [pendingProgram, setPendingProgram] = useState<StoreProgram | null>(null);
   const [busyProgram, setBusyProgram] = useState('');
   const [form, setForm] = useState({ orgNameAr: '', fullName: '', email: '', password: '' });
+  // Personal-installer flow (2026-12-28): consent modal first, then
+  // Google/WhatsApp account, then a small installer minted in the
+  // customer's name that installs + signs in with one click.
+  const [consentProgram, setConsentProgram] = useState<StoreProgram | null>(null);
+  const [installDone, setInstallDone] = useState<{
+    program: StoreProgram; url: string; fileName: string; sizeBytes: number;
+    sha256: string; customerName: string; expiresAt: string;
+  } | null>(null);
+  const [authCfg, setAuthCfg] = useState<{ google: boolean; whatsapp: boolean } | null>(null);
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [waStep, setWaStep] = useState<'phone' | 'code'>('phone');
+  const [wa, setWa] = useState({ phone: '', code: '', fullName: '', orgNameAr: '' });
+  const [waBusy, setWaBusy] = useState(false);
+  const [waError, setWaError] = useState('');
+  const [waNeedsProfile, setWaNeedsProfile] = useState(false);
+  // Program awaiting completion after the Google redirect returns; set
+  // from the URL fragment / sessionStorage, consumed once programs load.
+  const [returnProgram, setReturnProgram] = useState<{ id: string; consented: boolean } | null>(null);
 
   const heroRef = useRef<HTMLElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -476,61 +494,64 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
     if (hasToken) void refreshLicenses();
   }, [refreshLicenses]);
 
-  // Native browser download via a short-lived signed link: founder and
-  // licensed customers download directly (progress in the browser), no
-  // trial POST and no 100MB JS blob that looks dead (2026-12-28 fix).
-  const downloadProgram = useCallback(async (p: StoreProgram) => {
+  // ── Personal installer flow (2026-12-28) ─────────────────────────────
+  // Trial/download press → consent modal → (account if needed) → server
+  // mints a small installer in the customer's name → native download →
+  // run instructions + SHA-256 fingerprint. Android/WhatsApp programs
+  // without an installer keep the previous behaviour untouched.
+  const noInstallerToast = useCallback((p: StoreProgram) => {
+    onToast(tr(`${p.name} تطبيق أندرويد/خدمة — تواصل معنا على واتساب للتفعيل`, `${p.name} is an Android/service app — contact us on WhatsApp`, `${p.name} est une application Android/service`));
+  }, [onToast, tr]);
+
+  const triggerNativeDownload = (url: string, fileName: string) => {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
+  const personalInstall = useCallback(async (p: StoreProgram) => {
+    if (!p.installerAvailable) { noInstallerToast(p); return; }
     setBusyProgram(p.id);
     try {
-      const link = await api.requestDownloadLink(p.id);
-      const a = document.createElement('a');
-      a.href = link.url;
-      a.download = link.fileName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      const mb = link.sizeBytes ? ` (${Math.round(link.sizeBytes / 1048576)} MB)` : '';
-      onToast(tr(`بدأ تنزيل ${p.name}${mb} — تابعه في تنزيلات المتصفح ثم ثبّته`, `${p.name} download started${mb} — follow it in browser downloads`, `Téléchargement de ${p.name} démarré${mb}`));
-      return true;
-    } catch (err) {
-      const code = (err as { code?: string })?.code;
-      if (code !== 'license_required') {
-        onToast(err instanceof Error ? err.message : tr('تعذّر التنزيل', 'Download failed', 'Échec du téléchargement'));
+      let minted;
+      try {
+        minted = await api.requestPersonalInstaller(p.id);
+      } catch (err) {
+        if ((err as { code?: string })?.code !== 'license_required') throw err;
+        // No license yet: start the free trial, then mint again.
+        try {
+          await api.startProgramTrial(p.id);
+          onToast(tr(`بدأت تجربتك المجانية ${trialDays} يومًا لـ${p.name}`, `Your ${trialDays}-day free trial of ${p.name} started`, `Essai gratuit de ${p.name} démarré`));
+        } catch (trialErr) {
+          const code = (trialErr as { code?: string })?.code;
+          const msg = trialErr instanceof Error ? trialErr.message : '';
+          if (code === 'trial_already_used') { onToast(msg); return; }
+          if (code !== 'trial_exists') {
+            onToast(msg || tr('تعذّر بدء التجربة', 'Could not start the trial', "Impossible de démarrer l'essai"));
+            return;
+          }
+          onToast(msg); // 409 trial_exists: trial already running, mint below.
+        }
+        minted = await api.requestPersonalInstaller(p.id);
       }
-      return false;
+      triggerNativeDownload(minted.url, minted.fileName);
+      setInstallDone({ program: p, ...minted });
+      void refreshLicenses();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : tr('تعذّر تجهيز المثبت الشخصي', 'Could not prepare your personal installer', "Impossible de préparer l'installeur"));
     } finally {
       setBusyProgram('');
     }
-  }, [onToast, tr]);
+  }, [noInstallerToast, onToast, refreshLicenses, tr, trialDays]);
 
-  const startTrialAndDownload = useCallback(async (p: StoreProgram) => {
-    if (!p.installerAvailable) {
-      onToast(tr(`${p.name} تطبيق أندرويد/خدمة — تواصل معنا على واتساب للتفعيل`, `${p.name} is an Android/service app — contact us on WhatsApp`, `${p.name} est une application Android/service`));
-      return;
-    }
-    // Already entitled (founder or active licence/trial): download now,
-    // never POST a trial that can only answer 409.
-    if (await downloadProgram(p)) return;
-    setBusyProgram(p.id);
-    try {
-      await api.startProgramTrial(p.id);
-      onToast(tr(`بدأت تجربتك المجانية ${trialDays} يومًا لـ${p.name}`, `Your ${trialDays}-day free trial of ${p.name} started`, `Essai gratuit de ${p.name} démarré`));
-    } catch (err) {
-      const code = (err as { code?: string })?.code;
-      const msg = err instanceof Error ? err.message : '';
-      if (code === 'trial_already_used') { onToast(msg); setBusyProgram(''); return; }
-      if (code !== 'trial_exists') {
-        onToast(msg || tr('تعذّر بدء التجربة', 'Could not start the trial', "Impossible de démarrer l'essai"));
-        setBusyProgram('');
-        return;
-      }
-      // 409 trial_exists: say why clearly, then download directly.
-      onToast(msg);
-    }
-    setBusyProgram('');
-    void refreshLicenses();
-    await downloadProgram(p);
-  }, [downloadProgram, onToast, refreshLicenses, tr, trialDays]);
+  // After any successful sign-in (email / WhatsApp / Google return) the
+  // consented pending program completes immediately.
+  const completePending = useCallback((pending: StoreProgram | null) => {
+    if (pending) void personalInstall(pending);
+  }, [personalInstall]);
 
   const enterWith = (p?: StoreProgram) => {
     if (!p) {
@@ -538,13 +559,38 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
       else { setAuthMode('register'); setAccountOpen(true); }
       return;
     }
+    if (!p.installerAvailable) {
+      // No installer (Android/WhatsApp service): previous behaviour.
+      if (!signedIn) {
+        setPendingProgram(p);
+        setAuthMode('register');
+        setAccountOpen(true);
+        return;
+      }
+      noInstallerToast(p);
+      return;
+    }
+    setConsentProgram(p);
+  };
+
+  const confirmConsent = () => {
+    const p = consentProgram;
+    if (!p) return;
+    setConsentProgram(null);
     if (!signedIn) {
       setPendingProgram(p);
       setAuthMode('register');
       setAccountOpen(true);
       return;
     }
-    void startTrialAndDownload(p);
+    void personalInstall(p);
+  };
+
+  const closeAccount = () => {
+    setAccountOpen(false);
+    setPendingProgram(null);
+    setWaError('');
+    setAuthError('');
   };
 
   const submitAuth = async (e: React.FormEvent) => {
@@ -571,7 +617,7 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
       const pending = pendingProgram;
       setPendingProgram(null);
       setAccountOpen(false);
-      if (pending) void startTrialAndDownload(pending);
+      completePending(pending);
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : tr('تعذّر إتمام العملية', 'Something went wrong', 'Une erreur est survenue'));
     } finally {
@@ -584,7 +630,137 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
     setSignedIn(false);
     setMyLicenses([]);
     setAccountOpen(false);
+    setPendingProgram(null);
     onToast(tr('تم تسجيل الخروج', 'Signed out', 'Déconnecté'));
+  };
+
+  // Which sign-in providers the server actually has configured; an
+  // unconfigured one renders disabled with an honest «يُفعّل قريبًا».
+  useEffect(() => {
+    let alive = true;
+    api.authConfig()
+      .then((r) => { if (alive) setAuthCfg({ google: Boolean(r.google), whatsapp: Boolean(r.whatsapp) }); })
+      .catch(() => { if (alive) setAuthCfg({ google: false, whatsapp: false }); });
+    return () => { alive = false; };
+  }, []);
+
+  const PENDING_INSTALL_KEY = 'elgolea-pending-install';
+
+  const startGoogle = () => {
+    try {
+      if (pendingProgram) {
+        sessionStorage.setItem(PENDING_INSTALL_KEY, JSON.stringify({ programId: pendingProgram.id, consented: true }));
+      } else {
+        sessionStorage.removeItem(PENDING_INSTALL_KEY);
+      }
+    } catch { /* storage unavailable */ }
+    const q = pendingProgram ? `?programId=${encodeURIComponent(pendingProgram.id)}` : '';
+    window.location.href = `/api/storefront/auth/google/start${q}`;
+  };
+
+  // Google return: /#authToken=..&tenantId=..&programId=.. (or authError).
+  // Save the session, scrub the fragment from the URL, then resume the
+  // pending program (consent was given before the redirect).
+  useEffect(() => {
+    const hash = window.location.hash.replace(/^#/, '');
+    if (!hash.includes('authToken=') && !hash.includes('authError=')) return;
+    const params = new URLSearchParams(hash);
+    const authError = params.get('authError');
+    const authToken = params.get('authToken');
+    const tenantId = params.get('tenantId');
+    const fragmentProgramId = params.get('programId');
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    let stored: { programId?: string; consented?: boolean } | null = null;
+    try {
+      const raw = sessionStorage.getItem(PENDING_INSTALL_KEY);
+      if (raw) stored = JSON.parse(raw) as { programId?: string; consented?: boolean };
+      sessionStorage.removeItem(PENDING_INSTALL_KEY);
+    } catch { /* storage unavailable */ }
+    if (authError || !authToken) {
+      onToast(tr('تعذّر الدخول عبر Google — جرّب واتساب أو البريد', 'Google sign-in failed — try WhatsApp or email', 'Échec Google — essayez WhatsApp ou e-mail'));
+      return;
+    }
+    setAuthCredentials(authToken, tenantId);
+    setSignedIn(true);
+    void refreshLicenses();
+    onToast(tr('تم تسجيل الدخول عبر Google — مرحبًا بك', 'Signed in with Google — welcome', 'Connecté avec Google — bienvenue'));
+    const targetId = stored?.programId || fragmentProgramId;
+    if (targetId) setReturnProgram({ id: targetId, consented: Boolean(stored?.consented) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Resume the Google-return program once the catalog has loaded.
+  useEffect(() => {
+    if (!returnProgram || !programs.length) return;
+    const prog = programs.find((x) => x.id === returnProgram.id);
+    setReturnProgram(null);
+    if (!prog) return;
+    if (returnProgram.consented) void personalInstall(prog);
+    else setConsentProgram(prog);
+  }, [returnProgram, programs, personalInstall]);
+
+  const waRequestCode = async () => {
+    const phone = wa.phone.replace(/[\s-]/g, '');
+    if (phone.replace(/\D/g, '').length < 9) {
+      setWaError(tr('أدخل رقم هاتف صحيحًا فيه واتساب', 'Enter a valid WhatsApp phone number', 'Numéro WhatsApp invalide'));
+      return;
+    }
+    setWaBusy(true);
+    setWaError('');
+    try {
+      await api.whatsappRequest(phone);
+      setWa((w) => ({ ...w, phone, code: '' }));
+      setWaStep('code');
+      onToast(tr('أُرسل رمز من 6 خانات إلى واتسابك', 'A 6-digit code was sent to your WhatsApp', 'Code à 6 chiffres envoyé sur WhatsApp'));
+    } catch (err) {
+      setWaError(err instanceof Error ? err.message : tr('تعذّر إرسال الرمز', 'Could not send the code', "Impossible d'envoyer le code"));
+    } finally {
+      setWaBusy(false);
+    }
+  };
+
+  const waVerifyCode = async () => {
+    const code = wa.code.replace(/\D/g, '');
+    if (code.length !== 6) {
+      setWaError(tr('أدخل الرمز المكوّن من 6 خانات', 'Enter the 6-digit code', 'Entrez le code à 6 chiffres'));
+      return;
+    }
+    if (waNeedsProfile && (!wa.fullName.trim() || !wa.orgNameAr.trim())) {
+      setWaError(tr('أول مرة: أدخل اسمك واسم المحل لإتمام فتح الحساب', 'First time: enter your name and shop name', 'Première fois : nom et commerce requis'));
+      return;
+    }
+    setWaBusy(true);
+    setWaError('');
+    try {
+      const res = await api.whatsappVerify({
+        phone: wa.phone,
+        code,
+        ...(wa.fullName.trim() ? { fullName: wa.fullName.trim() } : {}),
+        ...(wa.orgNameAr.trim() ? { orgNameAr: wa.orgNameAr.trim() } : {}),
+      });
+      setAuthCredentials(res.token, res.tenant.id);
+      setSignedIn(true);
+      await refreshLicenses();
+      onToast(tr('تم تسجيل الدخول عبر واتساب — مرحبًا بك', 'Signed in with WhatsApp — welcome', 'Connecté avec WhatsApp — bienvenue'));
+      const pending = pendingProgram;
+      setPendingProgram(null);
+      setAccountOpen(false);
+      setWaStep('phone');
+      setWa({ phone: '', code: '', fullName: '', orgNameAr: '' });
+      setWaNeedsProfile(false);
+      completePending(pending);
+    } catch (err) {
+      const code2 = (err as { code?: string })?.code || '';
+      if (/profile|name|org|register/i.test(code2)) {
+        // First sign-in for this number: the account needs a name + shop.
+        setWaNeedsProfile(true);
+        setWaError(tr('أول مرة بهذا الرقم: أدخل اسمك واسم المحل ثم أكّد', 'First time with this number: add your name and shop, then confirm', 'Première fois : ajoutez nom et commerce'));
+      } else {
+        setWaError(err instanceof Error ? err.message : tr('تعذّر التحقق من الرمز', 'Could not verify the code', 'Vérification impossible'));
+      }
+    } finally {
+      setWaBusy(false);
+    }
   };
   const shotOf = (p: StoreProgram) => (SHOTS[p.id] && shotOk[p.id] !== false ? SHOTS[p.id] : null);
 
@@ -1156,10 +1332,10 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
       {accountOpen && (
         <div className="sf-account-backdrop" role="dialog" aria-modal="true"
           aria-label={tr('حساب الزبون', 'Customer account', 'Compte client')}
-          onClick={() => setAccountOpen(false)}>
+          onClick={closeAccount}>
           <div className="sf-account-card" onClick={(e) => e.stopPropagation()}>
             <button type="button" className="sf-account-close" aria-label={tr('إغلاق', 'Close', 'Fermer')}
-              onClick={() => setAccountOpen(false)}>×</button>
+              onClick={closeAccount}>×</button>
             {signedIn ? (
               <>
                 <h2 className="sf-display font-black text-[22px]">{tr('حسابي وبرامجي', 'My account & programs', 'Mon compte et mes programmes')}</h2>
@@ -1183,9 +1359,9 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
                           </div>
                           {prog?.installerAvailable && (
                             <button type="button" className="sf-btn sf-btn-gold !py-2.5" disabled={busyProgram === prog.id}
-                              onClick={() => void downloadProgram(prog)}>
+                              onClick={() => setConsentProgram(prog)}>
                               <Download className="w-4 h-4" />
-                              {busyProgram === prog.id ? tr('جارٍ التنزيل…', 'Downloading…', 'Téléchargement…') : tr('تنزيل المثبت', 'Download installer', "Télécharger l'installeur")}
+                              {busyProgram === prog.id ? tr('جارٍ التجهيز…', 'Preparing…', 'Préparation…') : tr('سطّب الآن', 'Install now', 'Installer')}
                             </button>
                           )}
                         </li>
@@ -1200,48 +1376,213 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
             ) : (
               <>
                 <h2 className="sf-display font-black text-[22px]">
-                  {authMode === 'register' ? tr('افتح حسابك وابدأ التجربة', 'Create your account and start the trial', 'Créez votre compte') : tr('تسجيل الدخول', 'Sign in', 'Connexion')}
+                  {tr('ادخل حسابك وابدأ التجربة', 'Sign in and start the trial', 'Connectez-vous et commencez')}
                 </h2>
                 {pendingProgram && (
                   <p className="mt-2 text-[13.5px] font-bold" style={{ color: 'var(--sf-gold2)' }}>
-                    {tr(`بعد فتح الحساب تبدأ تجربة ${pendingProgram.name} المجانية وينزل المثبت مباشرة.`, `After signup your free ${pendingProgram.name} trial starts and the installer downloads.`, `Après l'inscription, l'essai ${pendingProgram.name} démarre.`)}
+                    {tr(`وافقت على تسطيب ${pendingProgram.name} — بعد الدخول ينزل مثبتك الشخصي مباشرة.`, `You approved installing ${pendingProgram.name} — your personal installer downloads right after sign-in.`, `Installation de ${pendingProgram.name} approuvée.`)}
                   </p>
                 )}
-                <div className="sf-account-tabs" role="tablist">
-                  <button type="button" role="tab" aria-selected={authMode === 'register'}
-                    className={authMode === 'register' ? 'is-active' : ''} onClick={() => setAuthMode('register')}>
-                    {tr('حساب جديد', 'New account', 'Nouveau compte')}
-                  </button>
-                  <button type="button" role="tab" aria-selected={authMode === 'login'}
-                    className={authMode === 'login' ? 'is-active' : ''} onClick={() => setAuthMode('login')}>
-                    {tr('عندي حساب', 'I have an account', "J'ai un compte")}
-                  </button>
+
+                {/* Google first (approved model) */}
+                <button type="button" className="sf-auth-google" disabled={!authCfg?.google}
+                  onClick={startGoogle}>
+                  <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
+                    <path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.7-.4-3.9z" />
+                    <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+                    <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+                    <path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.3-2.3 4.3-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.7-.4-3.9z" />
+                  </svg>
+                  <span>{tr('المتابعة عبر Google', 'Continue with Google', 'Continuer avec Google')}</span>
+                  {authCfg && !authCfg.google && <span className="sf-auth-soon">{tr('يُفعّل قريبًا', 'Coming soon', 'Bientôt')}</span>}
+                </button>
+
+                {/* WhatsApp code */}
+                <div className="sf-auth-wa">
+                  <div className="sf-auth-wa-head">
+                    <MessageCircle className="w-5 h-5" />
+                    <span>{tr('الدخول برمز واتساب', 'Sign in with a WhatsApp code', 'Code WhatsApp')}</span>
+                    {authCfg && !authCfg.whatsapp && <span className="sf-auth-soon">{tr('يُفعّل قريبًا', 'Coming soon', 'Bientôt')}</span>}
+                  </div>
+                  {authCfg?.whatsapp && (waStep === 'phone' ? (
+                    <div className="grid gap-2.5 mt-3">
+                      <input type="tel" dir="ltr" inputMode="tel" autoComplete="tel"
+                        value={wa.phone} onChange={(e) => setWa({ ...wa, phone: e.target.value })}
+                        placeholder="05xxxxxxxx" className="sf-account-input sf-ltr-input" />
+                      <button type="button" disabled={waBusy} className="sf-btn sf-btn-wa-solid w-full !py-3"
+                        onClick={() => void waRequestCode()}>
+                        {waBusy ? tr('جارٍ الإرسال…', 'Sending…', 'Envoi…') : tr('أرسل رمز واتساب', 'Send WhatsApp code', 'Envoyer le code')}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid gap-2.5 mt-3">
+                      <p className="text-[13px] font-bold" style={{ color: 'var(--sf-muted)' }}>
+                        {tr('أُرسل رمز من 6 خانات إلى', 'A 6-digit code was sent to', 'Code envoyé au')} <span dir="ltr">{wa.phone}</span>
+                      </p>
+                      <input dir="ltr" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+                        value={wa.code}
+                        onChange={(e) => setWa({ ...wa, code: e.target.value.replace(/\D/g, '').slice(0, 6) })}
+                        placeholder="------" className="sf-account-input sf-code-input" />
+                      <input value={wa.fullName} onChange={(e) => setWa({ ...wa, fullName: e.target.value })}
+                        placeholder={waNeedsProfile
+                          ? tr('اسمك الكامل (مطلوب أول مرة)', 'Your full name (required first time)', 'Nom complet (requis)')
+                          : tr('اسمك الكامل (أول مرة فقط)', 'Your full name (first time only)', 'Nom complet (1re fois)')}
+                        className="sf-account-input" />
+                      <input value={wa.orgNameAr} onChange={(e) => setWa({ ...wa, orgNameAr: e.target.value })}
+                        placeholder={waNeedsProfile
+                          ? tr('اسم المحل (مطلوب أول مرة)', 'Shop name (required first time)', 'Nom du commerce (requis)')
+                          : tr('اسم المحل (أول مرة فقط)', 'Shop name (first time only)', 'Nom du commerce (1re fois)')}
+                        className="sf-account-input" />
+                      <button type="button" disabled={waBusy} className="sf-btn sf-btn-wa-solid w-full !py-3"
+                        onClick={() => void waVerifyCode()}>
+                        {waBusy ? tr('جارٍ التحقق…', 'Verifying…', 'Vérification…') : tr('تأكيد والدخول', 'Confirm & sign in', 'Confirmer')}
+                      </button>
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] font-bold">
+                        <button type="button" className="sf-auth-link" disabled={waBusy}
+                          onClick={() => void waRequestCode()}>
+                          {tr('إعادة إرسال الرمز', 'Resend code', 'Renvoyer le code')}
+                        </button>
+                        <button type="button" className="sf-auth-link"
+                          onClick={() => { setWaStep('phone'); setWaError(''); }}>
+                          {tr('تغيير الرقم', 'Change number', 'Changer de numéro')}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {waError && <div className="mt-2.5 text-[13px] font-bold text-rose-300">{waError}</div>}
                 </div>
-                <form onSubmit={submitAuth} className="mt-4 grid gap-3">
-                  {authMode === 'register' && (
-                    <>
-                      <input required value={form.orgNameAr} onChange={(e) => setForm({ ...form, orgNameAr: e.target.value })}
-                        placeholder={tr('اسم المحل / المؤسسة', 'Shop / organization name', "Nom du commerce")} className="sf-account-input" />
-                      <input required value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-                        placeholder={tr('اسمك الكامل', 'Your full name', 'Votre nom complet')} className="sf-account-input" />
-                    </>
-                  )}
-                  <input required type="email" dir="ltr" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })}
-                    placeholder={tr('البريد الإلكتروني', 'Email', 'E-mail')} className="sf-account-input" />
-                  <input required type="password" dir="ltr" minLength={authMode === 'register' ? 8 : undefined}
-                    value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })}
-                    placeholder={tr('كلمة المرور (8 أحرف على الأقل)', 'Password (8+ characters)', 'Mot de passe (8+ caractères)')} className="sf-account-input" />
-                  {authError && <div className="text-[13px] font-bold text-rose-300">{authError}</div>}
-                  <button type="submit" disabled={authBusy} className="sf-btn sf-btn-gold w-full !py-3.5">
-                    {authBusy
-                      ? tr('جارٍ الإتمام…', 'Working…', 'En cours…')
-                      : authMode === 'register'
-                        ? tr('فتح الحساب وبدء التجربة', 'Create account & start trial', 'Créer le compte')
-                        : tr('تسجيل الدخول', 'Sign in', 'Connexion')}
-                  </button>
-                </form>
+
+                {/* Email/password: folded secondary option */}
+                <div className="sf-auth-divider"><span>{tr('أو', 'or', 'ou')}</span></div>
+                <button type="button" className="sf-auth-email-toggle" aria-expanded={emailOpen}
+                  onClick={() => setEmailOpen((v) => !v)}>
+                  {tr('الدخول بالبريد وكلمة المرور', 'Sign in with email & password', 'E-mail et mot de passe')}
+                  <span aria-hidden="true">{emailOpen ? '▴' : '▾'}</span>
+                </button>
+                {emailOpen && (
+                  <>
+                    <div className="sf-account-tabs" role="tablist">
+                      <button type="button" role="tab" aria-selected={authMode === 'register'}
+                        className={authMode === 'register' ? 'is-active' : ''} onClick={() => setAuthMode('register')}>
+                        {tr('حساب جديد', 'New account', 'Nouveau compte')}
+                      </button>
+                      <button type="button" role="tab" aria-selected={authMode === 'login'}
+                        className={authMode === 'login' ? 'is-active' : ''} onClick={() => setAuthMode('login')}>
+                        {tr('عندي حساب', 'I have an account', "J'ai un compte")}
+                      </button>
+                    </div>
+                    <form onSubmit={submitAuth} className="mt-4 grid gap-3">
+                      {authMode === 'register' && (
+                        <>
+                          <input required value={form.orgNameAr} onChange={(e) => setForm({ ...form, orgNameAr: e.target.value })}
+                            placeholder={tr('اسم المحل / المؤسسة', 'Shop / organization name', 'Nom du commerce')} className="sf-account-input" />
+                          <input required value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+                            placeholder={tr('اسمك الكامل', 'Your full name', 'Votre nom complet')} className="sf-account-input" />
+                        </>
+                      )}
+                      <input required type="email" dir="ltr" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })}
+                        placeholder={tr('البريد الإلكتروني', 'Email', 'E-mail')} className="sf-account-input" />
+                      <input required type="password" dir="ltr" minLength={authMode === 'register' ? 8 : undefined}
+                        value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })}
+                        placeholder={tr('كلمة المرور (8 أحرف على الأقل)', 'Password (8+ characters)', 'Mot de passe (8+ caractères)')} className="sf-account-input" />
+                      {authError && <div className="text-[13px] font-bold text-rose-300">{authError}</div>}
+                      <button type="submit" disabled={authBusy} className="sf-btn sf-btn-gold w-full !py-3.5">
+                        {authBusy
+                          ? tr('جارٍ الإتمام…', 'Working…', 'En cours…')
+                          : authMode === 'register'
+                            ? tr('فتح الحساب وبدء التجربة', 'Create account & start trial', 'Créer le compte')
+                            : tr('تسجيل الدخول', 'Sign in', 'Connexion')}
+                      </button>
+                    </form>
+                  </>
+                )}
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ── Install consent (approved model): personal installer ── */}
+      {consentProgram && (
+        <div className="sf-account-backdrop sf-consent-backdrop" role="dialog" aria-modal="true"
+          aria-label={tr(`موافقة تسطيب ${consentProgram.name}`, `Install consent ${consentProgram.name}`, 'Consentement')}
+          onClick={() => setConsentProgram(null)}>
+          <div className="sf-account-card" onClick={(e) => e.stopPropagation()}>
+            <button type="button" className="sf-account-close" aria-label={tr('إغلاق', 'Close', 'Fermer')}
+              onClick={() => setConsentProgram(null)}>×</button>
+            <span className="sf-consent-icon"><Download className="w-6 h-6" /></span>
+            <h2 className="sf-display font-black text-[22px] mt-3">
+              {tr(`تسطيب ${consentProgram.name} على جهازك`, `Install ${consentProgram.name} on your machine`, `Installer ${consentProgram.name}`)}
+            </h2>
+            <p className="mt-2.5 text-[14px] leading-[1.95]" style={{ color: 'var(--sf-muted)' }}>
+              {tr('مثبت صغير مولّد باسمك ومشفر بهويتك وترخيصك، لا يصلح لغيرك ولا يُشارك مع أحد.',
+                'A small installer generated in your name, encrypted with your identity and license — it works for no one else and must not be shared.',
+                'Un petit installeur généré à votre nom, chiffré avec votre identité et licence — inutilisable par autrui.')}
+            </p>
+            <ol className="sf-consent-steps">
+              <li><b>1</b><span>{tr('نزّل المثبت الصغير — يبدأ التنزيل فور موافقتك.', 'Download the small installer — it starts as soon as you approve.', "Téléchargez le petit installeur.")}</span></li>
+              <li><b>2</b><span>{tr('شغّله بضغطة واحدة على جهازك.', 'Run it with a single click on your machine.', 'Lancez-le en un clic.')}</span></li>
+              <li><b>3</b><span>{tr('يسطّب البرنامج ويدخل بك مباشرة — بلا بطاقة دخول وبلا كلمة مرور.', 'It installs the program and signs you in directly — no login card, no password.', 'Il installe et vous connecte directement.')}</span></li>
+            </ol>
+            <p className="mt-3 text-[12.5px] font-bold" style={{ color: 'var(--sf-faint)' }}>
+              {tr(`إن لم يكن عندك ترخيص بعد، تبدأ تجربتك المجانية ${trialDays} يومًا تلقائيًا.`,
+                `Without a license yet, your ${trialDays}-day free trial starts automatically.`,
+                `Sans licence, l'essai gratuit de ${trialDays} jours démarre automatiquement.`)}
+            </p>
+            <div className="sf-consent-actions">
+              <button type="button" className="sf-btn sf-btn-gold !py-3.5" disabled={busyProgram === consentProgram.id}
+                onClick={confirmConsent}>
+                <Download className="w-5 h-5" />
+                {tr('موافق، سطّب الآن', 'I agree — install now', "D'accord, installer")}
+              </button>
+              <button type="button" className="sf-btn sf-btn-ghost !py-3.5" onClick={() => setConsentProgram(null)}>
+                {tr('إلغاء', 'Cancel', 'Annuler')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Personal installer downloaded: run instructions + fingerprint ── */}
+      {installDone && (
+        <div className="sf-account-backdrop sf-consent-backdrop" role="dialog" aria-modal="true"
+          aria-label={tr('المثبت الشخصي جاهز', 'Your personal installer is ready', 'Installeur prêt')}
+          onClick={() => setInstallDone(null)}>
+          <div className="sf-account-card" onClick={(e) => e.stopPropagation()}>
+            <button type="button" className="sf-account-close" aria-label={tr('إغلاق', 'Close', 'Fermer')}
+              onClick={() => setInstallDone(null)}>×</button>
+            <span className="sf-consent-icon"><ShieldCheck className="w-6 h-6" /></span>
+            <h2 className="sf-display font-black text-[22px] mt-3">
+              {tr(`بدأ تنزيل مثبت ${installDone.program.name} الشخصي`, `Your personal ${installDone.program.name} installer is downloading`, 'Téléchargement démarré')}
+            </h2>
+            <dl className="sf-install-meta">
+              <div><dt>{tr('مولّد باسم', 'Generated for', 'Généré pour')}</dt><dd>{installDone.customerName}</dd></div>
+              <div><dt>{tr('الملف', 'File', 'Fichier')}</dt><dd dir="ltr" className="sf-break">{installDone.fileName}</dd></div>
+              <div><dt>{tr('الحجم', 'Size', 'Taille')}</dt><dd dir="ltr">{installDone.sizeBytes >= 1048576
+                ? `${(installDone.sizeBytes / 1048576).toFixed(1)} MB`
+                : `${Math.max(1, Math.round(installDone.sizeBytes / 1024))} KB`}</dd></div>
+              <div><dt>{tr('صالح حتى', 'Valid until', "Valable jusqu'au")}</dt>
+                <dd dir="ltr">{new Date(installDone.expiresAt).toLocaleString(lang === 'ar' ? 'ar-DZ' : lang)}</dd></div>
+            </dl>
+            <div className="sf-install-hash">
+              <span>{tr('بصمة الملف SHA-256 للتحقق', 'SHA-256 fingerprint', 'Empreinte SHA-256')}</span>
+              <code dir="ltr">{installDone.sha256}</code>
+            </div>
+            <ol className="sf-consent-steps">
+              <li><b>1</b><span>{tr('افتح الملف المنزّل من تنزيلات المتصفح.', 'Open the downloaded file from your browser downloads.', 'Ouvrez le fichier téléchargé.')}</span></li>
+              <li><b>2</b><span>{tr('شغّله بضغطة واحدة واتركه يكمل.', 'Run it with one click and let it finish.', 'Lancez-le en un clic.')}</span></li>
+              <li><b>3</b><span>{tr('سيُسطّب البرنامج ويدخل بك مباشرة بحسابك.', 'It installs the program and signs you in with your account.', 'Il installe et vous connecte.')}</span></li>
+            </ol>
+            <div className="sf-consent-actions">
+              <button type="button" className="sf-btn sf-btn-gold !py-3.5" onClick={() => setInstallDone(null)}>
+                {tr('تم، فهمت', 'Done', 'Terminé')}
+              </button>
+              <button type="button" className="sf-btn sf-btn-ghost !py-3.5"
+                onClick={() => triggerNativeDownload(installDone.url, installDone.fileName)}>
+                <Download className="w-4 h-4" />
+                {tr('إعادة التنزيل', 'Download again', 'Retélécharger')}
+              </button>
+            </div>
           </div>
         </div>
       )}

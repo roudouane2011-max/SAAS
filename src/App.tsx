@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Crown, CheckCircle2, AlertCircle } from 'lucide-react';
 import type { AppState, CommerceVerticalId, NavTab, SaasSettings, ThemeMode } from './types';
 import { api, setAuthCredentials } from './lib/api';
@@ -128,6 +128,21 @@ export default function App() {
     }
   };
   const [openAddClientOnMount, setOpenAddClientOnMount] = useState(false);
+  // Personal installer one-click sign-in (2026-12-28): the installer opens
+  // ?desktop=<id>&loginCode=<one-time code>. Exchange the code for a
+  // session BEFORE booting state, scrub it from the URL, and land directly
+  // on the program module — no login card. A bad/expired code shows a
+  // clear message and the normal sign-in remains available.
+  const [loginCodePending, setLoginCodePending] = useState(() => {
+    try { return Boolean(new URLSearchParams(window.location.search).get('loginCode')); }
+    catch { return false; }
+  });
+  const [desktopLoginError, setDesktopLoginError] = useState<string | null>(null);
+  // Google return fragment must reach StorefrontView even if a stale
+  // stored session already authenticated the boot state.
+  const [hasAuthFragment] = useState(() =>
+    typeof window !== 'undefined' && /authToken=|authError=/.test(window.location.hash));
+  const loginCodeExchangedRef = useRef(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -190,6 +205,32 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!loginCodePending || loginCodeExchangedRef.current) return;
+    loginCodeExchangedRef.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('loginCode') || '';
+    // Scrub the one-time code from the URL immediately (keep ?desktop=).
+    params.delete('loginCode');
+    const qs = params.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`);
+    api.desktopLogin(code)
+      .then((res) => {
+        setAuthCredentials(res.token, res.tenant.id);
+        setForcePlatform(true);
+        const desktop = desktopProgramFromSearch(window.location.search);
+        if (desktop && !isBlockedNavTab(desktop.tab)) setActiveTab(desktop.tab);
+        setLoginCodePending(false); // boot state now, with the new session
+      })
+      .catch((err) => {
+        setDesktopLoginError(
+          `تعذّر الدخول المباشر من المثبت — قد يكون الرمز منتهيًا أو مستعملًا. سجّل دخولك عاديًا بالأسفل.${err instanceof Error && err.message ? ` (${err.message})` : ''}`
+        );
+        setLoginCodePending(false); // normal boot + normal sign-in remain
+      });
+  }, [loginCodePending]);
+
+  useEffect(() => {
+    if (loginCodePending) return; // wait for the desktop-login exchange
     api
       .getState()
       .then((data) => {
@@ -200,7 +241,7 @@ export default function App() {
         setError(err instanceof Error ? err.message : 'Failed to load EL GOLEA CLOUD workspace');
         setLoading(false);
       });
-  }, []);
+  }, [loginCodePending]);
 
   useEffect(() => {
     if (!state) return;
@@ -307,6 +348,36 @@ export default function App() {
     }
   };
 
+  // Toast + desktop-login failure banner render on EVERY branch
+  // (storefront guests included — Google-return errors surface here).
+  const toastEl = toast ? (
+    <div className="fixed bottom-5 end-5 z-[95] max-w-md animate-floatSlow no-print" dir="rtl">
+      <div
+        className="px-4 py-3 rounded-2xl border shadow-2xl flex items-center gap-2.5 text-xs sm:text-sm font-bold"
+        style={{
+          background: 'var(--bg-surface-elevated)',
+          borderColor: 'var(--accent-border-strong)',
+          color: 'var(--text-primary)',
+          boxShadow: '0 20px 40px -12px rgba(0,0,0,0.65)',
+        }}
+      >
+        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+        <span>{toast}</span>
+      </div>
+    </div>
+  ) : null;
+  const desktopLoginErrorEl = desktopLoginError ? (
+    <div className="fixed top-4 inset-x-4 sm:inset-x-auto sm:end-5 z-[96] max-w-md no-print" dir="rtl" role="alert">
+      <div className="px-4 py-3 rounded-2xl border shadow-2xl flex items-start gap-2.5 text-xs sm:text-sm font-bold"
+        style={{ background: '#2a1215', borderColor: 'rgba(244,63,94,0.55)', color: '#fecdd3' }}>
+        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+        <span className="flex-1">{desktopLoginError}</span>
+        <button type="button" aria-label="إغلاق" className="shrink-0 text-base leading-none"
+          onClick={() => setDesktopLoginError(null)}>×</button>
+      </div>
+    </div>
+  ) : null;
+
   if (loading) {
     return (
       <div
@@ -320,7 +391,9 @@ export default function App() {
           <Crown className="w-8 h-8" />
         </div>
         <div className="text-lg font-extrabold tracking-wide">
-          جاري تشغيل EL GOLEA CLOUD — منصة SaaS متعددة التطبيقات...
+          {loginCodePending
+            ? 'جارٍ الدخول المباشر بحسابك…'
+            : 'جاري تشغيل EL GOLEA CLOUD — منصة SaaS متعددة التطبيقات...'}
         </div>
       </div>
     );
@@ -329,13 +402,17 @@ export default function App() {
   if (error || !state) {
     if (hostMode === 'storefront' && !forcePlatform) {
       return (
-        <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-sm" style={{ color: 'var(--text-muted)' }}>جارٍ تحميل المتجر…</div>}>
-          <StorefrontView
-            lang="ar"
-            onEnterPlatform={enterPlatformFromStore}
-            onToast={showToast}
-          />
-        </Suspense>
+        <>
+          <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-sm" style={{ color: 'var(--text-muted)' }}>جارٍ تحميل المتجر…</div>}>
+            <StorefrontView
+              lang="ar"
+              onEnterPlatform={enterPlatformFromStore}
+              onToast={showToast}
+            />
+          </Suspense>
+          {toastEl}
+          {desktopLoginErrorEl}
+        </>
       );
     }
     const needsAuth = /401|authentication|sign in/i.test(error || '');
@@ -376,19 +453,25 @@ export default function App() {
             إعادة المحاولة
           </button>
         )}
+        {toastEl}
+        {desktopLoginErrorEl}
       </div>
     );
   }
 
-  if (hostMode === 'storefront' && !forcePlatform && state && !state.auth.isAuthenticated) {
+  if (hostMode === 'storefront' && !forcePlatform && state && (!state.auth.isAuthenticated || hasAuthFragment)) {
     return (
-      <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-sm" style={{ color: 'var(--text-muted)' }}>جارٍ تحميل المتجر…</div>}>
-        <StorefrontView
-          lang={state.settings.language}
-          onEnterPlatform={enterPlatformFromStore}
-          onToast={showToast}
-        />
-      </Suspense>
+      <>
+        <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-sm" style={{ color: 'var(--text-muted)' }}>جارٍ تحميل المتجر…</div>}>
+          <StorefrontView
+            lang={state.settings.language}
+            onEnterPlatform={enterPlatformFromStore}
+            onToast={showToast}
+          />
+        </Suspense>
+        {toastEl}
+        {desktopLoginErrorEl}
+      </>
     );
   }
 
@@ -718,22 +801,8 @@ export default function App() {
 
       <SupportAiWidget lang={state.settings.language} screen={activeTab} />
 
-      {toast && (
-        <div className="fixed bottom-5 end-5 z-50 max-w-md animate-floatSlow no-print">
-          <div
-            className="px-4 py-3 rounded-2xl border shadow-2xl flex items-center gap-2.5 text-xs sm:text-sm font-bold"
-            style={{
-              background: 'var(--bg-surface-elevated)',
-              borderColor: 'var(--accent-border-strong)',
-              color: 'var(--text-primary)',
-              boxShadow: '0 20px 40px -12px rgba(0,0,0,0.65)',
-            }}
-          >
-            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
-            <span>{toast}</span>
-          </div>
-        </div>
-      )}
+      {toastEl}
+      {desktopLoginErrorEl}
     </div>
   );
 }

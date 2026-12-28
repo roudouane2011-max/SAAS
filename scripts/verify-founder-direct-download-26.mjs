@@ -58,7 +58,7 @@ async function main() {
   check(!isStorefrontApiAllowed('/api/state'), 'Store host still hides /api/state');
 
   const view = read('src/components/storefront/StorefrontView.tsx');
-  check(view.includes('api.requestDownloadLink'), 'UI downloads via signed native link (no giant blob)');
+  check(view.includes('api.requestPersonalInstaller'), 'UI downloads personal installer via signed native link (no giant blob)');
   check(!view.includes('downloadProgramInstaller'), 'UI no longer fetches the installer as a blob');
   check(view.includes("'trial_exists'") && view.includes("code === 'trial_already_used'"), 'UI shows the 409 reason by code');
   const routes = read('server/routes/storefront.mjs');
