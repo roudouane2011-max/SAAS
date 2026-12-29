@@ -57,6 +57,7 @@ const TAB_TITLES: Record<NavTab, { ar: string; fr: string; en: string }> = {
   pricing: { ar: 'الأسعار والمزايا', fr: 'Tarifs & Fonctionnalités', en: 'Pricing & Features' },
   operations: { ar: 'مركز العمليات والإطلاق', fr: 'Centre des Opérations & Lancement', en: 'Launch Operations Board' },
   sync_conflicts: { ar: 'مراجعة تعارضات المزامنة — مال ومخزون بقرار بشري مدقَّق', fr: 'Revue des conflits de synchro — décision humaine auditée', en: 'Sync Conflict Review — audited human decisions' },
+  invoice_ocr: { ar: 'فواتير الموردين بالذكاء السحابي — اعتماد صريح وحده يدخل المخزون', fr: 'Factures fournisseurs IA cloud — approbation explicite seule', en: 'Supplier Invoice Cloud OCR — explicit approval only' },
   launch_center: { ar: 'مركز الإطلاق الميداني Phase 7 — جاهزية Go-Live وبرنامج 15 مؤسسة تجريبية', fr: 'Centre de Lancement Terrain Phase 7 — Prêt Go-Live & 15 Pilotes', en: 'Field Launch Center Phase 7 — Go-Live Readiness & 15-Pilot Program' },
   dev_center: { ar: 'مركز التطوير — قيادة النظام والمزوّدات وسجل التدقيق والنسخ الاحتياطي', fr: 'Centre Développement — Supervision système, fournisseurs, audit & sauvegarde', en: 'Developer Center — System, providers, audit explorer & backup' },
   ai_engineering: { ar: 'هندسة الذكاء الاصطناعي — مركز الوكلاء وأنظمة الذكاء', fr: 'Ingénierie IA — Centre des agents & systèmes IA', en: 'AI Engineering — Agents & AI Systems Center' },

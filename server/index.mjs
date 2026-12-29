@@ -287,6 +287,7 @@ import { registerStorefrontRoutes } from './routes/storefront.mjs';
 import { registerEntitlementAdminRoutes } from './routes/entitlement-admin.mjs';
 import { registerOwnerConsoleRoutes } from './routes/owner-console.mjs';
 import { registerAiProviderRoutes } from './routes/ai-provider.mjs';
+import { registerInvoiceOcrRoutes } from './routes/invoice-ocr.mjs';
 import { registerNotifyProviderRoutes } from './routes/notify-provider.mjs';
 import { registerDevCenterRoutes } from './routes/dev-center.mjs';
 import { registerAutoPartsRoutes } from './routes/auto-parts.mjs';
@@ -336,6 +337,8 @@ function isAllowedOrigin(origin) {
   return /^(tauri|capacitor)?https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
 }
 app.use(cors({ origin: (origin, cb) => cb(null, isAllowedOrigin(origin)) }));
+// Invoice OCR carries one base64 photo — route-scoped larger limit only.
+app.use('/api/invoice-ocr', express.json({ limit: '14mb' }));
 app.use(express.json({
   limit: '1mb',
   // Wave 8V: capture the RAW body for webhook signature verification —
@@ -1284,6 +1287,7 @@ registerStorefrontRoutes(app, routeCtx);
 registerEntitlementAdminRoutes(app, routeCtx);
 registerOwnerConsoleRoutes(app, routeCtx);
 registerAiProviderRoutes(app, routeCtx);
+registerInvoiceOcrRoutes(app, routeCtx);
 registerNotifyProviderRoutes(app, routeCtx);
 registerDevCenterRoutes(app, routeCtx);
 registerAutoPartsRoutes(app, routeCtx);

@@ -229,3 +229,61 @@ export async function callAiProvider(config, { message, lang, context = {}, know
     return { ok: false, error: String(err?.message || err || 'provider_error').slice(0, 300) };
   }
 }
+
+/* ---------------- Vision adapter (invoice OCR) ---------------- */
+
+export const INVOICE_OCR_PROMPT =
+  'Extract this supplier invoice. Reply with ONLY a JSON object: ' +
+  '{"supplierName":string,"invoiceDate":string,"totalDzd":number,' +
+  '"lines":[{"name":string,"barcode":string,"qty":number,"unitPriceDzd":number,"lineTotalDzd":number}]}. ' +
+  'Amounts are Algerian dinars as printed. Use empty string / 0 when unreadable. Never invent lines.';
+
+/**
+ * Sends one invoice image to the configured cloud provider.
+ * Returns { ok, text, usage, provider, model } or { ok:false, error }.
+ * Usage is passed through verbatim when the provider reports it; cost is
+ * never estimated here.
+ */
+export async function callAiVision(config, { imageBase64, mimeType = 'image/jpeg' } = {}, { fetchImpl = fetch, timeoutMs = 60000 } = {}) {
+  if (!config || !config.apiKey) return { ok: false, error: 'provider_not_configured' };
+  if (!imageBase64) return { ok: false, error: 'image_required' };
+  const base = String(config.endpoint || PROVIDER_DEFAULTS[config.provider]?.endpoint || '').replace(/\/+$/, '');
+  const model = String(config.model || PROVIDER_DEFAULTS[config.provider]?.model || '');
+  try {
+    let text = '';
+    let usage = null;
+    if (config.provider === 'anthropic') {
+      const data = await postJson(fetchImpl, `${base}/v1/messages`,
+        { 'Content-Type': 'application/json', 'x-api-key': config.apiKey, 'anthropic-version': '2023-06-01' },
+        { model, max_tokens: 4000, messages: [{ role: 'user', content: [
+          { type: 'image', source: { type: 'base64', media_type: mimeType, data: imageBase64 } },
+          { type: 'text', text: INVOICE_OCR_PROMPT },
+        ] }] }, timeoutMs);
+      text = String(data?.content?.find?.((b) => b?.type === 'text')?.text || '').trim();
+      usage = data?.usage || null;
+    } else if (config.provider === 'google') {
+      const data = await postJson(fetchImpl, `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        { 'Content-Type': 'application/json', 'x-goog-api-key': config.apiKey },
+        { contents: [{ role: 'user', parts: [
+          { inline_data: { mime_type: mimeType, data: imageBase64 } },
+          { text: INVOICE_OCR_PROMPT },
+        ] }], generationConfig: { temperature: 0, maxOutputTokens: 4000 } }, timeoutMs);
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      text = parts.map((p) => p?.text || '').join('').trim();
+      usage = data?.usageMetadata || null;
+    } else {
+      const data = await postJson(fetchImpl, `${base}/chat/completions`,
+        { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
+        { model, temperature: 0, max_tokens: 4000, messages: [{ role: 'user', content: [
+          { type: 'text', text: INVOICE_OCR_PROMPT },
+          { type: 'image_url', image_url: { url: `data:${mimeType};base64,${imageBase64}` } },
+        ] }] }, timeoutMs);
+      text = String(data?.choices?.[0]?.message?.content || '').trim();
+      usage = data?.usage || null;
+    }
+    if (!text) return { ok: false, error: 'empty_provider_answer' };
+    return { ok: true, text, usage, provider: config.provider, model };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err || 'provider_error').slice(0, 300) };
+  }
+}

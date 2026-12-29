@@ -23,6 +23,7 @@ export type NavTab =
   | 'billing'
   | 'operations'
   | 'sync_conflicts'
+  | 'invoice_ocr'
   | 'launch_center'
   | 'dev_center'
   | 'ai_engineering'
