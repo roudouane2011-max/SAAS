@@ -41,6 +41,7 @@ export const STOREFRONT_API_ALLOWLIST = [
   /^\/api\/storefront\/auth\/whatsapp\/(request|verify)$/,
   /^\/api\/storefront\/settings$/,
   /^\/api\/storefront\/my-licenses$/,
+  /^\/api\/storefront\/my-tier$/,
   /^\/api\/storefront\/my-invoices$/,
   /^\/api\/storefront\/licenses\/activate$/,
   /^\/api\/storefront\/licenses\/verify-local-key$/,

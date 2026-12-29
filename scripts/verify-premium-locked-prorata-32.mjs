@@ -54,5 +54,6 @@ assert(read('src/components/platform/InvoiceOcrView.tsx').includes('PremiumLockB
 const routes = read('server/routes/storefront.mjs');
 assert(routes.includes("'/api/storefront/my-tier'") && routes.includes("'program_upgrade'") && routes.includes('upgrade_not_eligible'), 'routes: my-tier + pro-rata purchase + eligibility 409');
 assert(read('server/routes/owner-console.mjs').includes('upgrade-premium'), 'owner manual upgrade endpoint');
+assert(read('server/security/hostSeparation.mjs').includes('my-tier'), 'my-tier allowlisted on storefront host (customer account)');
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
