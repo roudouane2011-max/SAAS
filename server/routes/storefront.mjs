@@ -882,6 +882,10 @@ app.post('/api/storefront/installer/claim', (req, res) => {
     installerSizeBytes,
     localActivationKey: result.localActivationKey,
     licenseEndsAt: result.licenseEndsAt,
+    // Identity-only direct-entry provisioning for the local program
+    // (contract v1, no secret/password) — the stub persists it as
+    // provisioning.json before running a full installer.
+    provisioning: result.provisioning,
   });
 });
 

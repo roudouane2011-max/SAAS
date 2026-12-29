@@ -4,6 +4,10 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -82,13 +86,13 @@ func TestSafeFileName(t *testing.T) {
 
 func TestServerMessageShapes(t *testing.T) {
 	cases := map[string]string{
-		`{"ok":false,"messageAr":"انتهى الترخيص"}`:              "انتهى الترخيص",
-		`{"ok":false,"message":"رسالة"}`:                         "رسالة",
-		`{"ok":false,"error":"خطأ"}`:                             "خطأ",
-		`{"ok":false,"error":{"messageAr":"خطأ داخلي"}}`:         "خطأ داخلي",
-		`{"ok":false,"error":{"message":"inner"}}`:               "inner",
-		`{"ok":false}`:                                           "",
-		`{"ok":false,"messageAr":"أولوية","message":"ثانية"}`:    "أولوية",
+		`{"ok":false,"messageAr":"انتهى الترخيص"}`:       "انتهى الترخيص",
+		`{"ok":false,"message":"رسالة"}`:                 "رسالة",
+		`{"ok":false,"error":"خطأ"}`:                     "خطأ",
+		`{"ok":false,"error":{"messageAr":"خطأ داخلي"}}`: "خطأ داخلي",
+		`{"ok":false,"error":{"message":"inner"}}`:       "inner",
+		`{"ok":false}`: "",
+		`{"ok":false,"messageAr":"أولوية","message":"ثانية"}`: "أولوية",
 	}
 	for raw, want := range cases {
 		var resp claimResponse
@@ -107,7 +111,7 @@ func TestValidateClaim(t *testing.T) {
 		t.Errorf("shell: %v", err)
 	}
 	full := &claimResponse{OK: true, ProgramID: "phonepro", Mode: "full",
-		InstallerURL: "https://elgoleadevl.com/files/PhonePro-Setup.exe",
+		InstallerURL:    "https://elgoleadevl.com/files/PhonePro-Setup.exe",
 		InstallerSHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}
 	if err := validateClaim(full); err != nil {
 		t.Errorf("full: %v", err)
@@ -134,6 +138,63 @@ func TestIconICO(t *testing.T) {
 	offset := binary.LittleEndian.Uint32(ico[18:22])
 	if int(offset)+int(declared) != len(ico) {
 		t.Fatalf("offset %d + size %d != file %d", offset, declared, len(ico))
+	}
+}
+
+func TestWriteProvisioning(t *testing.T) {
+	if stubVersion != "1.1.0" {
+		t.Fatalf("stubVersion = %q, want 1.1.0", stubVersion)
+	}
+	raw := `{"ok":true,"programId":"phonepro","mode":"full","provisioning":{` +
+		`"v":1,"programId":"phonepro","customerName":"متجر الهواتف","ownerName":"مالك المتجر",` +
+		`"email":"v@example.invalid","phone":null,"storeName":"متجر الهواتف",` +
+		`"licenseEndsAt":"2027-01-01T00:00:00.000Z","licenseKind":"trial","issuedAt":"2026-12-29T00:00:00.000Z"}}`
+	var resp claimResponse
+	if err := json.Unmarshal([]byte(raw), &resp); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "ELGOLEA", "phonepro")
+	if err := writeProvisioning(dir, &resp); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "provisioning.json")
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var round map[string]any
+	if err := json.Unmarshal(got, &round); err != nil {
+		t.Fatal(err)
+	}
+	if len(round) != 10 || round["v"] != float64(1) || round["programId"] != "phonepro" ||
+		round["ownerName"] != "مالك المتجر" || round["phone"] != nil ||
+		round["licenseKind"] != "trial" {
+		t.Fatalf("provisioning.json contract mismatch: %s", got)
+	}
+	for _, secret := range []string{"password", "secret", "token", "loginCode", "localActivationKey"} {
+		if strings.Contains(string(got), secret) {
+			t.Fatalf("provisioning.json carries secret field %q: %s", secret, got)
+		}
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Fatalf("provisioning.json perm = %o, want 600", info.Mode().Perm())
+		}
+	}
+	// Missing / foreign contracts are refused, never written.
+	if err := writeProvisioning(dir, &claimResponse{ProgramID: "phonepro"}); err == nil {
+		t.Error("missing provisioning accepted")
+	}
+	foreign := resp
+	bad := *resp.Provisioning
+	bad.ProgramID = "gaming"
+	foreign.Provisioning = &bad
+	if err := writeProvisioning(dir, &foreign); err == nil {
+		t.Error("foreign-program provisioning accepted")
 	}
 }
 

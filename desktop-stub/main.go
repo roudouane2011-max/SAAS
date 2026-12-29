@@ -16,7 +16,11 @@
 //     read config.json beside the exe and open directly — no re-claim,
 //     no payload left on disk.
 //   - full: download installerUrl to a temp file, verify its SHA-256,
-//     run it and wait, show/save localActivationKey, then open launchUrl.
+//     write the identity-only provisioning.json (0600) into
+//     %LOCALAPPDATA%\ELGOLEA\<programId> so the local program opens
+//     directly with the customer's data (no login/register page), run
+//     the installer and wait, show/save localActivationKey. The cloud
+//     window is NOT opened after a full install.
 //
 // Without a payload it only explains (in Arabic) that the personal
 // installer is downloaded from the elgoleadevl.com store.
@@ -43,7 +47,7 @@ import (
 )
 
 const (
-	stubVersion  = "1.0.0"
+	stubVersion  = "1.1.0"
 	claimURL     = "https://elgoleadevl.com/api/storefront/installer/claim"
 	storeURL     = "https://elgoleadevl.com"
 	trailerMagic = "ELGOLEA1"
@@ -72,9 +76,26 @@ type claimResponse struct {
 	InstallerSizeBytes int64           `json:"installerSizeBytes"`
 	LocalActivationKey string          `json:"localActivationKey"`
 	LicenseEndsAt      string          `json:"licenseEndsAt"`
-	MessageAr string          `json:"messageAr"`
-	Message   string          `json:"message"`
-	ErrorRaw  json.RawMessage `json:"error"`
+	Provisioning       *provisioning   `json:"provisioning"`
+	MessageAr          string          `json:"messageAr"`
+	Message            string          `json:"message"`
+	ErrorRaw           json.RawMessage `json:"error"`
+}
+
+// provisioning is the frozen direct-entry identity contract (v1) the
+// claim response carries for the LOCAL program: identity only, never a
+// secret or password. Nullable fields stay null in provisioning.json.
+type provisioning struct {
+	V             int     `json:"v"`
+	ProgramID     string  `json:"programId"`
+	CustomerName  string  `json:"customerName"`
+	OwnerName     string  `json:"ownerName"`
+	Email         *string `json:"email"`
+	Phone         *string `json:"phone"`
+	StoreName     string  `json:"storeName"`
+	LicenseEndsAt *string `json:"licenseEndsAt"`
+	LicenseKind   string  `json:"licenseKind"` // "trial" | "paid" | "founder"
+	IssuedAt      string  `json:"issuedAt"`
 }
 
 // serverMessage extracts the server's (Arabic) error message from the
@@ -370,6 +391,17 @@ func installFull(resp *claimResponse, cfg *installedConfig) {
 	}
 	defer os.Remove(tmpPath)
 
+	// Direct entry: persist the customer's identity BEFORE the program
+	// installer runs, so the local program's first launch opens with
+	// their data instead of a login/register page. A write failure does
+	// not abort the install (the claim is already consumed) — it is
+	// surfaced as a warning in the final message.
+	provisionWarning := ""
+	if err := writeProvisioning(dir, resp); err != nil {
+		provisionWarning = "تعذّر حفظ بيانات الدخول المباشر (" + err.Error() +
+			") — قد يطلب البرنامج إدخال بياناتك عند أول فتح."
+	}
+
 	if err := runInstaller(tmpPath); err != nil {
 		fail(err.Error())
 		return
@@ -377,9 +409,17 @@ func installFull(resp *claimResponse, cfg *installedConfig) {
 	_ = saveConfig(dir, cfg)
 	_ = os.WriteFile(filepath.Join(dir, "icon.ico"), iconICO(), 0o644)
 
+	// No cloud window after a full install: the local program itself
+	// opens directly with the customer's provisioning data.
+	directEntry := "اكتمل تثبيت " + cfg.displayAr() + " بنجاح.\n" +
+		"سيفتح البرنامج المحلي مباشرة بمعلوماتك دون صفحة دخول أو تسجيل، " +
+		"ويمكنك إكمال عنوان المحل وبقية بياناته من إعدادات البرنامج."
+	if provisionWarning != "" {
+		directEntry += "\n\nتنبيه: " + provisionWarning
+	}
 	if resp.LocalActivationKey != "" {
 		saved := saveActivationKey(dir, cfg, resp.LocalActivationKey)
-		text := "مفتاح التفعيل المحلي لبرنامج " + cfg.displayAr() + ":\n\n" +
+		text := directEntry + "\n\nمفتاح التفعيل المحلي لبرنامج " + cfg.displayAr() + ":\n\n" +
 			resp.LocalActivationKey + "\n\n"
 		if saved != "" {
 			text += "حُفظ المفتاح أيضًا في ملف نصي:\n" + saved + "\n\n"
@@ -387,14 +427,50 @@ func installFull(resp *claimResponse, cfg *installedConfig) {
 		if resp.LicenseEndsAt != "" {
 			text += "الترخيص صالح إلى: " + resp.LicenseEndsAt
 		}
-		messageBox("EL GOLEA — مفتاح التفعيل", strings.TrimSpace(text), mbOK|mbInfo)
+		messageBox("EL GOLEA — "+cfg.displayAr(), strings.TrimSpace(text), mbOK|mbInfo)
 	} else {
-		messageBox("EL GOLEA — "+cfg.displayAr(), "اكتمل تثبيت البرنامج بنجاح.", mbOK|mbInfo)
+		messageBox("EL GOLEA — "+cfg.displayAr(), directEntry, mbOK|mbInfo)
 	}
+}
 
-	if cfg.LaunchURL != "" {
-		openLaunch(dir, cfg)
+// writeProvisioning stores the claim's provisioning contract as
+// provisioning.json (0600) in the program's ELGOLEA dir. It refuses a
+// missing/foreign contract instead of writing something the local
+// program would misread as another customer's identity.
+func writeProvisioning(dir string, resp *claimResponse) error {
+	p := resp.Provisioning
+	if p == nil {
+		return fmt.Errorf("لم يرسل الخادم بيانات الدخول المباشر")
 	}
+	if p.V != 1 || p.ProgramID != resp.ProgramID {
+		return fmt.Errorf("بيانات دخول مباشر غير مطابقة لهذا البرنامج")
+	}
+	switch p.LicenseKind {
+	case "trial", "paid", "founder":
+	default:
+		return fmt.Errorf("نوع ترخيص غير معروف في بيانات الدخول المباشر")
+	}
+	raw, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	dst := filepath.Join(dir, "provisioning.json")
+	tmp := dst + ".tmp"
+	_ = os.Remove(tmp)
+	if err := os.WriteFile(tmp, append(raw, '\n'), 0o600); err != nil {
+		return err
+	}
+	_ = os.Chmod(tmp, 0o600)
+	_ = os.Remove(dst)
+	if err := os.Rename(tmp, dst); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	_ = os.Chmod(dst, 0o600)
+	return nil
 }
 
 func downloadInstaller(resp *claimResponse) (string, error) {
