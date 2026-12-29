@@ -33,7 +33,7 @@ assert(indexSrc.includes("app.post('/api/storefront/programs/:id/purchase'"), 'p
 assert(indexSrc.includes("app.get('/api/storefront/my-invoices'"), 'my-invoices route present');
 assert(indexSrc.includes("tx.kind === 'program_purchase'"), 'activation branch dispatches program purchases');
 assert(indexSrc.includes('storefront.license_purchased'), 'purchase activation audit wired');
-assert(indexSrc.includes('GatewayNotConfiguredError ? 503'), 'keyless-prod 503 mapping on purchase route');
+assert(indexSrc.includes('chargily_not_configured') && indexSrc.includes('manualActivation: true'), 'keyless-prod 503 + manual-activation fallback code on purchase route');
 assert(read('server/services/storefront.mjs').includes('activateProgramPurchase'), 'activateProgramPurchase in storefront.mjs');
 assert(readApi().includes('purchaseProgram'), 'api.purchaseProgram present');
 assert(readApi().includes('getMyInvoices'), 'api.getMyInvoices present');

@@ -482,7 +482,18 @@ app.post('/api/storefront/programs/:id/purchase', async (req, res) => {
     res.json({ ok: true, transaction: tx, checkoutUrl: result.checkoutUrl, status: result.status, mode: result.mode, amountDzd, months, invoiceNo });
   } catch (err) {
     // Wave 8W doctrine: unconfigured gateway in production -> explicit 503.
-    res.status(err instanceof GatewayNotConfiguredError ? 503 : 500).json({ error: err instanceof Error ? err.message : 'Purchase failed' });
+    // 2026-12-29: carry a stable code so the storefront account falls back
+    // to the manual (sales WhatsApp) annual-activation path instead of a
+    // dead end while the owner's Chargily account is not live yet.
+    if (err instanceof GatewayNotConfiguredError) {
+      return res.status(503).json({
+        ok: false,
+        code: 'chargily_not_configured',
+        manualActivation: true,
+        error: 'الدفع الإلكتروني عبر Chargily يُفعَّل قريبًا — فعّل النسخة السنوية يدويًا عبر واتساب المبيعات (503)',
+      });
+    }
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Purchase failed' });
   }
 });
 
