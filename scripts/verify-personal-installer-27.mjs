@@ -81,7 +81,8 @@ async function main() {
       id: 'lic-27', programId: 'gaming', tenantId: 'tnt-27', status: 'trial',
       endsAt: new Date(Date.now() + 6 * 86400000).toISOString(), transferCount: 0,
     }],
-    users: [{ id: 'usr-27', tenantId: 'tnt-27', email: 'u27@example.invalid', role: 'owner', fullName: 'زبون 27' }],
+    users: [{ id: 'usr-27', tenantId: 'tnt-27', email: 'u27@example.invalid', phone: '0550123456', role: 'owner', fullName: 'زبون 27' }],
+    tenants: [{ id: 'tnt-27', orgNameAr: 'محل الألعاب 27' }],
     personalInstallers: [], desktopLoginCodes: [], whatsappOtps: [],
     tenantAppSubscriptions: [], appsCatalog: [], storefrontSeeded: true,
   };
@@ -105,6 +106,54 @@ async function main() {
   check(claimed.mode === 'shell' && Boolean(claimed.loginCode) && Boolean(issued2.record.claimedAt)
     && claimStore.programLicenses[0].deviceFingerprint === fp,
     'Claim succeeds once: shell mode, device bound, login code minted');
+
+  /* ---- unit: direct-entry provisioning contract v1 (no secrets) ---- */
+  const PROV_KEYS = ['v', 'programId', 'customerName', 'ownerName', 'email', 'phone',
+    'storeName', 'licenseEndsAt', 'licenseKind', 'issuedAt'];
+  const provClean = (p) => Boolean(p)
+    && JSON.stringify(Object.keys(p).sort()) === JSON.stringify([...PROV_KEYS].sort())
+    && !/password|secret|token|loginCode|localActivationKey|hash|key/i.test(JSON.stringify(p));
+  const prov = claimed.provisioning;
+  check(provClean(prov) && prov.v === 1 && prov.programId === 'gaming'
+    && prov.customerName === 'محل الألعاب 27' && prov.ownerName === 'زبون 27'
+    && prov.email === 'u27@example.invalid' && prov.phone === '0550123456'
+    && prov.storeName === 'محل الألعاب 27' && prov.licenseKind === 'trial'
+    && prov.licenseEndsAt === claimStore.programLicenses[0].endsAt
+    && Number.isFinite(Date.parse(prov.issuedAt)),
+    `Provisioning v1 exact (trial, identity only, no secret fields): ${JSON.stringify(prov)}`);
+
+  const claimVariant = ({ licenseStatus = null, role = 'owner', withTenant = true }) => {
+    const s = {
+      storePrograms: [{ id: 'phonepro', name: 'PhonePro', nameAr: 'فون برو', status: 'active' }],
+      programLicenses: licenseStatus ? [{
+        id: 'lic-v', programId: 'phonepro', tenantId: 'tnt-v', status: licenseStatus,
+        endsAt: new Date(Date.now() + 30 * 86400000).toISOString(), transferCount: 0,
+      }] : [],
+      users: [{ id: 'usr-v', tenantId: 'tnt-v', email: 'v@example.invalid', role, fullName: 'مالك المتجر' }],
+      tenants: withTenant ? [{ id: 'tnt-v', orgNameAr: 'متجر الهواتف' }] : [],
+      personalInstallers: [], desktopLoginCodes: [], whatsappOtps: [],
+      tenantAppSubscriptions: [], appsCatalog: [], storefrontSeeded: true,
+    };
+    const issued = issuePersonalInstaller(s, {
+      userId: 'usr-v', tenantId: 'tnt-v', programId: 'phonepro',
+      licenseId: licenseStatus ? 'lic-v' : null, customerName: 'متجر الهواتف',
+    });
+    return claimPersonalInstaller(s, {
+      payload: issued.record.payloadB64, fileSha256: issued.record.fileSha256,
+      deviceFingerprint: 'e'.repeat(64),
+    });
+  };
+  const paid = claimVariant({ licenseStatus: 'active' });
+  check(provClean(paid.provisioning) && paid.mode === 'full'
+    && paid.provisioning.licenseKind === 'paid' && paid.provisioning.phone === null
+    && paid.provisioning.storeName === 'متجر الهواتف' && Boolean(paid.provisioning.licenseEndsAt),
+    `Provisioning paid/full exact, phone null when absent: ${JSON.stringify(paid.provisioning)}`);
+  const founder = claimVariant({ role: 'founder', withTenant: false });
+  check(provClean(founder.provisioning) && founder.provisioning.licenseKind === 'founder'
+    && founder.provisioning.licenseEndsAt === null
+    && founder.provisioning.storeName === founder.provisioning.customerName
+    && founder.provisioning.ownerName === 'مالك المتجر',
+    `Provisioning founder/no-license exact, storeName falls back to customerName: ${JSON.stringify(founder.provisioning)}`);
   let usedErr = null;
   try {
     claimPersonalInstaller(claimStore, {
@@ -241,6 +290,13 @@ async function main() {
     && claim.body.programId === 'gaming' && Boolean(claim.body.customerName)
     && /cloud\.elgoleadevl\.com\/\?desktop=gaming&loginCode=/.test(claim.body.launchUrl || ''),
     `Claim succeeds after failed attempts (not consumed) — shell + launchUrl (got ${claim.status})`);
+  const liveProv = claim.body.provisioning;
+  check(provClean(liveProv) && liveProv.v === 1 && liveProv.programId === 'gaming'
+    && liveProv.customerName === 'محل اختبار 27' && liveProv.ownerName === 'زبون اختبار 27'
+    && liveProv.email === email && liveProv.storeName === 'محل اختبار 27'
+    && liveProv.licenseKind === 'trial' && Boolean(liveProv.licenseEndsAt)
+    && Number.isFinite(Date.parse(liveProv.issuedAt)),
+    `Live claim response carries provisioning v1, identity only, no secrets: ${JSON.stringify(liveProv)}`);
 
   const again = await json('/api/storefront/installer/claim', {
     method: 'POST', body: JSON.stringify(claimBody),

@@ -382,6 +382,30 @@ export function claimPersonalInstaller(store, { payload, fileSha256, deviceFinge
     userId: record.userId, tenantId: record.tenantId, programId: record.programId, now,
   });
 
+  // Direct-entry provisioning for the LOCAL program (frozen contract
+  // v1): identity only — NEVER a secret, password, token or key. The
+  // stub writes it to %LOCALAPPDATA%\ELGOLEA\<programId>\provisioning.json
+  // before running a full installer so the local program opens with the
+  // customer's own data instead of a login/register page.
+  const tenant = (store.tenants || []).find((t) => t.id === record.tenantId) || null;
+  const clean = (v, max = 120) => {
+    const s = String(v || '').trim().slice(0, max);
+    return s || null;
+  };
+  const provisioning = {
+    v: 1,
+    programId: record.programId,
+    customerName: record.customerName,
+    ownerName: clean(user.fullName) || record.customerName,
+    email: clean(user.email, 254),
+    phone: clean(user.phone, 40),
+    storeName: clean(tenant?.orgNameAr) || clean(tenant?.orgNameEn)
+      || clean(tenant?.orgNameFr) || clean(tenant?.name) || record.customerName,
+    licenseEndsAt: license?.endsAt || null,
+    licenseKind: !license ? 'founder' : license.status === 'trial' ? 'trial' : 'paid',
+    issuedAt: new Date(now).toISOString(),
+  };
+
   return {
     record,
     program,
@@ -393,5 +417,6 @@ export function claimPersonalInstaller(store, { payload, fileSha256, deviceFinge
     customerName: record.customerName,
     localActivationKey: license ? (localActivationFor(license, now)?.key || null) : null,
     licenseEndsAt: license?.endsAt || null,
+    provisioning,
   };
 }
