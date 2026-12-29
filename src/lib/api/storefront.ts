@@ -83,8 +83,12 @@ getStorefrontPrograms: () =>
     fetch('/api/storefront/owner/overview', { headers: buildHeaders() }).then((r) =>
       handleJson<{ ok: boolean; overview: OwnerLicensingOverview }>(r)
     ),
-  purchaseProgram: (programId: string, months: 12 | 24 = 12, tier: LicenseTier = 'base') =>
-    reqJson<{ ok: boolean; checkoutUrl: string; status: string; mode: string; amountDzd: number; months: number; tier: LicenseTier; invoiceNo: string }>(`/api/storefront/programs/${programId}/purchase`, { months, tier }, 'POST'),
+  purchaseProgram: (programId: string, months: 12 | 24 = 12, tier: LicenseTier = 'base', upgrade = false) =>
+    reqJson<{ ok: boolean; checkoutUrl: string; status: string; mode: string; amountDzd: number; months: number; tier: LicenseTier; invoiceNo: string }>(`/api/storefront/programs/${programId}/purchase`, { months, tier, upgrade }, 'POST'),
+  getMyTier: () =>
+    fetch('/api/storefront/my-tier', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; access: { hasLiveLicense: boolean; trial: boolean; premium: boolean; tier: string | null }; premiumFeatures: { key: string; labelAr: string; status: string }[]; licenses: { id: string; programId: string; programName: string; status: string; tier: string; endsAt: string; daysRemaining: number; upgradeQuote: import('../../types').PremiumUpgradeQuote | null; trialWarning: { daysRemaining: number; messageAr: string } | null }[] }>(r)
+    ),
   getMyInvoices: () =>
     fetch('/api/storefront/my-invoices', { headers: buildHeaders() }).then((r) =>
       handleJson<{ ok: boolean; invoices: ProgramInvoice[] }>(r)

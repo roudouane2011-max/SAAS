@@ -19,7 +19,7 @@ export type { LaunchCenterResult, LaunchPilotChecklist, LaunchPilotRecord, Launc
 export type { NotificationChannelsStatus, NotificationOutboxRecord, NotificationTemplateInfo } from './types/notifications';
 export type { OfflineLicenseInfo, SyncConflictInfo, SyncDeviceInfo, SyncOperationInput, SyncOperationKind, SyncPullResult, SyncReceipt, SyncStatusInfo } from './types/sync';
 export type { AiAgent, AiEngineeringStatus, AiFinding, AiFindingSeverity, AiFindingStatus, SupportAnswer, SupportCategory, SupportTicket, SupportTicketStatus } from './types/support-ai';
-export type { DesktopActivation, InstallerManifest, LicenseTier, MyProgramLicense, OwnerLicenseRow, OwnerLicensingOverview, OwnerPaymentRow, ProgramInvoice, ProgramLicense, ProgramTier, StoreProgram, StoreTestimonial, StorefrontPublicSettings, TierFeature } from './types/storefront';
+export type { DesktopActivation, InstallerManifest, LicenseTier, MyProgramLicense, PremiumUpgradeQuote, OwnerLicenseRow, OwnerLicensingOverview, OwnerPaymentRow, ProgramInvoice, ProgramLicense, ProgramTier, StoreProgram, StoreTestimonial, StorefrontPublicSettings, TierFeature } from './types/storefront';
 export type { AiProviderPublicConfig, DevAgentSummary, DevAuditPage, DevCenterOverview, DevProviderSummary, DevSyncRecent, NotifyChannelPublicConfig, NotifyProviderPublicConfig } from './types/providers';
 export type { PortalInvoice, PortalPendingIntent, PortalSubscription } from './types/portal';
 export type { AutoFitment, AutoPart, AutoPartSale, AutoPartsOverview, AutoSaleLine, AutoVehicle, AutoVehicleType } from './types/autoparts';

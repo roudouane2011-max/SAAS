@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { readStore, writeStore } from '../core/db.mjs';
 import { recordAudit } from '../core/audit.mjs';
 import { createChargilyCheckout, GatewayNotConfiguredError } from '../services/billing.mjs';
-import { ensureStorefrontStore, listStorefrontPrograms, getStorefrontProgram, startProgramTrial, listTenantLicenses, linkLicenseDevice, transferLicenseDevice, activateProgramLicense, installerManifestFor, programPurchasePrice, listTenantProgramInvoices, updateStorefrontSettings, getPublicStorefrontSettings, addStoreTestimonial, removeStoreTestimonial, LICENSE_TRANSFER_LIMIT, StorefrontError, STORE_CATEGORIES, TRIAL_DAYS, authorizeProgramDownload, publicProgram, localActivationFor, verifyLocalActivationKey, normalizeTier, TIER_NAMES } from '../services/storefront.mjs';
+import { ensureStorefrontStore, listStorefrontPrograms, getStorefrontProgram, startProgramTrial, listTenantLicenses, linkLicenseDevice, transferLicenseDevice, activateProgramLicense, installerManifestFor, programPurchasePrice, listTenantProgramInvoices, updateStorefrontSettings, getPublicStorefrontSettings, addStoreTestimonial, removeStoreTestimonial, LICENSE_TRANSFER_LIMIT, StorefrontError, STORE_CATEGORIES, TRIAL_DAYS, authorizeProgramDownload, publicProgram, localActivationFor, verifyLocalActivationKey, normalizeTier, TIER_NAMES, tenantTierAccess, premiumUpgradeQuote, TIER_FEATURES } from '../services/storefront.mjs';
 import { streamProgramInstaller } from '../services/programDownloads.mjs';
 import { createDownloadToken, verifyDownloadToken, createPurposeToken, verifyPurposeToken, createSignedToken, extractAuthContext, hashPassword, deriveServerKey } from '../core/auth.mjs';
 import { issuePersonalInstaller, rebuildInstallerBytes, claimPersonalInstaller, personalInstallerFileName, personalInstallerMode, ensurePersonalInstallerStore, PersonalInstallerError } from '../services/personalInstaller.mjs';
@@ -247,6 +247,20 @@ app.get('/api/storefront/my-licenses', (req, res) => {
   res.json({ ok: true, licenses: listTenantLicenses(store, authCtx.tenant.id), transferLimit: LICENSE_TRANSFER_LIMIT });
 });
 
+// Tier state for locked-but-visible Premium UI: access + per-licence
+// pro-rata upgrade quotes + trial-expiry warning. Server gate stays.
+app.get('/api/storefront/my-tier', (req, res) => {
+  const store = readStore();
+  const authCtx = authorizeRequest(req, res, store);
+  if (!authCtx) return;
+  if (!authCtx.token) return res.status(401).json({ error: 'حساب الزبون يتطلب تسجيل الدخول (401)' });
+  if (ensureStorefrontStore(store)) writeStore(store);
+  const access = tenantTierAccess(store, authCtx.tenant.id);
+  const licenses = listTenantLicenses(store, authCtx.tenant.id);
+  res.json({ ok: true, access, premiumFeatures: TIER_FEATURES.premium,
+    licenses: licenses.map((l) => ({ id: l.id, programId: l.programId, programName: l.programName, status: l.effectiveStatus, tier: l.tier, endsAt: l.endsAt, daysRemaining: l.daysRemaining, upgradeQuote: l.upgradeQuote, trialWarning: l.trialWarning })) });
+});
+
 function handleStorefrontDeviceAction(req, res, mode) {
   const store = readStore();
   const authCtx = authorizeRequest(req, res, store);
@@ -428,13 +442,22 @@ app.post('/api/storefront/programs/:id/purchase', async (req, res) => {
     const months = req.body?.months === 24 || req.body?.months === '24' ? 24 : req.body?.months === undefined || req.body?.months === 12 || req.body?.months === '12' ? 12 : 0;
     if (!months) return res.status(400).json({ error: 'مدة الشراء يجب أن تكون 12 أو 24 شهرًا (400)' });
     const tier = normalizeTier(req.body?.tier);
-    const amountDzd = programPurchasePrice(program, months, tier);
+    // Pro-rata Premium upgrade mid-year (owner decision 2026-12-29): pay
+    // only the price difference for the remaining span, end date unchanged.
+    const isUpgrade = req.body?.upgrade === true && tier === 'premium';
+    let upgradeQuote = null;
+    if (isUpgrade) {
+      const liveBase = (store.programLicenses || []).find((l) => l.programId === program.id && l.tenantId === authCtx.tenant.id && l.status === 'active' && normalizeTier(l.tier) !== 'premium' && Date.parse(l.endsAt) > Date.now());
+      upgradeQuote = liveBase ? premiumUpgradeQuote(store, liveBase) : null;
+      if (!upgradeQuote) return res.status(409).json({ ok: false, code: 'upgrade_not_eligible', error: 'الترقية التناسبية متاحة لترخيص أساسي سنوي حي فقط (409)' });
+    }
+    const amountDzd = isUpgrade ? upgradeQuote.amountDzd : programPurchasePrice(program, months, tier);
     const invoiceNo = `INV-PRG-${Math.floor(100000 + Math.random() * 899999)}`;
     const email = String(req.body?.customerEmail || authCtx.user?.email || '').trim();
     const baseUrl = getBaseUrl(req);
     const result = await createChargilyCheckout({
       amountDzd,
-      planName: `${program.name} ${TIER_NAMES[tier].nameEn} — ${months} months`,
+      planName: isUpgrade ? `${program.name} Premium upgrade (pro-rata ${upgradeQuote.remainingDays} days)` : `${program.name} ${TIER_NAMES[tier].nameEn} — ${months} months`,
       customerEmail: email,
       tenantId: authCtx.tenant.id,
       baseUrl,
@@ -447,7 +470,9 @@ app.post('/api/storefront/programs/:id/purchase', async (req, res) => {
       orgNameAr: authCtx.tenant.orgNameAr,
       orgNameEn: authCtx.tenant.orgNameEn,
       invoiceNo,
-      kind: 'program_purchase',
+      kind: isUpgrade ? 'program_upgrade' : 'program_purchase',
+      amountCentimes: isUpgrade ? upgradeQuote.amountCentimes : Math.round(amountDzd * 100),
+      upgradeQuote: isUpgrade ? upgradeQuote : null,
       programId: program.id,
       tier,
       purchaseMonths: months,

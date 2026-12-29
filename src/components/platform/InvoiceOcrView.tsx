@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Camera, CheckCircle2, Loader2, ScanLine, ShieldCheck } from 'lucide-react';
 import type { AppState } from '../../types';
 import { api } from '../../lib/api';
+import { PremiumLockBanner } from './PremiumLockBanner';
 import type { InvoiceOcrDecision, InvoiceOcrJob, InvoiceOcrProduct } from '../../lib/api/launch-sync';
 
 interface Props {
@@ -105,6 +106,7 @@ export function InvoiceOcrView({ onToast }: Props) {
 
   return (
     <div dir="rtl" className="space-y-4">
+      <PremiumLockBanner featureAr="قراءة فواتير الموردين بالذكاء الاصطناعي" />
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
           <ScanLine className="h-5 w-5" /> فواتير الموردين بالذكاء السحابي

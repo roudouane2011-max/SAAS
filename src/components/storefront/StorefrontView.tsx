@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Smartphone, ShoppingCart, Wrench, Stethoscope, Sofa, Shirt, BookOpen, MonitorSmartphone, Gamepad2,
   Check, ChevronLeft, ChevronRight, Pause, Play, MessageCircle, Phone, Download, KeyRound,
-  ShieldCheck, CreditCard, RefreshCw, Headphones, BadgeCheck, Plus, Sparkles, Star,
+  ShieldCheck, CreditCard, Lock, RefreshCw, Headphones, BadgeCheck, Plus, Sparkles, Star,
 } from 'lucide-react';
 import type { Language, LicenseTier, MyProgramLicense, StoreProgram, StorefrontPublicSettings } from '../../types';
 import { t } from '../../lib/i18n';
@@ -270,6 +270,7 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
   const [busyProgram, setBusyProgram] = useState('');
   const [buyBusy, setBuyBusy] = useState('');
   const [tierChoice, setTierChoice] = useState<Record<string, LicenseTier>>({});
+  const [upgradeFor, setUpgradeFor] = useState<MyProgramLicense | null>(null);
   const [form, setForm] = useState({ orgNameAr: '', fullName: '', email: '', password: '' });
   // Personal-installer flow (2026-12-28): consent modal first, then
   // Google/WhatsApp account, then a small installer minted in the
@@ -598,6 +599,36 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
       setBuyBusy('');
     }
   }, [manualActivationLink, onToast, refreshLicenses, tr]);
+
+  // Pro-rata Premium upgrade (owner decision 2026-12-29): locked-but-visible
+  // features; upgrade pays only the remaining-span difference, end unchanged.
+  const manualUpgradeLink = useCallback((l: MyProgramLicense, prog?: StoreProgram) => {
+    const q = l.upgradeQuote; if (!q) return null;
+    const name = prog?.name || l.programName || l.programId;
+    const amount = q.amountDzd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return waLink(tr(
+      `مرحبًا، عندي ${name} بالنسخة الأساسية وأريد الترقية إلى المميزة (Premium) بفرق السعر التناسبي: ${amount} دج عن ${q.remainingDays} يومًا متبقيًا حتى ${q.endsAt.slice(0, 10)}، بالدفع اليدوي. ترخيصي: ${l.id}${l.userEmail ? ` — حسابي: ${l.userEmail}` : ''}`,
+      `Hello, I have ${name} Base and want the pro-rata Premium upgrade: ${amount} DZD for ${q.remainingDays} remaining days until ${q.endsAt.slice(0, 10)}, manual payment. Licence: ${l.id}`,
+      `Bonjour, upgrade Premium prorata ${name} : ${amount} DA, licence ${l.id}`,
+    ));
+  }, [settings, tr]);
+  const buyUpgrade = useCallback(async (l: MyProgramLicense, prog?: StoreProgram) => {
+    setBuyBusy(l.id);
+    try {
+      const res = await api.purchaseProgram(l.programId, 12, 'premium', true);
+      if (res.status === 'paid') {
+        onToast(tr('رُقّي ترخيصك إلى المميزة — نفس تاريخ الانتهاء، والمزايا فُتحت', 'Upgraded to Premium — same end date, features unlocked', 'Upgrade Premium activé'));
+        setUpgradeFor(null); await refreshLicenses();
+      } else if (res.checkoutUrl) { window.location.href = res.checkoutUrl; }
+    } catch (err) {
+      const e = err as { code?: string; status?: number };
+      if (e?.status === 503 || e?.code === 'chargily_not_configured') {
+        const link = manualUpgradeLink(l, prog);
+        onToast(tr('الدفع الإلكتروني يُفعَّل قريبًا — أكمل الترقية يدويًا عبر واتساب المبيعات', 'Online payment soon — complete the upgrade manually via sales WhatsApp', 'Paiement en ligne bientôt — upgrade manuel WhatsApp'));
+        if (link) window.open(link, '_blank', 'noopener');
+      } else onToast(err instanceof Error ? err.message : tr('تعذّرت الترقية', 'Upgrade failed', 'Échec upgrade'));
+    } finally { setBuyBusy(''); }
+  }, [manualUpgradeLink, onToast, refreshLicenses, tr]);
 
   // After any successful sign-in (email / WhatsApp / Google return) the
   // consented pending program completes immediately.
@@ -1519,6 +1550,31 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
                                 {tr('أعجبك البرنامج؟ فعّل النسخة السنوية هنا — التمديد يصل برنامجك المسطّب عند فتحه متصلًا، بلا إعادة تسطيب وبلا فقدان بيانات.', 'Liked it? Activate the annual licence here — the extension reaches your installed program when you open it online, no reinstall, no data loss.', "Le programme vous plaît ? Activez la licence annuelle ici — sans réinstallation ni perte de données.")}
                               </div>
                             )}
+                            {l.trialWarning && (
+                              <div className="text-[12.5px] font-bold mt-2" role="alert" style={{ color: 'var(--sf-gold2)' }}>
+                                {tr(l.trialWarning.messageAr, 'Your trial ends soon: choosing Base locks Premium features (sync, invoice OCR, WhatsApp alerts…). Activate Premium to keep them.', "Essai bientôt terminé : Base verrouille les fonctions Premium.")}
+                              </div>
+                            )}
+                            {l.effectiveStatus === 'active' && l.tier !== 'premium' && prog?.tiers && (
+                              <div className="mt-2" data-testid="premium-locked-features">
+                                <div className="text-[12.5px] font-black">{tr('مزايا المميزة — ظاهرة ومقفلة عندك', 'Premium features — visible, locked for you', 'Fonctions Premium — visibles, verrouillées')}</div>
+                                <ul className="mt-1 grid gap-1">
+                                  {prog.tiers.premium.features.filter((f) => f.status === 'available').map((f) => (
+                                    <li key={f.key}>
+                                      <button type="button" className="text-[12.5px] font-bold inline-flex items-center gap-1.5" onClick={() => setUpgradeFor(l)}>
+                                        <Lock className="w-3.5 h-3.5" /> {lang === 'ar' ? f.labelAr : lang === 'fr' ? f.labelFr : f.labelEn}
+                                        <span className="sf-auth-soon">Premium</span>
+                                      </button>
+                                    </li>
+                                  ))}
+                                </ul>
+                                {l.upgradeQuote && (
+                                  <button type="button" className="sf-btn sf-btn-gold !py-2 mt-2" onClick={() => setUpgradeFor(l)}>
+                                    {tr(`رقِّ إلى المميزة بفرق تناسبي — ${l.upgradeQuote.amountDzd.toLocaleString('en-US', { minimumFractionDigits: 2 })} دج فقط`, `Upgrade to Premium pro-rata — only ${l.upgradeQuote.amountDzd.toFixed(2)} DZD`, 'Upgrade Premium prorata')}
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </div>
                           <div className="grid gap-2 shrink-0">
                             <div className="sf-tier-choice" role="group" aria-label={tr('اختر نسخة التفعيل', 'Choose activation tier', "Choisissez le niveau")}>
@@ -1686,6 +1742,40 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
                 )}
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ── Premium pro-rata upgrade modal ── */}
+      {upgradeFor?.upgradeQuote && (
+        <div className="sf-account-backdrop sf-consent-backdrop" role="dialog" aria-modal="true"
+          aria-label={tr('الترقية إلى المميزة', 'Upgrade to Premium', 'Upgrade Premium')}
+          onClick={() => setUpgradeFor(null)}>
+          <div className="sf-account-card" onClick={(e) => e.stopPropagation()}>
+            <button type="button" className="sf-account-close" aria-label={tr('إغلاق', 'Close', 'Fermer')} onClick={() => setUpgradeFor(null)}>×</button>
+            <span className="sf-consent-icon"><Lock className="w-6 h-6" /></span>
+            <h2 className="sf-display font-black text-[22px] mt-3">{tr('الترقية إلى النسخة المميزة', 'Upgrade to Premium', 'Upgrade Premium')}</h2>
+            <p className="mt-2.5 text-[14px] leading-[1.95]" style={{ color: 'var(--sf-muted)' }}>
+              {tr(`تدفع فرق السعر عن المدة المتبقية فقط: ${upgradeFor.upgradeQuote.remainingDays} يومًا حتى ${upgradeFor.upgradeQuote.endsAt.slice(0, 10)}، وتاريخ انتهاء ترخيصك لا يتغير. تُفتح المزامنة وOCR الفواتير وتنبيهات واتساب وبقية مزايا المميزة فور التفعيل.`,
+                `You pay only the difference for the remaining ${upgradeFor.upgradeQuote.remainingDays} days until ${upgradeFor.upgradeQuote.endsAt.slice(0, 10)}; your licence end date does not change.`,
+                'Vous payez uniquement la différence prorata ; la date de fin ne change pas.')}
+            </p>
+            <div className="sf-display font-black text-[30px] mt-3" dir="ltr">
+              {upgradeFor.upgradeQuote.amountDzd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {tr('دج', 'DZD', 'DA')}
+            </div>
+            <div className="sf-consent-actions">
+              <button type="button" className="sf-btn sf-btn-gold !py-3.5" disabled={buyBusy === upgradeFor.id}
+                onClick={() => void buyUpgrade(upgradeFor, programs.find((x) => x.id === upgradeFor.programId))}>
+                <CreditCard className="w-5 h-5" /> {tr('ادفع ورقِّ الآن', 'Pay & upgrade now', 'Payer et upgrader')}
+              </button>
+              {manualUpgradeLink(upgradeFor, programs.find((x) => x.id === upgradeFor.programId)) && (
+                <a className="sf-btn sf-btn-wa !py-3.5" target="_blank" rel="noreferrer"
+                  href={manualUpgradeLink(upgradeFor, programs.find((x) => x.id === upgradeFor.programId)) || undefined}>
+                  <MessageCircle className="w-5 h-5" /> {tr('ترقية يدوية عبر واتساب', 'Manual upgrade via WhatsApp', 'Upgrade manuel WhatsApp')}
+                </a>
+              )}
+              <button type="button" className="sf-btn sf-btn-ghost !py-3.5" onClick={() => setUpgradeFor(null)}>{tr('إلغاء', 'Cancel', 'Annuler')}</button>
+            </div>
           </div>
         </div>
       )}
