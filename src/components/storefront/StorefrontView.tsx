@@ -268,6 +268,7 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
   const [authError, setAuthError] = useState('');
   const [pendingProgram, setPendingProgram] = useState<StoreProgram | null>(null);
   const [busyProgram, setBusyProgram] = useState('');
+  const [buyBusy, setBuyBusy] = useState('');
   const [form, setForm] = useState({ orgNameAr: '', fullName: '', email: '', password: '' });
   // Personal-installer flow (2026-12-28): consent modal first, then
   // Google/WhatsApp account, then a small installer minted in the
@@ -547,6 +548,53 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
     }
   }, [noInstallerToast, onToast, refreshLicenses, tr, trialDays]);
 
+  // Trial → annual activation (2026-12-29): the buy path lives in the
+  // customer's storefront account, never only in the developer console.
+  // Chargily checkout when configured; until the owner's Chargily account
+  // is live the gateway answers 503 and we fall back to the manual path:
+  // a prefilled sales-WhatsApp message identifying program, price and
+  // licence, which the owner activates from HQ (issueManualLicense
+  // converts the trial in place — same licence, same local key, so the
+  // installed program picks the extension up on its next online open,
+  // no reinstall).
+  const manualActivationLink = useCallback((l: MyProgramLicense, prog?: StoreProgram) => {
+    const name = prog?.name || l.programName || l.programId;
+    const price = prog?.priceDzd ? `${fmtDzd(prog.priceDzd)} دج` : '';
+    const text = tr(
+      `مرحبًا، جرّبت ${name} وأريد تفعيل النسخة السنوية (${price}/سنة) بالدفع اليدوي. ترخيصي: ${l.id}${l.userEmail ? ` — حسابي: ${l.userEmail}` : ''}`,
+      `Hello, I trialled ${name} and want to activate the annual licence (${price}/year) with manual payment. My licence: ${l.id}${l.userEmail ? ` — account: ${l.userEmail}` : ''}`,
+      `Bonjour, j'ai essayé ${name} et je veux activer la licence annuelle (${price}/an) en paiement manuel. Ma licence : ${l.id}${l.userEmail ? ` — compte : ${l.userEmail}` : ''}`,
+    );
+    return waLink(text);
+  }, [settings, tr]);
+
+  const buyAnnual = useCallback(async (l: MyProgramLicense, prog?: StoreProgram) => {
+    setBuyBusy(l.id);
+    try {
+      const res = await api.purchaseProgram(l.programId, 12);
+      if (res.status === 'paid') {
+        onToast(tr('تم تفعيل النسخة السنوية — افتح برنامجك متصلًا بالإنترنت ليصله التمديد بلا إعادة تسطيب', 'Annual licence activated — open your program online and the extension reaches it, no reinstall', 'Licence annuelle activée — ouvrez le programme en ligne, sans réinstallation'));
+        await refreshLicenses();
+      } else if (res.checkoutUrl) {
+        window.location.href = res.checkoutUrl;
+      } else {
+        onToast(tr('جارٍ تأكيد الدفع — سيُفعَّل ترخيصك السنوي فور التأكيد', 'Confirming payment — your annual licence activates on confirmation', 'Confirmation en cours — activation dès confirmation'));
+      }
+    } catch (err) {
+      const e = err as { code?: string; status?: number };
+      if (e?.status === 503 || e?.code === 'chargily_not_configured') {
+        // Chargily not live yet (owner account pending): manual path now.
+        const link = manualActivationLink(l, prog);
+        onToast(tr('الدفع الإلكتروني يُفعَّل قريبًا — أكمل التفعيل السنوي يدويًا عبر واتساب المبيعات', 'Online payment is coming soon — complete annual activation manually via sales WhatsApp', 'Paiement en ligne bientôt — activation manuelle via WhatsApp'));
+        if (link) window.open(link, '_blank', 'noopener');
+      } else {
+        onToast(err instanceof Error ? err.message : tr('تعذّر بدء الشراء — جرّب التفعيل اليدوي عبر واتساب', 'Could not start purchase — try manual WhatsApp activation', "Échec de l'achat — essayez l'activation manuelle"));
+      }
+    } finally {
+      setBuyBusy('');
+    }
+  }, [manualActivationLink, onToast, refreshLicenses, tr]);
+
   // After any successful sign-in (email / WhatsApp / Google return) the
   // consented pending program completes immediately.
   const completePending = useCallback((pending: StoreProgram | null) => {
@@ -792,7 +840,7 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
 
   const faqs = [
     { q: tr('هل التجربة مجانية فعلًا؟', 'Is the trial really free?', "L'essai est-il vraiment gratuit ?"), a: tr(`نعم — ${trialDays} يومًا كاملة بكل الخصائص، دون بطاقة بنكية ودون التزام. جرّب على جهازك الحقيقي وبياناتك تبقى عندك.`, `Yes — a full ${trialDays} days with every feature, no card and no commitment. Try on your real machine; your data stays yours.`, `Oui — ${trialDays} jours complets, sans carte ni engagement.`) },
-    { q: tr('كيف أدفع بعد التجربة؟', 'How do I pay after the trial?', "Comment payer après l'essai ?"), a: tr('بـCIB أو الذهبية عبر Chargily مع تفعيل تلقائي، أو نقدًا عند التسطيب مع فريقنا فيُفعَّل ترخيصك يدويًا فور الدفع.', 'By CIB or Edahabia via Chargily with automatic activation, or cash on installation with manual activation on payment.', 'Par CIB ou Edahabia via Chargily, ou en espèces à l’installation.') },
+    { q: tr('كيف أفعّل النسخة السنوية بعد التجربة؟', 'How do I activate the annual licence after the trial?', "Comment activer la licence annuelle après l'essai ?"), a: tr('من «حسابي وبرامجي» في هذا المتجر اضغط «فعّل النسخة السنوية»: الدفع اليدوي عبر واتساب المبيعات متاح الآن فيُفعَّل ترخيصك سنة كاملة فور الدفع، والدفع بـCIB أو الذهبية عبر Chargily يُفعَّل قريبًا. التمديد يصل برنامجك المسطّب عند فتحه متصلًا بالإنترنت — بلا إعادة تسطيب وبلا فقدان بيانات.', 'From "My account & programs" in this store press "Activate annual licence": manual payment via sales WhatsApp is available now and activates a full year on payment; CIB/Edahabia via Chargily is coming soon. The extension reaches your installed program when you open it online — no reinstall, no data loss.', "Depuis « Mon compte » dans cette boutique : paiement manuel via WhatsApp disponible maintenant, Chargily bientôt. Sans réinstallation ni perte de données.") },
     { q: tr('هل يعمل البرنامج دون إنترنت؟', 'Does the program work offline?', 'Le programme fonctionne-t-il hors-ligne ?'), a: tr('نعم. بعد التفعيل يعمل محليًا على جهازك بسماح دون اتصال، ويتجدد الترخيص عند عودة الاتصال — محلك لا يتوقف بسبب الشبكة.', 'Yes. After activation it runs locally with an offline grace period and renews when you reconnect — your shop never stops for the network.', 'Oui. Après activation, il fonctionne localement et se renouvelle à la reconnexion.') },
     { q: tr('هل بياناتي تبقى عندي؟', 'Does my data stay with me?', 'Mes données restent-elles chez moi ?'), a: tr('نعم، بيانات محلك على جهازك أنت. حسابك في المنصة يدير تراخيصك وأجهزتك فقط.', 'Yes — your shop data lives on your machine. Your platform account only manages licenses and devices.', 'Oui — vos données sont sur votre machine ; le compte gère licences et appareils.') },
   ];
@@ -1353,17 +1401,41 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
                           <div>
                             <div className="font-black" dir="ltr">{prog?.name || l.programName || l.programId}</div>
                             <div className="text-[12.5px] font-bold" style={{ color: 'var(--sf-muted)' }}>
-                              {l.effectiveStatus} · {tr('متبقٍ', 'left', 'restant')} <span dir="ltr">{l.daysRemaining}</span> {tr('يومًا', 'days', 'jours')}
+                              {l.effectiveStatus === 'trial'
+                                ? <>{tr('تجربة مجانية', 'Free trial', 'Essai gratuit')} · {tr('متبقٍ', 'left', 'restant')} <span dir="ltr">{l.daysRemaining}</span> {tr('يومًا', 'days', 'jours')}</>
+                                : l.effectiveStatus === 'active'
+                                  ? <>{tr('نسخة سنوية مفعّلة', 'Annual licence active', 'Licence annuelle active')} · {tr('متبقٍ', 'left', 'restant')} <span dir="ltr">{l.daysRemaining}</span> {tr('يومًا', 'days', 'jours')}</>
+                                  : tr('انتهت التجربة/الترخيص', 'Trial/licence ended', 'Essai/licence terminé')}
                               {l.localActivation?.key ? <> · {tr('مفتاح التفعيل', 'Activation key', "Clé d'activation")} <span dir="ltr">{l.localActivation.key}</span></> : null}
                             </div>
+                            {l.effectiveStatus !== 'active' && (
+                              <div className="text-[12px] font-bold mt-1" style={{ color: 'var(--sf-muted)' }}>
+                                {tr('أعجبك البرنامج؟ فعّل النسخة السنوية هنا — التمديد يصل برنامجك المسطّب عند فتحه متصلًا، بلا إعادة تسطيب وبلا فقدان بيانات.', 'Liked it? Activate the annual licence here — the extension reaches your installed program when you open it online, no reinstall, no data loss.', "Le programme vous plaît ? Activez la licence annuelle ici — sans réinstallation ni perte de données.")}
+                              </div>
+                            )}
                           </div>
-                          {prog?.installerAvailable && (
-                            <button type="button" className="sf-btn sf-btn-gold !py-2.5" disabled={busyProgram === prog.id}
-                              onClick={() => setConsentProgram(prog)}>
-                              <Download className="w-4 h-4" />
-                              {busyProgram === prog.id ? tr('جارٍ التجهيز…', 'Preparing…', 'Préparation…') : tr('سطّب الآن', 'Install now', 'Installer')}
+                          <div className="grid gap-2 shrink-0">
+                            <button type="button" className="sf-btn sf-btn-gold !py-2.5" disabled={buyBusy === l.id}
+                              onClick={() => void buyAnnual(l, prog)}>
+                              <CreditCard className="w-4 h-4" />
+                              {buyBusy === l.id
+                                ? tr('جارٍ التفعيل…', 'Activating…', 'Activation…')
+                                : `${l.effectiveStatus === 'active' ? tr('جدّد سنة', 'Renew a year', 'Renouveler un an') : tr('فعّل النسخة السنوية', 'Activate annual licence', 'Activer la licence annuelle')}${prog?.priceDzd ? ` — ${fmtDzd(prog.priceDzd)} ${tr('دج/سنة', 'DZD/year', 'DA/an')}` : ''}`}
                             </button>
-                          )}
+                            {manualActivationLink(l, prog) && (
+                              <a className="sf-btn sf-btn-wa !py-2.5" href={manualActivationLink(l, prog) || undefined} target="_blank" rel="noreferrer">
+                                <MessageCircle className="w-4 h-4" />
+                                {tr('تفعيل يدوي عبر واتساب', 'Manual activation via WhatsApp', 'Activation manuelle WhatsApp')}
+                              </a>
+                            )}
+                            {prog?.installerAvailable && l.effectiveStatus !== 'expired' && (
+                              <button type="button" className="sf-btn sf-btn-ghost !py-2.5" disabled={busyProgram === prog.id}
+                                onClick={() => setConsentProgram(prog)}>
+                                <Download className="w-4 h-4" />
+                                {busyProgram === prog.id ? tr('جارٍ التجهيز…', 'Preparing…', 'Préparation…') : tr('سطّب الآن', 'Install now', 'Installer')}
+                              </button>
+                            )}
+                          </div>
                         </li>
                       );
                     })}

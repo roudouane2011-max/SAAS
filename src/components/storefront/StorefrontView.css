@@ -616,7 +616,9 @@
 .sf-account-tabs button.is-active{background:rgba(212,175,55,.16);color:var(--sf-gold2,#e8c96a);border-color:rgba(212,175,55,.55)}
 .sf-account-input{width:100%;padding:13px 14px;border-radius:13px;background:rgba(255,255,255,.05);border:1px solid var(--sf-line,rgba(255,255,255,.14));color:inherit;font-weight:700;font-size:14.5px}
 .sf-account-input:focus{outline:2px solid rgba(212,175,55,.6);outline-offset:1px}
-.sf-account-license{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 14px;border-radius:15px;background:rgba(255,255,255,.04);border:1px solid var(--sf-line,rgba(255,255,255,.12))}
+.sf-account-license{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:13px 14px;border-radius:15px;background:rgba(255,255,255,.04);border:1px solid var(--sf-line,rgba(255,255,255,.12))}
+.sf-account-license>div:first-child{flex:1 1 220px;min-width:0}
+@media (max-width:560px){.sf-account-license>div:last-child{flex:1 1 100%}.sf-account-license .sf-btn{width:100%}}
 
 /* ── Personal installer + Google/WhatsApp sign-in (2026-12-28) ─────── */
 .sf-consent-backdrop{z-index:90}
