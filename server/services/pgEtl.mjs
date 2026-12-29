@@ -515,9 +515,73 @@ async function upsert(client, table, rows, conflict) {
   return rows.length;
 }
 
+/**
+ * Every relational table this ETL owns, in DELETE order (children before
+ * parents, so RESTRICT foreign keys never block a legitimate removal;
+ * organization children mostly CASCADE, programs are RESTRICT-referenced
+ * by licenses/grants and therefore last). `keys` are the plan identity
+ * columns: a row whose key is absent from the plan is deleted, because
+ * the kernel document is the source of truth — a record removed there
+ * (e.g. a cleaned-up test account) must disappear relationally too.
+ * Tables the ETL does not own (kernel_store, sync_devices/conflicts,
+ * schema_migrations, users, ...) are never touched here.
+ */
+export const ETL_DELETE_ORDER = [
+  ['legacy_collections', ['collection', 'record_id'], (p) => p.legacy],
+  ['entitlement_grants', ['id'], (p) => p.entitlementGrants],
+  ['licenses', ['id'], (p) => p.licenses],
+  ['checkout_intents', ['id'], (p) => p.checkoutIntents],
+  ['invoices', ['id'], (p) => p.invoices],
+  ['gaming_sessions', ['id'], (p) => p.gaming.sessions],
+  ['gaming_stations', ['id'], (p) => p.gaming.stations],
+  ['gaming_members', ['id'], (p) => p.gaming.members],
+  ['gaming_packages', ['id'], (p) => p.gaming.packages],
+  ['clinic_appointments', ['id'], (p) => p.clinicAppointments],
+  ['shop_order_items', ['id'], (p) => p.shop.items],
+  ['shop_orders', ['id'], (p) => p.shop.orders],
+  ['shop_products', ['id'], (p) => p.shop.products],
+  ['journal_lines', ['id'], (p) => p.accounting.journalLines],
+  ['journal_entries', ['id'], (p) => p.accounting.journalEntries],
+  ['accounting_budgets', ['organization_id', 'account', 'period'], (p) => p.accounting.budgets],
+  ['fixed_assets', ['id'], (p) => p.accounting.fixedAssets],
+  ['auto_core_returns', ['id'], (p) => p.autoParts.coreReturns],
+  ['auto_part_sales', ['id'], (p) => p.autoParts.sales],
+  ['auto_vehicles', ['id'], (p) => p.autoParts.vehicles],
+  ['auto_parts', ['id'], (p) => p.autoParts.parts],
+  ['organizations', ['id'], (p) => p.organizations],
+  ['programs', ['id'], (p) => p.programs],
+];
+
+async function deleteMissing(client, table, keys, rows) {
+  if (!rows.length) {
+    const r = await client.query(`DELETE FROM ${table}`);
+    return r.rowCount || 0;
+  }
+  const arrays = keys.map((k) => rows.map((row) => String(row[k])));
+  const unnest = keys.map((_, i) => `$${i + 1}::text[]`).join(', ');
+  const match = keys.map((k, i) => `k.k${i} = t.${k}`).join(' AND ');
+  const r = await client.query(
+    `DELETE FROM ${table} t WHERE NOT EXISTS (
+       SELECT 1 FROM unnest(${unnest}) AS k(${keys.map((_, i) => `k${i}`).join(', ')}) WHERE ${match})`,
+    arrays);
+  return r.rowCount || 0;
+}
+
 export async function applyEtl(client, plan, runId = `etl-${plan.summary.planHash.slice(0, 12)}`) {
   await client.query('BEGIN');
   try {
+    // Truncated/empty-document guard: never let a plan with no
+    // organizations or no legacy records wipe populated tables. Fail
+    // loudly and roll back; the app keeps serving from the document.
+    for (const [table, planned] of [['organizations', plan.organizations.length],
+      ['legacy_collections', plan.legacy.length]]) {
+      if (planned === 0) {
+        const existing = Number((await client.query(`SELECT COUNT(*)::int AS c FROM ${table}`)).rows[0].c);
+        if (existing > 0) {
+          throw new Error(`ETL refused: plan has 0 ${table} but table holds ${existing} rows (empty/truncated document?)`);
+        }
+      }
+    }
     await upsert(client, 'organizations', plan.organizations, 'id');
     await upsert(client, 'programs', plan.programs, 'id');
     await upsert(client, 'licenses', plan.licenses, 'id');
@@ -551,12 +615,21 @@ export async function applyEtl(client, plan, runId = `etl-${plan.summary.planHas
         'INSERT INTO migration_issues (run_id, collection, record_id, severity, issue) VALUES ($1,$2,$3,$4,$5)',
         [runId, i.collection, i.record_id, i.severity, i.issue]);
     }
+    // Delete phase (same transaction): rows absent from the plan are
+    // removed so the relational copy cannot keep ghosts of records the
+    // document no longer holds. Requires DELETE on the ETL tables for
+    // the scheduler login (elgolea_etl) — see the runbook.
+    const deleted = {};
+    for (const [table, keys, rowsOf] of ETL_DELETE_ORDER) {
+      const n = await deleteMissing(client, table, keys, rowsOf(plan));
+      if (n) deleted[table] = n;
+    }
     await client.query('COMMIT');
+    return { runId, ...plan.summary, deleted };
   } catch (e) {
     await client.query('ROLLBACK');
     throw e;
   }
-  return { runId, ...plan.summary };
 }
 
 export async function reconcile(client, plan) {
@@ -565,7 +638,9 @@ export async function reconcile(client, plan) {
   for (const [table, expected] of Object.entries(plan.summary.counts)) {
     if (table === 'issues') continue;
     const actual = await count(table);
-    checks.push({ check: `count:${table}`, expected, actual, ok: actual >= expected });
+    // Exact match, not >= : extra relational rows are ghosts of records
+    // the document dropped and must fail reconciliation loudly.
+    checks.push({ check: `count:${table}`, expected, actual, ok: actual === expected });
   }
   const sumQ = async (sql) => Number((await client.query(sql)).rows[0].s || 0);
   const sums = {
