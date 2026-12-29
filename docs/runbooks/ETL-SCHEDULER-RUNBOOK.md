@@ -3,7 +3,7 @@
 ## What runs
 The kernel document (`kernel_store.document`, source of truth when
 `STORE_BACKEND=postgres`) fills the relational PostgreSQL tables gradually
-through the deterministic, additive, re-runnable ETL in
+through the deterministic, re-runnable ETL (upsert + delete-missing since 2026-12-29) in
 `server/services/pgEtl.mjs` (same code as `scripts/pg-etl.mjs` CLI):
 core (organizations/programs/licenses/grants/checkout/invoices), gaming,
 shop, clinic appointments, accounting (migration 0007), spare parts
@@ -20,10 +20,14 @@ shop, clinic appointments, accounting (migration 0007), spare parts
 - `ETL_DATABASE_URL` — dedicated least-privilege login `elgolea_etl`
   (since 2026-12-28): LOGIN + BYPASSRLS (FORCE RLS covers every tenant
   table and the load writes all tenants without an org GUC), connection
-  limit 2, SELECT/INSERT/UPDATE only on the 23 ETL target tables,
+  limit 2, SELECT/INSERT/UPDATE/DELETE only on the 23 ETL target tables
+  (DELETE granted 2026-12-29: each run removes relational rows whose
+  record left the kernel document, in the same transaction, children
+  before parents; a plan with zero organizations/legacy rows against
+  populated tables is refused and rolled back),
   SELECT/INSERT/DELETE only on `migration_issues`, SELECT only on
   `schema_migrations`, USAGE on `migration_issues_id_seq` and on schema
-  `public` (no CREATE). No DELETE/TRUNCATE/DDL anywhere else, no access
+  `public` (no CREATE). No TRUNCATE/DDL anywhere, no access
   to `kernel_store` or the other tables, NOSUPERUSER/NOCREATEDB/
   NOCREATEROLE/NOREPLICATION. Password lives only in the server `.env`
   (600). Falls back to `DATABASE_URL` if unset — do not rely on that.
@@ -43,7 +47,7 @@ shop, clinic appointments, accounting (migration 0007), spare parts
 ## Status / verification
 - `GET /api/core/etl-status` (authenticated session): enabled, interval,
   runs, last run/ok timestamps, last error, last summary counts/sums,
-  reconcile verdict. No connection details are exposed.
+  reconcile verdict (exact table counts vs the document plan — extra ghost rows fail it). No connection details are exposed.
 - Logs: `[etl] scheduler ON …`, `[etl] relational fill ok run=… reconcile=ok counts=…`.
 - Manual pass (operator, migrator login):
   `DATABASE_URL=<migrator> node scripts/pg-etl.mjs migrate`

@@ -13,9 +13,10 @@
  *                         STORE_BACKEND=postgres, disabled otherwise.
  *                         Set 0 to disable explicitly.
  *   ETL_DATABASE_URL      dedicated least-privilege ETL login
- *                         (elgolea_etl: BYPASSRLS, SELECT/INSERT/UPDATE
- *                         on the ETL target tables only, DELETE only on
- *                         migration_issues, no DDL). Migrations already
+ *                         (elgolea_etl: BYPASSRLS, SELECT/INSERT/UPDATE/
+ *                         DELETE on the ETL target tables only — DELETE
+ *                         since 2026-12-29 so rows removed from the
+ *                         document disappear relationally — no DDL). Migrations already
  *                         recorded are skipped (see pgEtl.runMigrations);
  *                         a new migration is applied by the operator
  *                         with the migrator/superuser login first.
