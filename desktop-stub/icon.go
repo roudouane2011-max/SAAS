@@ -46,10 +46,10 @@ func iconICO() []byte {
 	_ = binary.Write(&ico, binary.LittleEndian, uint16(1)) // type: icon
 	_ = binary.Write(&ico, binary.LittleEndian, uint16(1)) // count
 	// ICONDIRENTRY
-	ico.WriteByte(size) // width (64; 0 would mean 256)
-	ico.WriteByte(size) // height
-	ico.WriteByte(0)    // palette colours
-	ico.WriteByte(0)    // reserved
+	ico.WriteByte(size)                                     // width (64; 0 would mean 256)
+	ico.WriteByte(size)                                     // height
+	ico.WriteByte(0)                                        // palette colours
+	ico.WriteByte(0)                                        // reserved
 	_ = binary.Write(&ico, binary.LittleEndian, uint16(1))  // planes
 	_ = binary.Write(&ico, binary.LittleEndian, uint16(32)) // bits per pixel
 	_ = binary.Write(&ico, binary.LittleEndian, uint32(img.Len()))
