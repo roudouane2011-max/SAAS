@@ -105,5 +105,29 @@ getLaunchCenter: () =>
   requestOfflineLicense: () =>
     reqJson<{ ok: boolean; license: OfflineLicenseInfo; serverTime: string }>('/api/sync/license', {}),
 
+  // Supplier invoice OCR (cloud vision): extract proposes, approval moves stock.
+  getInvoiceOcrJobs: () =>
+    fetch('/api/invoice-ocr/jobs', { headers: buildHeaders() }).then((r) =>
+      handleJson<{ ok: boolean; jobs: InvoiceOcrJob[]; products: InvoiceOcrProduct[]; providerConfigured: boolean }>(r)
+    ),
+
+  extractInvoiceOcr: (imageBase64: string, mimeType: string) =>
+    reqJson<{ ok: boolean; job: InvoiceOcrJob; products: InvoiceOcrProduct[] }>('/api/invoice-ocr/extract', { imageBase64, mimeType }),
+
+  approveInvoiceOcr: (jobId: string, decisions: InvoiceOcrDecision[]) =>
+    reqJson<{ ok: boolean; job: InvoiceOcrJob; applied: unknown[] }>(`/api/invoice-ocr/jobs/${encodeURIComponent(jobId)}/approve`, { decisions }),
+
   // Phase 8G: Support AI (grounded answers) + human ticket escalation.
   };
+
+export interface InvoiceOcrProduct { id: string; kind: string; name: string; sku: string; barcode: string; stock: number }
+export interface InvoiceOcrLine {
+  lineId: string; name: string; barcode: string; qty: number; unitPriceDzd: number; lineTotalDzd: number;
+  productId: string | null; productKind: string | null; confidence: number; matchType: string;
+}
+export interface InvoiceOcrJob {
+  id: string; status: string; supplierName: string; invoiceDate: string; totalDzd: number;
+  lines: InvoiceOcrLine[]; createdAt: string; approvedAt: string | null;
+  metrics: { latencyMs: number | null; provider: string | null; model: string | null; usage: unknown; estimatedCostUsd: number | null };
+}
+export interface InvoiceOcrDecision { lineId: string; productId?: string; createNew?: boolean; qty: number; unitPriceDzd: number }

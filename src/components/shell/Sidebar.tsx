@@ -33,6 +33,7 @@ import {
   Cog,
   BadgePercent,
   AlertTriangle,
+  ScanLine,
 } from 'lucide-react';
 import type { AppState, NavTab } from '../../types';
 import { t, getLocalizedOrgName } from '../../lib/i18n';
@@ -287,6 +288,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           labelFr: 'Conflits de synchro',
           labelEn: 'Sync Conflicts',
           icon: <AlertTriangle className="w-[17px] h-[17px]" />,
+        },
+        {
+          id: 'invoice_ocr',
+          labelAr: 'فواتير الموردين OCR',
+          labelFr: 'Factures OCR',
+          labelEn: 'Invoice OCR',
+          icon: <ScanLine className="w-[17px] h-[17px]" />,
         },
         {
           id: 'ai_engineering',

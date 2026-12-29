@@ -33,6 +33,7 @@ const LaunchCenterView = lazy(() => import('./components/platform/LaunchCenterVi
 const DevCenterView = lazy(() => import('./components/platform/DevCenterView').then((m) => ({ default: m.DevCenterView })));
 const AiEngineeringView = lazy(() => import('./components/platform/AiEngineeringView').then((m) => ({ default: m.AiEngineeringView })));
 const SyncConflictsView = lazy(() => import('./components/platform/SyncConflictsView').then((m) => ({ default: m.SyncConflictsView })));
+const InvoiceOcrView = lazy(() => import('./components/platform/InvoiceOcrView').then((m) => ({ default: m.InvoiceOcrView })));
 const DevStoreView = lazy(() => import('./components/platform/DevStoreView').then((m) => ({ default: m.DevStoreView })));
 const MyProgramsView = lazy(() => import('./components/portal/MyProgramsView').then((m) => ({ default: m.MyProgramsView })));
 const OwnerLicensingView = lazy(() => import('./components/portal/OwnerLicensingView').then((m) => ({ default: m.OwnerLicensingView })));
@@ -708,6 +709,13 @@ export default function App() {
 
             {activeTab === 'sync_conflicts' && (
               <SyncConflictsView
+                state={state}
+                onToast={showToast}
+              />
+            )}
+
+            {activeTab === 'invoice_ocr' && (
+              <InvoiceOcrView
                 state={state}
                 onToast={showToast}
               />
