@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -142,8 +143,8 @@ func TestIconICO(t *testing.T) {
 }
 
 func TestWriteProvisioning(t *testing.T) {
-	if stubVersion != "1.1.0" {
-		t.Fatalf("stubVersion = %q, want 1.1.0", stubVersion)
+	if stubVersion != "1.2.0" {
+		t.Fatalf("stubVersion = %q, want 1.2.0", stubVersion)
 	}
 	raw := `{"ok":true,"programId":"phonepro","mode":"full","provisioning":{` +
 		`"v":1,"programId":"phonepro","customerName":"متجر الهواتف","ownerName":"مالك المتجر",` +
@@ -203,5 +204,30 @@ func TestDeviceFingerprintStable(t *testing.T) {
 	b := deviceFingerprint("DESKTOP-1")
 	if a != b || len(a) != 64 {
 		t.Fatalf("fingerprint unstable or wrong length: %q %q", a, b)
+	}
+}
+
+func TestDownloadStageText(t *testing.T) {
+	stage, percent := downloadStageText("PhonePro", 50*1024*1024, 100*1024*1024)
+	if percent != 50 || !strings.Contains(stage, "50.0 MB") || !strings.Contains(stage, "100.0 MB") {
+		t.Fatalf("stage=%q percent=%d", stage, percent)
+	}
+	if _, percent := downloadStageText("PhonePro", 10, 0); percent != 0 {
+		t.Fatalf("unknown total percent=%d", percent)
+	}
+	if percentText(140) != "100%" || percentText(-3) != "0%" {
+		t.Fatal("percentText clamp")
+	}
+}
+
+func TestCountingReaderReportsProgress(t *testing.T) {
+	var ticks []int64
+	c := &countingReader{r: strings.NewReader(strings.Repeat("x", 1000)), total: 1000, lastSent: -1,
+		onTick: func(done, total int64) { ticks = append(ticks, done) }}
+	if _, err := io.Copy(io.Discard, c); err != nil {
+		t.Fatal(err)
+	}
+	if c.done != 1000 || len(ticks) == 0 || ticks[len(ticks)-1] != 1000 {
+		t.Fatalf("done=%d ticks=%v", c.done, ticks)
 	}
 }

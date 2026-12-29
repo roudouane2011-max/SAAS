@@ -47,7 +47,7 @@ import (
 )
 
 const (
-	stubVersion  = "1.1.0"
+	stubVersion  = "1.2.0"
 	claimURL     = "https://elgoleadevl.com/api/storefront/installer/claim"
 	storeURL     = "https://elgoleadevl.com"
 	trailerMagic = "ELGOLEA1"
@@ -154,6 +154,62 @@ func (c *installedConfig) displayAr() string {
 	return c.ProgramID
 }
 
+// prog is the live Arabic progress window for the claim/install flow;
+// nil outside it. fail() and the final message boxes close it first so
+// no stage window ever lingers behind a result dialog.
+var prog *progressWindow
+
+func percentText(percent int) string {
+	if percent < 0 {
+		percent = 0
+	}
+	if percent > 100 {
+		percent = 100
+	}
+	return fmt.Sprintf("%d%%", percent)
+}
+
+func formatMB(bytes int64) string {
+	return fmt.Sprintf("%.1f MB", float64(bytes)/(1024*1024))
+}
+
+// downloadStageText renders the download stage with percent and sizes.
+func downloadStageText(programAr string, done, total int64) (string, int) {
+	if total <= 0 {
+		return fmt.Sprintf("جارٍ تنزيل مثبّت %s الأصلي… %s", programAr, formatMB(done)), 0
+	}
+	percent := int(done * 100 / total)
+	if percent > 100 {
+		percent = 100
+	}
+	return fmt.Sprintf("جارٍ تنزيل مثبّت %s الأصلي… %s من %s",
+		programAr, formatMB(done), formatMB(total)), percent
+}
+
+type countingReader struct {
+	r        io.Reader
+	done     int64
+	total    int64
+	lastSent int
+	onTick   func(done, total int64)
+}
+
+func (c *countingReader) Read(buf []byte) (int, error) {
+	n, err := c.r.Read(buf)
+	if n > 0 {
+		c.done += int64(n)
+		percent := 0
+		if c.total > 0 {
+			percent = int(c.done * 100 / c.total)
+		}
+		if c.onTick != nil && percent != c.lastSent {
+			c.lastSent = percent
+			c.onTick(c.done, c.total)
+		}
+	}
+	return n, err
+}
+
 func main() {
 	has := func(flag string) bool {
 		for _, a := range os.Args[1:] {
@@ -227,6 +283,11 @@ func claimFlow(self string) {
 		return
 	}
 
+	// Immediate visible progress: never a silent window while the
+	// claim and the real installer download run.
+	prog = startProgress("EL GOLEA — المثبّت الشخصي")
+	prog.setWorking("جارٍ التحقق من المثبّت الشخصي وبيانات برنامجك…")
+
 	fileSum := sha256.Sum256(raw)
 	fileSHA := hex.EncodeToString(fileSum[:])
 	hostname, _ := os.Hostname()
@@ -257,10 +318,13 @@ func claimFlow(self string) {
 	if programAr == "" {
 		programAr = resp.ProgramID
 	}
+	prog.setTitle("EL GOLEA — " + programAr)
+	prog.setWorking("بانتظار موافقتك على التسطيب…")
 	consent := messageBox("EL GOLEA — "+programAr,
 		fmt.Sprintf("هذا المثبت مخصص باسم %s لبرنامج %s — تسطيب ودخول مباشر؟", customer, programAr),
 		mbYesNo|mbInfo)
 	if !consent {
+		prog.close()
 		return
 	}
 
@@ -342,6 +406,7 @@ func validateClaim(r *claimResponse) error {
 }
 
 func installShell(baseExe []byte, cfg *installedConfig) {
+	prog.setStage("جارٍ تسطيب "+cfg.displayAr()+" على جهازك…", 30)
 	dir := installDir(cfg.ProgramID)
 	cfg.ExeName = "ELGOLEA-" + cfg.ProgramID + ".exe"
 	cfg.ShortcutName = safeFileName(cfg.displayAr(), cfg.ProgramID)
@@ -363,6 +428,7 @@ func installShell(baseExe []byte, cfg *installedConfig) {
 		return
 	}
 
+	prog.setStage("جارٍ إنشاء اختصارات "+cfg.displayAr()+"…", 75)
 	var warnings []string
 	if err := createShortcuts(dir, cfg); err != nil {
 		warnings = append(warnings, "تعذّر إنشاء الاختصارات: "+err.Error())
@@ -375,6 +441,8 @@ func installShell(baseExe []byte, cfg *installedConfig) {
 	if len(warnings) > 0 {
 		text += "\n\nتنبيه:\n" + strings.Join(warnings, "\n")
 	}
+	prog.setStage("اكتمل التسطيب، جارٍ فتح "+cfg.displayAr()+"…", 100)
+	prog.close()
 	messageBox("EL GOLEA — "+cfg.displayAr(), text, mbOK|mbInfo)
 	openLaunch(dir, cfg)
 }
@@ -384,7 +452,11 @@ func installFull(resp *claimResponse, cfg *installedConfig) {
 	_ = os.MkdirAll(dir, 0o755)
 	cfg.ShortcutName = safeFileName(cfg.displayAr(), cfg.ProgramID)
 
-	tmpPath, err := downloadInstaller(resp)
+	prog.setStage("جارٍ تنزيل مثبّت "+cfg.displayAr()+" الأصلي…", 0)
+	tmpPath, err := downloadInstaller(resp, func(done, total int64) {
+		stage, percent := downloadStageText(cfg.displayAr(), done, total)
+		prog.setStage(stage, percent*80/100) // download fills 0..80, install/open the rest
+	})
 	if err != nil {
 		fail(err.Error())
 		return
@@ -396,18 +468,23 @@ func installFull(resp *claimResponse, cfg *installedConfig) {
 	// their data instead of a login/register page. A write failure does
 	// not abort the install (the claim is already consumed) — it is
 	// surfaced as a warning in the final message.
+	prog.setWorking("اكتمل التنزيل وتم التحقق من سلامة المثبّت. جارٍ تجهيز الدخول المباشر بمعلوماتك…")
 	provisionWarning := ""
 	if err := writeProvisioning(dir, resp); err != nil {
 		provisionWarning = "تعذّر حفظ بيانات الدخول المباشر (" + err.Error() +
 			") — قد يطلب البرنامج إدخال بياناتك عند أول فتح."
 	}
 
+	prog.setWorking("جارٍ تسطيب " + cfg.displayAr() + " الآن… قد تظهر نافذة التسطيب الخاصة بالبرنامج، أكملها وسيُفتح البرنامج بعدها.")
 	if err := runInstaller(tmpPath); err != nil {
 		fail(err.Error())
 		return
 	}
 	_ = saveConfig(dir, cfg)
 	_ = os.WriteFile(filepath.Join(dir, "icon.ico"), iconICO(), 0o644)
+
+	prog.setStage("اكتمل تسطيب "+cfg.displayAr()+".", 100)
+	prog.close()
 
 	// No cloud window after a full install: the local program itself
 	// opens directly with the customer's provisioning data.
@@ -473,7 +550,7 @@ func writeProvisioning(dir string, resp *claimResponse) error {
 	return nil
 }
 
-func downloadInstaller(resp *claimResponse) (string, error) {
+func downloadInstaller(resp *claimResponse, onProgress func(done, total int64)) (string, error) {
 	ext := strings.ToLower(filepath.Ext(safeFileName(resp.FileName, "installer.exe")))
 	if ext != ".exe" && ext != ".msi" {
 		ext = ".exe"
@@ -504,7 +581,12 @@ func downloadInstaller(resp *claimResponse) (string, error) {
 		limit = resp.InstallerSizeBytes + 1
 	}
 	hash := sha256.New()
-	written, copyErr := io.Copy(io.MultiWriter(tmp, hash), io.LimitReader(httpResp.Body, limit))
+	total := resp.InstallerSizeBytes
+	if total <= 0 {
+		total = httpResp.ContentLength
+	}
+	counter := &countingReader{r: httpResp.Body, total: total, lastSent: -1, onTick: onProgress}
+	written, copyErr := io.Copy(io.MultiWriter(tmp, hash), io.LimitReader(counter, limit))
 	closeErr := tmp.Close()
 	if copyErr != nil || closeErr != nil {
 		os.Remove(tmpPath)
@@ -753,6 +835,7 @@ func isHex(s string) bool {
 }
 
 func fail(text string) {
+	prog.close()
 	messageBox("EL GOLEA — المثبّت", text, mbOK|mbError)
 	os.Exit(1)
 }
