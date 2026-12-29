@@ -2,6 +2,7 @@
 // Behavior-preserving split: registration order and handler bodies are unchanged.
 import { readStore, writeStore, computeSummaryMetrics, filterByTenant, getTenantSettings } from '../core/db.mjs';
 import { recordAudit } from '../core/audit.mjs';
+import { premiumFeatureGate } from '../services/storefront.mjs';
 import { VALID_SHOP_VERTICALS, SHOP_VERTICAL_META, createStarterProductsForVertical, computeCommerceAnalytics, recordStockMovement, createInstallmentPlan } from '../domain/commerce.mjs';
 
 export function registerBizflowErpRoutes(app, ctx) {
@@ -89,6 +90,8 @@ app.post('/api/bizflow/quotes', (req, res) => {
   req._store = store;
   const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
   if (!authCtx) return;
+  const tierGate = premiumFeatureGate(store, authCtx.tenant.id, 'installments', { isFounder: Boolean(authCtx.user?.isFounder) });
+  if (tierGate) return res.status(403).json(tierGate);
   const { tenant } = authCtx;
 
   const clientName = String(req.body.clientName || '').trim();

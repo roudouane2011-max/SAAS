@@ -84,6 +84,7 @@ export function OwnerLicensingView({ state, onToast, onRequireAuth }: Props) {
   const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [issueFor, setIssueFor] = useState<OwnerLicenseRow | null>(null);
   const [issueMonths, setIssueMonths] = useState(12);
+  const [issueTier, setIssueTier] = useState<'base' | 'premium'>('base');
   const [issueDevice, setIssueDevice] = useState('');
   const [issuing, setIssuing] = useState(false);
   const [salesPhoneDraft, setSalesPhoneDraft] = useState('');
@@ -339,6 +340,7 @@ export function OwnerLicensingView({ state, onToast, onRequireAuth }: Props) {
         tenantId: issueFor.tenantId,
         months: issueMonths,
         deviceLabel: issueDevice.trim() || undefined,
+        tier: issueTier,
       });
       const modeAr = res.mode === 'created' ? 'أُصدر ترخيص جديد' : res.mode === 'converted' ? 'حُوّلت التجربة إلى ترخيص فعّال' : 'مُدّد الترخيص الفعّال';
       onToast(modeAr);
@@ -908,6 +910,17 @@ export function OwnerLicensingView({ state, onToast, onRequireAuth }: Props) {
                       {m} {t(lang as never, 'شهر', 'months', 'mois')}
                     </option>
                   ))}
+                </select>
+              </label>
+              <label className="block text-sm">
+                {t(lang as never, 'نسخة التفعيل', 'Activation tier', "Niveau d'activation")}
+                <select
+                  value={issueTier}
+                  onChange={(e) => setIssueTier(e.target.value as 'base' | 'premium')}
+                  className="vip-input w-full rounded-xl px-3 py-2 mt-1"
+                >
+                  <option value="base">{t(lang as never, 'الأساسية — جهاز واحد', 'Base — one device', 'Base — un appareil')}</option>
+                  <option value="premium">{t(lang as never, 'المميزة — أجهزة غير محدودة ومزامنة', 'Premium — unlimited devices & sync', 'Premium — appareils illimités et synchro')}</option>
                 </select>
               </label>
               <label className="block text-sm">

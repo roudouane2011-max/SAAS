@@ -21,7 +21,7 @@ import {
   KeyRound,
   Copy,
 } from 'lucide-react';
-import type { AppState, MyProgramLicense, NavTab, ProgramInvoice, StorefrontPublicSettings } from '../../types';
+import type { AppState, LicenseTier, MyProgramLicense, NavTab, ProgramInvoice, StorefrontPublicSettings } from '../../types';
 import { t } from '../../lib/i18n';
 import { api } from '../../lib/api';
 
@@ -84,6 +84,7 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
   const [sales, setSales] = useState<StorefrontPublicSettings | null>(null);
   const [deviceTarget, setDeviceTarget] = useState<MyProgramLicense | null>(null);
   const [deviceName, setDeviceName] = useState('');
+  const [tierChoice, setTierChoice] = useState<Record<string, LicenseTier>>({});
 
   const load = useCallback(async () => {
     if (!isAuthed) { setNeedsAuth(true); setLoading(false); return; }
@@ -114,10 +115,10 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
   // program (12 months). Instant sandbox settlement flips it active right
   // away; live keys redirect to the gateway and the signed webhook
   // activates on confirmation — the account then reloads into truth.
-  const handleBuyLicense = async (l: MyProgramLicense) => {
+  const handleBuyLicense = async (l: MyProgramLicense, tier: LicenseTier = 'base') => {
     setBusyId(l.id);
     try {
-      const res = await api.purchaseProgram(l.programId, 12);
+      const res = await api.purchaseProgram(l.programId, 12, tier);
       if (res.status === 'paid') {
         onToast(t(lang, `تم الشراء — الترخيص فعّال الآن (فاتورة ${res.invoiceNo})`, `Purchased — license is now active (invoice ${res.invoiceNo})`, `Acheté — licence active (facture ${res.invoiceNo})`));
         await load();
@@ -291,6 +292,8 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {licenses.map((l) => {
               const p = l.program;
+              const chosenTier: LicenseTier = tierChoice[l.id] || (l.tier === 'premium' ? 'premium' : 'base');
+              const chosenPrice = p?.tiers?.[chosenTier]?.annualPriceDzd ?? p?.priceDzd;
               const transfersUsed = Number(l.transferCount || 0);
               const atLimit = transfersUsed >= transferLimit;
               return (
@@ -362,19 +365,32 @@ export const MyProgramsView: React.FC<Props> = ({ state, onToast, onNavigate, on
                     </div>
                   )}
                   <div className="grid gap-2.5 mt-auto pt-2">
+                    <div className="grid grid-cols-2 gap-2" role="group" aria-label={t(lang, 'اختر نسخة التفعيل', 'Choose activation tier', 'Choisissez le niveau')}>
+                      {(['base', 'premium'] as LicenseTier[]).map((tk) => (
+                        <button key={tk} type="button" aria-pressed={chosenTier === tk}
+                          onClick={() => setTierChoice((prev) => ({ ...prev, [l.id]: tk }))}
+                          className="min-h-[40px] rounded-xl font-black text-[12.5px] border transition"
+                          style={chosenTier === tk
+                            ? { borderColor: '#1D4ED8', color: '#1D4ED8', background: 'rgba(29,78,216,0.08)' }
+                            : { borderColor: 'var(--glass-border-soft)', color: 'var(--text-secondary)' }}>
+                          {tk === 'premium' ? t(lang, 'المميزة', 'Premium', 'Premium') : t(lang, 'الأساسية', 'Base', 'Base')}
+                          {p?.tiers ? ` · ${fmtDzd(p.tiers[tk].annualPriceDzd, lang)}` : ''}
+                        </button>
+                      ))}
+                    </div>
                     <button
                       type="button"
                       disabled={busyId === l.id}
-                      onClick={() => void handleBuyLicense(l)}
+                      onClick={() => void handleBuyLicense(l, chosenTier)}
                       className="min-h-[48px] rounded-xl font-black text-[14px] text-white transition hover:brightness-110 disabled:opacity-60 flex items-center justify-center gap-2"
                       style={{ background: '#1D4ED8' }}
                     >
                       {busyId === l.id ? <RefreshCw className="w-4 h-4 animate-spin" /> : null}
                       {l.effectiveStatus === 'trial'
-                        ? `${t(lang, 'اشترِ الآن — ', 'Buy now — ', 'Acheter — ')}${p ? fmtDzd(p.priceDzd, lang) : ''} / ${t(lang, 'سنة', 'year', 'an')}`
+                        ? `${t(lang, 'اشترِ الآن — ', 'Buy now — ', 'Acheter — ')}${chosenPrice ? fmtDzd(chosenPrice, lang) : ''} / ${t(lang, 'سنة', 'year', 'an')}`
                         : l.effectiveStatus === 'expired'
-                          ? `${t(lang, 'تجديد الترخيص', 'Renew license', 'Renouveler la licence')}${p ? ` — ${fmtDzd(p.priceDzd, lang)}` : ''}`
-                          : `${t(lang, 'تجديد مبكر', 'Renew early', 'Renouveler tôt')}${p ? ` — ${fmtDzd(p.priceDzd, lang)}` : ''}`}
+                          ? `${t(lang, 'تجديد الترخيص', 'Renew license', 'Renouveler la licence')}${chosenPrice ? ` — ${fmtDzd(chosenPrice, lang)}` : ''}`
+                          : `${t(lang, 'تجديد مبكر', 'Renew early', 'Renouveler tôt')}${chosenPrice ? ` — ${fmtDzd(chosenPrice, lang)}` : ''}`}
                     </button>
                     <div className="grid grid-cols-2 gap-2.5">
                       {p?.installerAvailable && l.entitlement?.licenseValid ? (

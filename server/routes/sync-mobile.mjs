@@ -5,6 +5,7 @@ import { computeSubscriptionLifecycle } from '../core/rbac.mjs';
 import { recordAudit } from '../core/audit.mjs';
 import { ensureSyncStore, pushSyncOperations, getSyncStatus, pullSyncChanges, listSyncConflicts, resolveSyncConflict, SYNC_OPERATION_KINDS } from '../sync/offlineSync.mjs';
 import { issueOfflineLicense } from '../sync/offlineLicense.mjs';
+import { premiumFeatureGate } from '../services/storefront.mjs';
 
 export function registerSyncMobileRoutes(app, ctx) {
   const { getClientIp, authorizeRequest, getOrgApps, buildHydratedResponse } = ctx;
@@ -15,6 +16,8 @@ app.post('/api/sync/push', (req, res) => {
   const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
   if (!authCtx) return;
   if (!authCtx.token) return res.status(401).json({ error: 'Sync push requires an authenticated session (401).' });
+  const tierGate = premiumFeatureGate(store, authCtx.tenant.id, 'unlimited_devices_sync', { isFounder: Boolean(authCtx.user?.isFounder) });
+  if (tierGate) return res.status(403).json(tierGate);
   const operations = Array.isArray(req.body?.operations) ? req.body.operations : [];
   if (operations.length === 0) return res.status(400).json({ error: 'operations array is required (1..50)' });
   if (operations.length > 50) return res.status(400).json({ error: 'operations batch exceeds 50 — split the push' });
@@ -52,6 +55,8 @@ app.get('/api/sync/pull', (req, res) => {
   const authCtx = authorizeRequest(req, res, store);
   if (!authCtx) return;
   if (!authCtx.token) return res.status(401).json({ error: 'Sync pull requires an authenticated session (401).' });
+  const tierGate = premiumFeatureGate(store, authCtx.tenant.id, 'unlimited_devices_sync', { isFounder: Boolean(authCtx.user?.isFounder) });
+  if (tierGate) return res.status(403).json(tierGate);
   ensureSyncStore(store);
   const result = pullSyncChanges(store, authCtx.tenant.id, {
     deviceId: req.query.deviceId,
@@ -125,6 +130,8 @@ app.get('/api/mobile/config', (req, res) => {
   const authCtx = authorizeRequest(req, res, store);
   if (!authCtx) return;
   if (!authCtx.token) return res.status(401).json({ error: 'Mobile config requires an authenticated session (401).' });
+  const tierGate = premiumFeatureGate(store, authCtx.tenant.id, 'unlimited_devices_sync', { isFounder: Boolean(authCtx.user?.isFounder) });
+  if (tierGate) return res.status(403).json(tierGate);
   const catalog = Array.isArray(store.appsCatalog) ? store.appsCatalog : [];
   const subs = getOrgApps(store, authCtx.tenant.id);
   const modules = subs.map((sub) => {

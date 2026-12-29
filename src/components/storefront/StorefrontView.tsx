@@ -12,7 +12,7 @@ import {
   Check, ChevronLeft, ChevronRight, Pause, Play, MessageCircle, Phone, Download, KeyRound,
   ShieldCheck, CreditCard, RefreshCw, Headphones, BadgeCheck, Plus, Sparkles, Star,
 } from 'lucide-react';
-import type { Language, MyProgramLicense, StoreProgram, StorefrontPublicSettings } from '../../types';
+import type { Language, LicenseTier, MyProgramLicense, StoreProgram, StorefrontPublicSettings } from '../../types';
 import { t } from '../../lib/i18n';
 import { api, setAuthCredentials } from '../../lib/api';
 import './StorefrontView.css';
@@ -269,6 +269,7 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
   const [pendingProgram, setPendingProgram] = useState<StoreProgram | null>(null);
   const [busyProgram, setBusyProgram] = useState('');
   const [buyBusy, setBuyBusy] = useState('');
+  const [tierChoice, setTierChoice] = useState<Record<string, LicenseTier>>({});
   const [form, setForm] = useState({ orgNameAr: '', fullName: '', email: '', password: '' });
   // Personal-installer flow (2026-12-28): consent modal first, then
   // Google/WhatsApp account, then a small installer minted in the
@@ -557,21 +558,24 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
   // converts the trial in place — same licence, same local key, so the
   // installed program picks the extension up on its next online open,
   // no reinstall).
-  const manualActivationLink = useCallback((l: MyProgramLicense, prog?: StoreProgram) => {
+  const manualActivationLink = useCallback((l: MyProgramLicense, prog?: StoreProgram, tier: LicenseTier = 'base') => {
     const name = prog?.name || l.programName || l.programId;
-    const price = prog?.priceDzd ? `${fmtDzd(prog.priceDzd)} دج` : '';
+    const tierPrice = prog?.tiers?.[tier]?.annualPriceDzd ?? prog?.priceDzd;
+    const price = tierPrice ? `${fmtDzd(tierPrice)} دج` : '';
+    const tierAr = tier === 'premium' ? 'المميزة' : 'الأساسية';
+    const tierEn = tier === 'premium' ? 'Premium' : 'Base';
     const text = tr(
-      `مرحبًا، جرّبت ${name} وأريد تفعيل النسخة السنوية (${price}/سنة) بالدفع اليدوي. ترخيصي: ${l.id}${l.userEmail ? ` — حسابي: ${l.userEmail}` : ''}`,
-      `Hello, I trialled ${name} and want to activate the annual licence (${price}/year) with manual payment. My licence: ${l.id}${l.userEmail ? ` — account: ${l.userEmail}` : ''}`,
-      `Bonjour, j'ai essayé ${name} et je veux activer la licence annuelle (${price}/an) en paiement manuel. Ma licence : ${l.id}${l.userEmail ? ` — compte : ${l.userEmail}` : ''}`,
+      `مرحبًا، جرّبت ${name} وأريد تفعيل النسخة السنوية ${tierAr} (${price}/سنة) بالدفع اليدوي. ترخيصي: ${l.id}${l.userEmail ? ` — حسابي: ${l.userEmail}` : ''}`,
+      `Hello, I trialled ${name} and want to activate the annual ${tierEn} licence (${price}/year) with manual payment. My licence: ${l.id}${l.userEmail ? ` — account: ${l.userEmail}` : ''}`,
+      `Bonjour, j'ai essayé ${name} et je veux activer la licence annuelle ${tierEn} (${price}/an) en paiement manuel. Ma licence : ${l.id}${l.userEmail ? ` — compte : ${l.userEmail}` : ''}`,
     );
     return waLink(text);
   }, [settings, tr]);
 
-  const buyAnnual = useCallback(async (l: MyProgramLicense, prog?: StoreProgram) => {
+  const buyAnnual = useCallback(async (l: MyProgramLicense, prog?: StoreProgram, tier: LicenseTier = 'base') => {
     setBuyBusy(l.id);
     try {
-      const res = await api.purchaseProgram(l.programId, 12);
+      const res = await api.purchaseProgram(l.programId, 12, tier);
       if (res.status === 'paid') {
         onToast(tr('تم تفعيل النسخة السنوية — افتح برنامجك متصلًا بالإنترنت ليصله التمديد بلا إعادة تسطيب', 'Annual licence activated — open your program online and the extension reaches it, no reinstall', 'Licence annuelle activée — ouvrez le programme en ligne, sans réinstallation'));
         await refreshLicenses();
@@ -584,7 +588,7 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
       const e = err as { code?: string; status?: number };
       if (e?.status === 503 || e?.code === 'chargily_not_configured') {
         // Chargily not live yet (owner account pending): manual path now.
-        const link = manualActivationLink(l, prog);
+        const link = manualActivationLink(l, prog, tier);
         onToast(tr('الدفع الإلكتروني يُفعَّل قريبًا — أكمل التفعيل السنوي يدويًا عبر واتساب المبيعات', 'Online payment is coming soon — complete annual activation manually via sales WhatsApp', 'Paiement en ligne bientôt — activation manuelle via WhatsApp'));
         if (link) window.open(link, '_blank', 'noopener');
       } else {
@@ -944,6 +948,13 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
                       <span className="sf-price" dir="ltr">{fmtDzd(shownPrice)}</span>
                       <span className="sf-price-unit">{tr('دج / سنة', 'DZD / year', 'DA / an')}</span>
                     </div>
+                    {active.tiers && (
+                      <div className="sf-tier-prices" data-testid="hero-tier-prices">
+                        <span>{tr('الأساسية', 'Base', 'Base')} <b dir="ltr">{fmtDzd(active.tiers.base.annualPriceDzd)}</b> {tr('دج/سنة', 'DZD/year', 'DA/an')}</span>
+                        <span className="sf-tier-sep" aria-hidden="true">·</span>
+                        <span>{tr('المميزة', 'Premium', 'Premium')} <b dir="ltr">{fmtDzd(active.tiers.premium.annualPriceDzd)}</b> {tr('دج/سنة', 'DZD/year', 'DA/an')}</span>
+                      </div>
+                    )}
                     <div className="sf-price-note">
                       {tr(`تجربة مجانية ${trialDays} يومًا قبل الشراء`, `${trialDays}-day free trial before buying`, `Essai gratuit ${trialDays} jours avant achat`)}
                       {active.sample && <span className="sf-sample-note"> · {tr('سعر تجريبي بانتظار الاعتماد النهائي', 'sample price pending final approval', 'prix indicatif')}</span>}
@@ -1186,9 +1197,19 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
                     )}
                     {!featured && (
                       <div className="mt-6 flex flex-wrap items-center gap-4">
-                        <div>
-                          <span className="sf-display font-black text-[26px]" dir="ltr">{fmtDzd(p.priceDzd)}</span>{' '}
-                          <span className="text-[12px] font-extrabold" style={{ color: 'var(--sf-gold2)' }}>{tr('دج / سنة', 'DZD / year', 'DA / an')}</span>
+                        <div className="sf-card-tiers">
+                          <div>
+                            <span className="sf-card-tier-name">{tr('الأساسية', 'Base', 'Base')}</span>{' '}
+                            <span className="sf-display font-black text-[24px]" dir="ltr">{fmtDzd(p.tiers?.base.annualPriceDzd ?? p.priceDzd)}</span>{' '}
+                            <span className="text-[12px] font-extrabold" style={{ color: 'var(--sf-gold2)' }}>{tr('دج / سنة', 'DZD / year', 'DA / an')}</span>
+                          </div>
+                          {p.tiers && (
+                            <div>
+                              <span className="sf-card-tier-name is-premium">{tr('المميزة', 'Premium', 'Premium')}</span>{' '}
+                              <span className="sf-display font-black text-[24px]" dir="ltr">{fmtDzd(p.tiers.premium.annualPriceDzd)}</span>{' '}
+                              <span className="text-[12px] font-extrabold" style={{ color: 'var(--sf-gold2)' }}>{tr('دج / سنة', 'DZD / year', 'DA / an')}</span>
+                            </div>
+                          )}
                           {p.sample && <span className="block text-[11px] font-bold sf-sample-note">{tr('سعر تجريبي', 'sample price', 'prix indicatif')}</span>}
                         </div>
                         <button type="button" className="sf-btn sf-btn-gold ms-auto" onClick={() => enterWith(p)}>
@@ -1199,11 +1220,19 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
                   </div>
                   {featured && (
                     <div className="sf-featured-buy relative z-[1]">
-                      <div className="sf-display font-black text-[38px] leading-none" dir="ltr">{fmtDzd(p.priceDzd)}</div>
+                      <div className="sf-card-tier-name">{tr('الأساسية — جهاز واحد', 'Base — one device', 'Base — un appareil')}</div>
+                      <div className="sf-display font-black text-[38px] leading-none" dir="ltr">{fmtDzd(p.tiers?.base.annualPriceDzd ?? p.priceDzd)}</div>
                       <div className="text-[13px] font-extrabold mt-2" style={{ color: 'var(--sf-gold2)' }}>
                         {tr('دج / سنة', 'DZD / year', 'DA / an')}
                         {p.sample && <span className="sf-sample-note"> · {tr('سعر تجريبي', 'sample price', 'prix indicatif')}</span>}
                       </div>
+                      {p.tiers && (
+                        <div className="mt-4">
+                          <div className="sf-card-tier-name is-premium">{tr('المميزة — أجهزة غير محدودة ومزامنة', 'Premium — unlimited devices & sync', 'Premium — appareils illimités et synchro')}</div>
+                          <div className="sf-display font-black text-[30px] leading-none mt-1" dir="ltr">{fmtDzd(p.tiers.premium.annualPriceDzd)}</div>
+                          <div className="text-[13px] font-extrabold mt-1" style={{ color: 'var(--sf-gold2)' }}>{tr('دج / سنة', 'DZD / year', 'DA / an')}</div>
+                        </div>
+                      )}
                       <div className="text-[12.5px] font-bold mt-2" style={{ color: 'var(--sf-muted)' }}>
                         {tr(`تجربة مجانية ${trialDays} يومًا بكل الخصائص`, `${trialDays}-day free trial, every feature`, `Essai gratuit ${trialDays} jours`)}
                       </div>
@@ -1224,6 +1253,80 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
           )}
         </div>
       </section>
+
+      {/* ── Activation tiers: Base vs Premium (annual) ── */}
+      {programs[0]?.tiers && (
+        <section id="tiers" className="sf-section !pt-0 scroll-mt-20">
+          <div className="sf-wrap">
+            <Reveal>
+              <span className="sf-eyebrow">{tr('نسختا التفعيل', 'Activation tiers', "Niveaux d'activation")}</span>
+              <h2 className="sf-section-title sf-title-mask">
+                <span>{tr('اختر نسختك السنوية', 'Choose your annual tier', 'Choisissez votre niveau annuel')}</span>
+              </h2>
+              <p className="sf-section-sub">
+                {tr('كل برنامج متاح بنسختين سنويتين: الأساسية لجهاز واحد بكل العمل اليومي، والمميزة بأجهزة غير محدودة ومزامنة وخدمات إضافية. الميزة الموسومة «قيد التطوير» لم تُطلق بعد — لا تُباع على أنها موجودة اليوم.',
+                  'Every program comes in two annual tiers: Base for one device with the full daily work, Premium with unlimited devices, sync and extra services. A feature marked "in development" is not launched yet — it is never sold as available today.',
+                  'Chaque programme existe en deux niveaux annuels : Base pour un appareil, Premium avec appareils illimités et synchronisation. Une fonction « en développement » n’est pas encore lancée.')}
+              </p>
+            </Reveal>
+            <div className="sf-tiers-grid">
+              {(['base', 'premium'] as LicenseTier[]).map((tierKey) => {
+                const tier = programs[0].tiers![tierKey];
+                return (
+                  <Reveal key={tierKey} delay={tierKey === 'premium' ? 0.1 : 0}>
+                    <article className={`sf-tier-card ${tierKey === 'premium' ? 'is-premium' : ''}`}>
+                      <h3 className="sf-display font-black text-[22px]">
+                        {lang === 'ar' ? `النسخة ${tier.nameAr}` : lang === 'fr' ? tier.nameFr : tier.nameEn}
+                      </h3>
+                      <div className="text-[13px] font-extrabold mt-1" style={{ color: 'var(--sf-muted)' }}>
+                        {tier.deviceLimit === null
+                          ? tr('أجهزة غير محدودة', 'Unlimited devices', 'Appareils illimités')
+                          : tr('جهاز واحد', 'One device', 'Un seul appareil')}
+                        {' · '}{tr('ترخيص سنوي لكل برنامج', 'annual licence per program', 'licence annuelle par programme')}
+                      </div>
+                      <ul className="mt-5 grid gap-2.5">
+                        {tier.features.map((feat) => (
+                          <li key={feat.key} className="sf-card-feat">
+                            <Check className="w-4 h-4 shrink-0" />
+                            <span>
+                              {lang === 'ar' ? feat.labelAr : lang === 'fr' ? feat.labelFr : feat.labelEn}
+                              {feat.status === 'roadmap' && (
+                                <span className="sf-roadmap-badge">{tr('قيد التطوير', 'In development', 'En développement')}</span>
+                              )}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </article>
+                  </Reveal>
+                );
+              })}
+            </div>
+            <Reveal delay={0.15}>
+              <div className="sf-tiers-table-wrap">
+                <table className="sf-tiers-table">
+                  <thead>
+                    <tr>
+                      <th>{tr('البرنامج', 'Program', 'Programme')}</th>
+                      <th>{tr('الأساسية — دج/سنة', 'Base — DZD/year', 'Base — DA/an')}</th>
+                      <th>{tr('المميزة — دج/سنة', 'Premium — DZD/year', 'Premium — DA/an')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {programs.map((p) => (
+                      <tr key={p.id}>
+                        <td><span dir="ltr" className="font-black">{p.name}</span>{lang === 'ar' && p.nameAr ? ` — ${p.nameAr}` : ''}</td>
+                        <td dir="ltr" className="font-black">{fmtDzd(p.tiers?.base.annualPriceDzd ?? p.priceDzd)}</td>
+                        <td dir="ltr" className="font-black">{p.tiers ? fmtDzd(p.tiers.premium.annualPriceDzd) : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Reveal>
+          </div>
+        </section>
+      )}
 
       {/* ── Steps ── */}
       <section id="how" className="sf-section !pt-0 scroll-mt-20">
@@ -1396,6 +1499,8 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
                   <ul className="mt-4 grid gap-3">
                     {myLicenses.map((l) => {
                       const prog = programs.find((x) => x.id === l.programId) || l.program || undefined;
+                      const chosenTier: LicenseTier = tierChoice[l.id] || (l.tier === 'premium' ? 'premium' : 'base');
+                      const chosenPrice = prog?.tiers?.[chosenTier]?.annualPriceDzd ?? prog?.priceDzd;
                       return (
                         <li key={l.id} className="sf-account-license">
                           <div>
@@ -1406,6 +1511,7 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
                                 : l.effectiveStatus === 'active'
                                   ? <>{tr('نسخة سنوية مفعّلة', 'Annual licence active', 'Licence annuelle active')} · {tr('متبقٍ', 'left', 'restant')} <span dir="ltr">{l.daysRemaining}</span> {tr('يومًا', 'days', 'jours')}</>
                                   : tr('انتهت التجربة/الترخيص', 'Trial/licence ended', 'Essai/licence terminé')}
+                              {l.effectiveStatus === 'active' ? <> · {l.tier === 'premium' ? tr('النسخة المميزة', 'Premium tier', 'Niveau Premium') : tr('النسخة الأساسية', 'Base tier', 'Niveau Base')}</> : null}
                               {l.localActivation?.key ? <> · {tr('مفتاح التفعيل', 'Activation key', "Clé d'activation")} <span dir="ltr">{l.localActivation.key}</span></> : null}
                             </div>
                             {l.effectiveStatus !== 'active' && (
@@ -1415,15 +1521,25 @@ export function StorefrontView({ lang, onEnterPlatform: _onEnterPlatform, onToas
                             )}
                           </div>
                           <div className="grid gap-2 shrink-0">
+                            <div className="sf-tier-choice" role="group" aria-label={tr('اختر نسخة التفعيل', 'Choose activation tier', "Choisissez le niveau")}>
+                              {(['base', 'premium'] as LicenseTier[]).map((tk) => (
+                                <button key={tk} type="button" aria-pressed={chosenTier === tk}
+                                  className={`sf-tier-choice-btn ${chosenTier === tk ? 'is-active' : ''}`}
+                                  onClick={() => setTierChoice((prev) => ({ ...prev, [l.id]: tk }))}>
+                                  {tk === 'premium' ? tr('المميزة', 'Premium', 'Premium') : tr('الأساسية', 'Base', 'Base')}
+                                  {prog?.tiers ? <> · <span dir="ltr">{fmtDzd(prog.tiers[tk].annualPriceDzd)}</span></> : null}
+                                </button>
+                              ))}
+                            </div>
                             <button type="button" className="sf-btn sf-btn-gold !py-2.5" disabled={buyBusy === l.id}
-                              onClick={() => void buyAnnual(l, prog)}>
+                              onClick={() => void buyAnnual(l, prog, chosenTier)}>
                               <CreditCard className="w-4 h-4" />
                               {buyBusy === l.id
                                 ? tr('جارٍ التفعيل…', 'Activating…', 'Activation…')
-                                : `${l.effectiveStatus === 'active' ? tr('جدّد سنة', 'Renew a year', 'Renouveler un an') : tr('فعّل النسخة السنوية', 'Activate annual licence', 'Activer la licence annuelle')}${prog?.priceDzd ? ` — ${fmtDzd(prog.priceDzd)} ${tr('دج/سنة', 'DZD/year', 'DA/an')}` : ''}`}
+                                : `${l.effectiveStatus === 'active' ? tr('جدّد سنة', 'Renew a year', 'Renouveler un an') : tr('فعّل النسخة السنوية', 'Activate annual licence', 'Activer la licence annuelle')} ${chosenTier === 'premium' ? tr('المميزة', 'Premium', 'Premium') : tr('الأساسية', 'Base', 'Base')}${chosenPrice ? ` — ${fmtDzd(chosenPrice)} ${tr('دج/سنة', 'DZD/year', 'DA/an')}` : ''}`}
                             </button>
-                            {manualActivationLink(l, prog) && (
-                              <a className="sf-btn sf-btn-wa !py-2.5" href={manualActivationLink(l, prog) || undefined} target="_blank" rel="noreferrer">
+                            {manualActivationLink(l, prog, chosenTier) && (
+                              <a className="sf-btn sf-btn-wa !py-2.5" href={manualActivationLink(l, prog, chosenTier) || undefined} target="_blank" rel="noreferrer">
                                 <MessageCircle className="w-4 h-4" />
                                 {tr('تفعيل يدوي عبر واتساب', 'Manual activation via WhatsApp', 'Activation manuelle WhatsApp')}
                               </a>

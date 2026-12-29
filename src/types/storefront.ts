@@ -1,4 +1,21 @@
 // Wave 12C — storefront types, split verbatim from the former types.ts monolith (ADR-046).
+export type LicenseTier = 'base' | 'premium';
+export interface TierFeature {
+  key: string;
+  labelAr: string;
+  labelEn: string;
+  labelFr: string;
+  status: 'available' | 'roadmap';
+}
+export interface ProgramTier {
+  key: LicenseTier;
+  nameAr: string;
+  nameEn: string;
+  nameFr: string;
+  annualPriceDzd: number;
+  deviceLimit: number | null;
+  features: TierFeature[];
+}
 export interface StoreProgram {
   id: string;
   name: string;
@@ -12,6 +29,7 @@ export interface StoreProgram {
   featsAr: string[];
   featsEn: string[];
   priceDzd: number;
+  tiers?: { base: ProgramTier; premium: ProgramTier };
   version: string;
   installerSha256?: string | null;
   installerUrl?: string | null;
@@ -35,6 +53,8 @@ export interface StoreProgram {
 
 export interface ProgramLicense {
   id: string;
+  tier?: LicenseTier;
+  devices?: { label: string | null; fingerprintHint?: string | null; boundAt?: string | null; lastSeenAt?: string | null }[];
   programId: string;
   tenantId: string;
   userEmail: string;
@@ -110,6 +130,8 @@ export interface ProgramEntitlement {
   downloadPath: string;
   downloadAllowed: boolean;
   licenseValid: boolean;
+  tier?: LicenseTier;
+  deviceLimit?: number | null;
 }
 
 export interface LocalActivation {
@@ -120,6 +142,8 @@ export interface LocalActivation {
   issuedAt: string | null;
   status: string;
   access: string;
+  tier?: LicenseTier;
+  deviceLimit?: number | null;
   endsAt: string | null;
   graceDays: number;
   graceDaysRemaining: number;
@@ -141,6 +165,8 @@ export interface MyProgramLicense extends ProgramLicense {
 }
 
 export interface OwnerLicenseRow {
+  tier?: LicenseTier;
+  deviceCount?: number;
   licenseId: string;
   programId: string;
   programName: string;
@@ -168,6 +194,7 @@ export interface ProgramInvoice {
   invoiceNo: string | null;
   programId: string | null;
   programName: string | null;
+  tier?: LicenseTier;
   months: number;
   amountDzd: number;
   gateway: string | null;
@@ -182,6 +209,7 @@ export interface OwnerPaymentRow {
   orgName: string;
   invoiceNo: string | null;
   planCode: string | null;
+  tier?: LicenseTier | null;
   kind: string | null;
   programName: string | null;
   gateway: string | null;

@@ -3,6 +3,7 @@ import { readStore, writeStore } from '../core/db.mjs';
 import { recordAudit } from '../core/audit.mjs';
 import { getEffectiveProviderConfig, callAiVision } from '../services/aiProvider.mjs';
 import { ensureInvoiceOcrStore, parseExtraction, createInvoiceOcrJob, approveInvoiceOcrJob, tenantProducts } from '../services/invoiceOcr.mjs';
+import { premiumFeatureGate } from '../services/storefront.mjs';
 
 const MAX_IMAGE_B64 = 12 * 1024 * 1024; // ~9MB image
 const MIME_OK = ['image/jpeg', 'image/png', 'image/webp'];
@@ -26,6 +27,8 @@ export function registerInvoiceOcrRoutes(app, ctx) {
     const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
     if (!authCtx) return;
     if (!authCtx.token) return res.status(401).json({ error: 'Invoice OCR requires an authenticated session (401).' });
+    const tierGate = premiumFeatureGate(store, authCtx.tenant.id, 'supplier_ocr', { isFounder: Boolean(authCtx.user?.isFounder) });
+    if (tierGate) return res.status(403).json(tierGate);
     const imageBase64 = String(req.body?.imageBase64 || '');
     const mimeType = String(req.body?.mimeType || 'image/jpeg');
     if (!imageBase64) return res.status(400).json({ error: 'imageBase64 مطلوبة (400)', code: 'image_required' });
@@ -68,6 +71,8 @@ export function registerInvoiceOcrRoutes(app, ctx) {
     const authCtx = authorizeRequest(req, res, store, { permission: 'sales.write', requireWriteActive: true });
     if (!authCtx) return;
     if (!authCtx.token) return res.status(401).json({ error: 'Invoice OCR approval requires an authenticated session (401).' });
+    const tierGate = premiumFeatureGate(store, authCtx.tenant.id, 'supplier_ocr', { isFounder: Boolean(authCtx.user?.isFounder) });
+    if (tierGate) return res.status(403).json(tierGate);
     const result = approveInvoiceOcrJob(store, authCtx.tenant.id, req.params.id, req.body?.decisions, authCtx.user.email);
     if (!result.ok) return res.status(result.status).json({ error: result.error, code: result.error });
     recordAudit(store, {

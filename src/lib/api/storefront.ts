@@ -1,6 +1,6 @@
 // Wave 12C — storefront API methods, split verbatim from the former api.ts monolith (ADR-046).
 import { buildHeaders, handleJson, reqJson } from './core';
-import type { StoreProgram, ProgramLicense, MyProgramLicense, OwnerLicensingOverview, EntitlementInventory, EntitlementGrant, TrialExceptionGrant, DesktopActivation, InstallerManifest, ProgramInvoice, StorefrontPublicSettings, StoreTestimonial } from '../../types';
+import type { LicenseTier, StoreProgram, ProgramLicense, MyProgramLicense, OwnerLicensingOverview, EntitlementInventory, EntitlementGrant, TrialExceptionGrant, DesktopActivation, InstallerManifest, ProgramInvoice, StorefrontPublicSettings, StoreTestimonial } from '../../types';
 
 export const storefrontApi = {
   // Personal-installer wave (2026-12-28): Google/WhatsApp sign-in on the
@@ -83,8 +83,8 @@ getStorefrontPrograms: () =>
     fetch('/api/storefront/owner/overview', { headers: buildHeaders() }).then((r) =>
       handleJson<{ ok: boolean; overview: OwnerLicensingOverview }>(r)
     ),
-  purchaseProgram: (programId: string, months: 12 | 24 = 12) =>
-    reqJson<{ ok: boolean; checkoutUrl: string; status: string; mode: string; amountDzd: number; months: number; invoiceNo: string }>(`/api/storefront/programs/${programId}/purchase`, { months }, 'POST'),
+  purchaseProgram: (programId: string, months: 12 | 24 = 12, tier: LicenseTier = 'base') =>
+    reqJson<{ ok: boolean; checkoutUrl: string; status: string; mode: string; amountDzd: number; months: number; tier: LicenseTier; invoiceNo: string }>(`/api/storefront/programs/${programId}/purchase`, { months, tier }, 'POST'),
   getMyInvoices: () =>
     fetch('/api/storefront/my-invoices', { headers: buildHeaders() }).then((r) =>
       handleJson<{ ok: boolean; invoices: ProgramInvoice[] }>(r)
@@ -105,7 +105,7 @@ getStorefrontPrograms: () =>
     ),
   updateOwnerProgram: (id: string, patch: { priceDzd?: number; version?: string; installerSha256?: string; installerUrl?: string; installerSizeMb?: number | string }) =>
     reqJson<{ ok: boolean; program: StoreProgram }>(`/api/storefront/owner/programs/${id}`, patch, 'PATCH'),
-  issueOwnerLicense: (payload: { programId: string; tenantId: string; months?: number; deviceLabel?: string }) =>
+  issueOwnerLicense: (payload: { programId: string; tenantId: string; months?: number; deviceLabel?: string; tier?: LicenseTier }) =>
     reqJson<{ ok: boolean; license: ProgramLicense; mode: string }>('/api/storefront/owner/licenses/issue', payload, 'POST'),
   // Signed native-download link: founder/licensed gets a 10-minute URL and
   // the browser downloads with progress (no giant JS blob).

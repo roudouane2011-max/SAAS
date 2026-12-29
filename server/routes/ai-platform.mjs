@@ -5,6 +5,7 @@ import { recordAudit } from '../core/audit.mjs';
 import { answerSupportQuestion, createSupportTicket, listSupportTickets, updateSupportTicket, ensureSupportStore, getKnowledgeBaseSize } from '../services/supportAi.mjs';
 import { ensureAiAgents, runAgentCycle, listAiFindings, updateAiFinding, ensureAiCompanyStore, enrichFindingsWithAi, setAgentEnabled, summarizeAgents, getAgentScheduleConfig } from '../services/aiCompany.mjs';
 import { ensureAiProviderStore, getEffectiveProviderConfig, getPublicAiProviderConfig } from '../services/aiProvider.mjs';
+import { premiumFeatureGate } from '../services/storefront.mjs';
 
 export function registerAiPlatformRoutes(app, ctx) {
   const { getClientIp, authorizeRequest, requireAiCompanyHq } = ctx;
@@ -17,6 +18,8 @@ app.post('/api/support/ask', async (req, res) => {
   const authCtx = authorizeRequest(req, res, store);
   if (!authCtx) return;
   if (!authCtx.token) return res.status(401).json({ error: 'Support AI requires an authenticated session (401).' });
+  const tierGate = premiumFeatureGate(store, authCtx.tenant.id, 'ai_support', { isFounder: Boolean(authCtx.user?.isFounder) });
+  if (tierGate) return res.status(403).json(tierGate);
   const message = String(req.body?.message || '').trim();
   if (!message) return res.status(400).json({ error: 'message is required (400)' });
   const settings = getTenantSettings(store, authCtx.tenant.id);

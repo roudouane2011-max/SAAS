@@ -4,6 +4,7 @@ import { readStore, writeStore, filterByTenant } from '../core/db.mjs';
 import { recordAudit } from '../core/audit.mjs';
 import { ensurePhase6Store, formatArabicTafqeet, getFlexyOperatorsForTenant, computeZakatPreview, getSupermarketRadar, generateCode, randomId } from '../domain/phase6Suite.mjs';
 import { recordStockMovement } from '../domain/commerce.mjs';
+import { premiumFeatureGate } from '../services/storefront.mjs';
 
 export function registerHeritageCommerceRoutes(app, ctx) {
   const { getClientIp, authorizeRequest, assertSameTenantOrHq, buildHydratedResponse } = ctx;
@@ -1103,6 +1104,8 @@ app.post('/api/commerce-pro/zakat/calculate', (req, res) => {
   const store = readStore();
   const authCtx = authorizeRequest(req, res, store, { permission: 'reports.export' });
   if (!authCtx) return;
+  const tierGate = premiumFeatureGate(store, authCtx.tenant.id, 'zakat', { isFounder: Boolean(authCtx.user?.isFounder) });
+  if (tierGate) return res.status(403).json(tierGate);
   const tenantId = authCtx.tenant.id;
   ensurePhase6Store(store);
   const nisabDzd = Math.max(1000, Number(req.body?.nisabDzd || 120000));

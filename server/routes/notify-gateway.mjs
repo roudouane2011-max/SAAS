@@ -2,6 +2,7 @@
 // Behavior-preserving split: registration order and handler bodies are unchanged.
 import { readStore, writeStore } from '../core/db.mjs';
 import { recordAudit } from '../core/audit.mjs';
+import { premiumFeatureGate } from '../services/storefront.mjs';
 import { getChannelsConfig, NOTIFICATION_TEMPLATES, renderNotificationTemplate, buildWaMeLink, normalizeAlgerianPhone as normalizePhoneForNotify, ensureNotificationsStore, addSuppression, dispatchNotification, listOutboxForTenant } from '../services/notifications.mjs';
 
 export function registerNotifyGatewayRoutes(app, ctx) {
@@ -40,6 +41,10 @@ app.post('/api/notifications/send', async (req, res) => {
   if (!authCtx) return;
   if (!authCtx.token) return res.status(401).json({ error: 'Notification sending requires an authenticated session (401).' });
   const { channel, phone, email, subject, templateKey, locale = 'ar', variables = {}, idempotencyKey } = req.body || {};
+  if (String(channel || '').toLowerCase() === 'whatsapp') {
+    const tierGate = premiumFeatureGate(store, authCtx.tenant.id, 'whatsapp_alerts', { isFounder: Boolean(authCtx.user?.isFounder) });
+    if (tierGate) return res.status(403).json(tierGate);
+  }
   const result = await dispatchNotification(store, {
     tenantId: authCtx.tenant.id,
     channel,
