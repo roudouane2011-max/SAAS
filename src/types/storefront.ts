@@ -149,7 +149,15 @@ export interface LocalActivation {
   graceDaysRemaining: number;
 }
 
+export interface PremiumUpgradeQuote {
+  eligible: boolean; programId: string; licenseId: string;
+  baseAnnualDzd: number; premiumAnnualDzd: number;
+  remainingDays: number; endsAt: string;
+  amountCentimes: number; amountDzd: number;
+}
 export interface MyProgramLicense extends ProgramLicense {
+  upgradeQuote?: PremiumUpgradeQuote | null;
+  trialWarning?: { daysRemaining: number; messageAr: string } | null;
   localActivation?: LocalActivation | null;
   program: StoreProgram | null;
   programName?: string;

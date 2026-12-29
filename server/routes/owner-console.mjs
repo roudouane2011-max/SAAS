@@ -2,7 +2,7 @@
 // Behavior-preserving split: registration order and handler bodies are unchanged.
 import { writeStore } from '../core/db.mjs';
 import { recordAudit } from '../core/audit.mjs';
-import { ensureStorefrontStore, updateStoreProgram, issueManualLicense, summarizeOwnerLicensing, StorefrontError, publishProgramRelease, clearProgramRelease, publicProgram, localActivationFor, localKeyHint } from '../services/storefront.mjs';
+import { ensureStorefrontStore, updateStoreProgram, issueManualLicense, issueManualPremiumUpgrade, summarizeOwnerLicensing, StorefrontError, publishProgramRelease, clearProgramRelease, publicProgram, localActivationFor, localKeyHint } from '../services/storefront.mjs';
 import { storeUploadedRelease, removeReleaseFile, RELEASE_MAX_BYTES, RELEASE_ALLOWED_EXTENSIONS } from '../services/programDownloads.mjs';
 
 export function registerOwnerConsoleRoutes(app, ctx) {
@@ -128,6 +128,29 @@ app.delete('/api/storefront/owner/programs/:id/release', async (req, res) => {
   writeStore(store);
   if (cleared.old?.storedName) await removeReleaseFile(cleared.old.storedName);
   res.json({ ok: true, program: publicProgram(cleared.program, { owner: true }) });
+});
+
+// Manual pro-rata Premium upgrade after WhatsApp payment: flips tier only,
+// licence end date unchanged (owner decision 2026-12-29).
+app.post('/api/storefront/owner/licenses/upgrade-premium', (req, res) => {
+  const ctx = requireAiCompanyHq(req, res);
+  if (!ctx) return;
+  const { store, authCtx } = ctx;
+  const programId = String(req.body?.programId || '');
+  const tenantId = String(req.body?.tenantId || '');
+  if (!programId || !tenantId) return res.status(400).json({ error: 'programId وtenantId مطلوبان (400)' });
+  let out;
+  try { out = issueManualPremiumUpgrade(store, { programId, tenantId }); }
+  catch (err) {
+    if (err instanceof StorefrontError && err.code === 'license_not_live') return res.status(409).json({ error: 'لا ترخيص سنوي حي للترقية (409)', code: err.code });
+    throw err;
+  }
+  recordAudit(store, { organizationId: authCtx.tenant.id, user: authCtx.user, action: 'storefront.license_upgraded_premium', entity: 'program_license', entityId: out.license.id,
+    summaryAr: `ترقية يدوية تناسبية إلى Premium: ${programId} للمؤسسة ${tenantId} حتى ${out.license.endsAt.slice(0, 10)}${out.quote ? ` — الفرق ${out.quote.amountDzd} دج` : ''}`,
+    summaryFr: `Upgrade Premium manuel : ${programId} ${tenantId}`, summaryEn: `Manual Premium upgrade: ${programId} ${tenantId}`,
+    details: { programId, tenantId, licenseId: out.license.id, mode: out.mode, quote: out.quote, endsAt: out.license.endsAt }, ip: getClientIp(req) });
+  writeStore(store);
+  res.json({ ok: true, license: { ...out.license, localActivation: localActivationFor(out.license) }, mode: out.mode, quote: out.quote });
 });
 
 app.post('/api/storefront/owner/licenses/issue', (req, res) => {

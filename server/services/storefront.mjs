@@ -136,6 +136,64 @@ export function premiumFeatureGate(store, tenantId, featureKey, { isFounder = fa
     error: `${labelAr} متاحة في النسخة المميزة (Premium) — ترخيصك الحالي هو النسخة الأساسية. رقِّ ترخيصك إلى المميزة من المتجر لتفعيلها (403)`,
   };
 }
+
+/**
+ * Owner decision (2026-12-29): Premium features stay VISIBLE but locked for
+ * a Base customer, and upgrading mid-year costs only the pro-rata price
+ * difference for the REMAINING licence span — exact in centimes, licence
+ * end date unchanged. Licence year = 360 days (12 x 30, as issued).
+ */
+export const LICENCE_YEAR_MS = 360 * 86400000;
+export function premiumUpgradeQuote(store, license, now = Date.now()) {
+  if (!license || license.status !== 'active' || normalizeTier(license.tier) === 'premium') return null;
+  const endsMs = Date.parse(license.endsAt);
+  if (!Number.isFinite(endsMs) || endsMs <= now) return null;
+  const program = (store.storePrograms || []).find((x) => x.id === license.programId);
+  if (!program) return null;
+  const baseAnnualDzd = tierAnnualPriceDzd(program, 'base');
+  const premiumAnnualDzd = tierAnnualPriceDzd(program, 'premium');
+  const remainingMs = Math.min(endsMs - now, LICENCE_YEAR_MS);
+  const amountCentimes = Math.round((premiumAnnualDzd - baseAnnualDzd) * 100 * remainingMs / LICENCE_YEAR_MS);
+  return {
+    eligible: true, programId: license.programId, licenseId: license.id,
+    fromTier: 'base', toTier: 'premium', baseAnnualDzd, premiumAnnualDzd,
+    remainingDays: Math.ceil(remainingMs / 86400000), endsAt: license.endsAt,
+    amountCentimes, amountDzd: amountCentimes / 100,
+  };
+}
+/** Apply a PAID pro-rata upgrade: tier flips, end date does NOT move. */
+export function applyPremiumUpgrade(store, tx) {
+  ensureStorefrontStore(store);
+  const now = Date.now();
+  const license = store.programLicenses.find((l) => l.programId === tx.programId && l.tenantId === tx.tenantId
+    && l.status === 'active' && Date.parse(l.endsAt) > now);
+  if (!license) throw new StorefrontError('license_not_live', 'No live licence to upgrade');
+  const mode = normalizeTier(license.tier) === 'premium' ? 'already_premium' : 'upgraded';
+  license.tier = 'premium';
+  license.source = tx.gateway === 'manual' ? 'owner-issued-cash' : 'chargily';
+  license.lastInvoiceNo = tx.invoiceNo || license.lastInvoiceNo || null;
+  license.upgradedAt = new Date(now).toISOString();
+  ensureLocalActivationKey(license, { now });
+  syncProgramEntitlement(store, license, { now });
+  return { license, mode, months: 0, tier: 'premium' };
+}
+/** Owner manual pro-rata upgrade (WhatsApp payment): same flip, no extension. */
+export function issueManualPremiumUpgrade(store, { programId, tenantId } = {}) {
+  ensureStorefrontStore(store);
+  const now = Date.now();
+  const license = store.programLicenses.find((l) => l.programId === programId && l.tenantId === tenantId
+    && l.status === 'active' && Date.parse(l.endsAt) > now);
+  if (!license) throw new StorefrontError('license_not_live', 'No live licence to upgrade');
+  const quote = premiumUpgradeQuote(store, license, now);
+  const mode = normalizeTier(license.tier) === 'premium' ? 'already_premium' : 'upgraded';
+  license.tier = 'premium';
+  license.source = 'owner-issued-cash';
+  license.upgradedAt = new Date(now).toISOString();
+  ensureLocalActivationKey(license, { now });
+  syncProgramEntitlement(store, license, { now });
+  return { license, mode, quote };
+}
+
 export const STORE_CATEGORIES = ['تجارة', 'صحة', 'تجهيز وبناء', 'ترفيه', 'تعليم', 'محاسبة', 'خدمات'];
 
 /**
@@ -805,6 +863,10 @@ export function listTenantLicenses(store, tenantId) {
       localActivation: localActivationFor(l, now),
       effectiveStatus: effectiveLicenseStatus(l, now),
       daysRemaining: licenseDaysRemaining(l, now),
+      upgradeQuote: premiumUpgradeQuote(store, l, now),
+      trialWarning: l.status === 'trial' && licenseDaysRemaining(l, now) <= 2 && licenseDaysRemaining(l, now) >= 0
+        ? { daysRemaining: licenseDaysRemaining(l, now), messageAr: 'تجربتك تنتهي قريبًا: إن فعّلت الأساسية ستُقفل مزايا Premium (المزامنة، OCR الفواتير، تنبيهات واتساب…) — فعّل المميزة لإبقائها مفتوحة.' }
+        : null,
     }));
 }
 

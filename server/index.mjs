@@ -228,6 +228,7 @@ import {
   installerManifestFor,
   programPurchasePrice,
   activateProgramPurchase,
+  applyPremiumUpgrade,
   listTenantProgramInvoices,
   updateStorefrontSettings,
   getPublicStorefrontSettings,
@@ -1144,7 +1145,7 @@ function activateProgramPurchaseTx(store, tx, { actorUser, ip } = {}) {
   const actor = actorUser || { email: 'system@elgolea.dz', fullName: 'EL GOLEA Billing Webhook' };
   let outcome;
   try {
-    outcome = activateProgramPurchase(store, tx);
+    outcome = tx.kind === 'program_upgrade' ? applyPremiumUpgrade(store, tx) : activateProgramPurchase(store, tx);
   } catch (err) {
     recordAudit(store, {
       organizationId: tx.tenantId,
@@ -1207,7 +1208,7 @@ function activatePaidTransaction(store, tx, { actorUser, ip } = {}) {
   if (!org || !tx) return false;
   // Wave 9E: program purchases activate the EL GOLEA DEV license record,
   // never the SaaS plan state below.
-  if (tx.kind === 'program_purchase') return activateProgramPurchaseTx(store, tx, { actorUser, ip });
+  if (tx.kind === 'program_purchase' || tx.kind === 'program_upgrade') return activateProgramPurchaseTx(store, tx, { actorUser, ip });
   const actor = actorUser || { email: 'system@elgolea.dz', fullName: 'EL GOLEA Billing Webhook' };
   const plan = (store.plans || []).find((p) => p.code === tx.planCode);
   if (plan) plan.subscribers = Number(plan.subscribers || 0) + 1;
