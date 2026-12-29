@@ -4,6 +4,7 @@
 // requireWriteActive on writes, trilingual audit entries.
 import { readStore, writeStore } from '../core/db.mjs';
 import { recordAudit } from '../core/audit.mjs';
+import { premiumFeatureGate } from '../services/storefront.mjs';
 import {
   GamingError,
   addGamingExtra,
@@ -84,6 +85,8 @@ export function registerGamingRoutes(app, ctx) {
     if (!authCtx.token) {
       return res.status(401).json({ error: 'Video Game Lounge requires an authenticated session (401).' });
     }
+    const tierGate = premiumFeatureGate(store, authCtx.tenant.id, 'advanced_reports', { isFounder: Boolean(authCtx.user?.isFounder) });
+    if (tierGate) return res.status(403).json(tierGate);
     const day = String(req.query.day || new Date().toISOString().slice(0, 10));
     const sessions = (store.gamingSessions || []).filter((x) =>
       (x.tenantId === authCtx.tenant.id || x.organizationId === authCtx.tenant.id) &&

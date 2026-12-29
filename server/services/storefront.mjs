@@ -27,6 +27,115 @@ export const TRIAL_DAYS = 7;
 /* Wave 9B: device transfers per license are capped to protect the license
    (the approved model: "عدد مرات النقل مضبوط لحماية الترخيص"). */
 export const LICENSE_TRANSFER_LIMIT = 3;
+
+/**
+ * Activation tiers (owner decision 2026-12-29): every program is sold as an
+ * ANNUAL licence in two tiers — Base and Premium. The stored program
+ * `priceDzd` is the Base annual price; the Premium annual price is derived
+ * server-side from it (internal derivation only — the customer only ever
+ * sees the two final annual prices, never how one is computed from the
+ * other, and no public payload names the derivation).
+ *
+ * Honesty rule: a Premium feature that is not actually built yet carries
+ * status 'roadmap' and the storefront labels it «قيد التطوير» — it is
+ * never presented as available today. Features with real routes are
+ * 'available' and are enforced by premiumFeatureGate() below.
+ *
+ * Trial behaviour is preserved: the free trial keeps full feature access
+ * for its whole window (as before tiers existed) on one bound device;
+ * the chosen tier applies from annual activation. Licences that predate
+ * tiers default to Base.
+ */
+export const LICENSE_TIERS = ['base', 'premium'];
+export function normalizeTier(tier) {
+  return String(tier || '').trim().toLowerCase() === 'premium' ? 'premium' : 'base';
+}
+export function tierAnnualPriceDzd(program, tier = 'base') {
+  const base = Math.round(Number(program?.priceDzd || 0));
+  return normalizeTier(tier) === 'premium' ? Math.round(base * 1.5) : base;
+}
+export function tierDeviceLimit(tier) {
+  return normalizeTier(tier) === 'premium' ? null : 1; // null = unlimited
+}
+
+const feat = (key, ar, en, fr, status = 'available') => ({ key, labelAr: ar, labelEn: en, labelFr: fr, status });
+export const TIER_FEATURES = {
+  base: [
+    feat('full_program', 'البرنامج اليومي كاملًا: فواتير ومخزون وزبائن', 'Full daily program: invoices, stock & customers', 'Programme quotidien complet : factures, stock et clients'),
+    feat('one_device', 'جهاز واحد', 'One device', 'Un seul appareil'),
+    feat('local_data', 'قاعدة بيانات ونسخ احتياطي محلي على جهازك', 'Local database & backup on your machine', 'Base de données et sauvegarde locales'),
+    feat('basic_reports', 'تقارير أساسية', 'Basic reports', 'Rapports de base'),
+    feat('updates_support', 'التحديثات والدعم القياسي', 'Updates & standard support', 'Mises à jour et support standard'),
+  ],
+  premium: [
+    feat('unlimited_devices_sync', 'أجهزة غير محدودة مع المزامنة بينها', 'Unlimited devices with sync between them', 'Appareils illimités avec synchronisation'),
+    feat('companion_app', 'التطبيق المرافق للهاتف: تنزيل وربط', 'Companion phone app: download & link', 'Application mobile compagnon : téléchargement et liaison', 'roadmap'),
+    feat('zakat', 'حساب الزكاة', 'Zakat calculation', 'Calcul de la zakat'),
+    feat('ai_support', 'دعم فوري بالذكاء الاصطناعي', 'Instant AI support', 'Support instantané par IA'),
+    feat('whatsapp_alerts', 'تنبيهات واتساب للزبائن', 'WhatsApp alerts to your customers', 'Alertes WhatsApp à vos clients'),
+    feat('remote_dashboard', 'لوحة متابعة عن بُعد للمالك', 'Remote owner dashboard', 'Tableau de bord du propriétaire à distance'),
+    feat('staff_permissions', 'صلاحيات متقدمة للموظفين', 'Advanced staff permissions', 'Permissions avancées du personnel'),
+    feat('phone_barcode', 'جرد بالباركود من الهاتف', 'Phone barcode inventory', 'Inventaire par code-barres via téléphone', 'roadmap'),
+    feat('profitability_reports', 'تقارير الربحية', 'Profitability reports', 'Rapports de rentabilité', 'roadmap'),
+    feat('data_import_export', 'استيراد وتصدير البيانات (CSV حاليًا — Excel قيد التطوير)', 'Data import/export (CSV today — Excel in development)', 'Import/export de données (CSV aujourd’hui — Excel en développement)'),
+    feat('cloud_backup', 'نسخ احتياطي سحابي واستعادة بنقرة واحدة', 'Cloud backup with one-click restore', 'Sauvegarde cloud et restauration en un clic', 'roadmap'),
+    feat('installments', 'البيع بالتقسيط ومتابعة الأقساط', 'Installment sales & tracking', 'Vente à tempérament et suivi'),
+    feat('debt_reminders', 'تذكيرات الديون التلقائية', 'Automatic debt reminders', 'Rappels automatiques de dettes', 'roadmap'),
+    feat('advanced_reports', 'تقارير متقدمة', 'Advanced reports', 'Rapports avancés'),
+    feat('supplier_ocr', 'قراءة فواتير الموردين بالذكاء الاصطناعي', 'Supplier invoice reading by AI (OCR)', 'Lecture des factures fournisseurs par IA (OCR)'),
+    feat('priority_support', 'دعم ذو أولوية', 'Priority support', 'Support prioritaire'),
+  ],
+};
+export const TIER_NAMES = {
+  base: { key: 'base', nameAr: 'الأساسية', nameEn: 'Base', nameFr: 'Base' },
+  premium: { key: 'premium', nameAr: 'المميزة', nameEn: 'Premium', nameFr: 'Premium' },
+};
+/** Public tier block for one program: final annual prices + honest features. */
+export function programTiers(program) {
+  return {
+    base: { ...TIER_NAMES.base, annualPriceDzd: tierAnnualPriceDzd(program, 'base'), deviceLimit: 1, features: TIER_FEATURES.base },
+    premium: { ...TIER_NAMES.premium, annualPriceDzd: tierAnnualPriceDzd(program, 'premium'), deviceLimit: null, features: TIER_FEATURES.premium },
+  };
+}
+
+/**
+ * Tenant tier access across its program licences. A live Premium licence
+ * (or a live trial — trial behaviour preserved) unlocks Premium features.
+ * A tenant with NO live program licence is a platform-only subscriber:
+ * tiers do not govern it and its existing access is untouched.
+ */
+export function tenantTierAccess(store, tenantId, now = Date.now()) {
+  const live = (Array.isArray(store.programLicenses) ? store.programLicenses : [])
+    .filter((l) => l.tenantId === tenantId && ['trial', 'active'].includes(l.status) && Date.parse(l.endsAt) > now);
+  return {
+    hasLiveLicense: live.length > 0,
+    trial: live.some((l) => l.status === 'trial'),
+    premium: live.some((l) => l.status === 'active' && normalizeTier(l.tier) === 'premium'),
+    tier: live.some((l) => l.status === 'active' && normalizeTier(l.tier) === 'premium') ? 'premium'
+      : live.length ? 'base' : null,
+  };
+}
+
+/**
+ * Premium feature gate for routes that exist today. Returns null when the
+ * feature is allowed, otherwise a refusal payload (Arabic upgrade message)
+ * the route answers with 403. Founder always passes.
+ */
+export function premiumFeatureGate(store, tenantId, featureKey, { isFounder = false, now = Date.now() } = {}) {
+  if (isFounder || tenantId === 'tnt-founder') return null;
+  const access = tenantTierAccess(store, tenantId, now);
+  if (!access.hasLiveLicense || access.trial || access.premium) return null;
+  const feature = TIER_FEATURES.premium.find((f) => f.key === featureKey);
+  const labelAr = feature?.labelAr || 'هذه الميزة';
+  return {
+    ok: false,
+    code: 'premium_required',
+    feature: featureKey,
+    tier: 'base',
+    requiredTier: 'premium',
+    error: `${labelAr} متاحة في النسخة المميزة (Premium) — ترخيصك الحالي هو النسخة الأساسية. رقِّ ترخيصك إلى المميزة من المتجر لتفعيلها (403)`,
+  };
+}
 export const STORE_CATEGORIES = ['تجارة', 'صحة', 'تجهيز وبناء', 'ترفيه', 'تعليم', 'محاسبة', 'خدمات'];
 
 /**
@@ -110,6 +219,8 @@ export function localActivationFor(license, now = Date.now()) {
     endsAt: license.endsAt || null,
     graceDays: PROGRAM_DOWNLOAD_GRACE_DAYS,
     graceDaysRemaining: ent.graceDaysRemaining,
+    tier: normalizeTier(license.tier),
+    deviceLimit: tierDeviceLimit(license.tier),
   };
 }
 export function localKeyHint(license) {
@@ -230,7 +341,7 @@ export function installerAvailable(program) {
 export function publicProgram(program, { owner = false } = {}) {
   if (!program) return null;
   const map = programMapping(program.id) || {};
-  const out = { ...program, ...map, downloadPath: programDownloadPath(program.id), installerAvailable: installerAvailable(program), hasLocalActivation: programHasLocalActivation(program.id) };
+  const out = { ...program, ...map, downloadPath: programDownloadPath(program.id), installerAvailable: installerAvailable(program), hasLocalActivation: programHasLocalActivation(program.id), tiers: programTiers(program) };
   if (!owner) delete out.installerUrl;
   if (out.releaseFile) {
     const { storedName, ...rest } = out.releaseFile;
@@ -360,9 +471,14 @@ export function syncProgramEntitlement(store, license, { now = Date.now() } = {}
     trialEndsAt: license.status === 'trial' ? license.endsAt || null : null,
     graceDays: PROGRAM_DOWNLOAD_GRACE_DAYS,
     graceDaysRemaining: ent.graceDaysRemaining,
+    tier: normalizeTier(license.tier),
+    deviceLimit: tierDeviceLimit(license.tier),
   };
   let changed = false;
   for (const [k, v] of Object.entries(desired)) changed = setIfChanged(sub, k, v) || changed;
+  // deviceLimit null (Premium = unlimited) must be written explicitly —
+  // setIfChanged treats a missing field as equal to null.
+  if (!Object.prototype.hasOwnProperty.call(sub, 'deviceLimit')) { sub.deviceLimit = desired.deviceLimit; changed = true; }
   if (!Array.isArray(sub.enabledModules) || sub.enabledModules.length === 0) {
     sub.enabledModules = [map.sectorKey];
     changed = true;
@@ -497,6 +613,12 @@ export function ensureStorefrontStore(store) {
   }
   if (!store.customerUiConfig || typeof store.customerUiConfig !== 'object') store.customerUiConfig = { headlineAr: '', sections: [], features: {}, supportFull: true, localManagement: true, updates: true, backups: true, agentHubLinked: true };
   if (!Array.isArray(store.storeTestimonials)) store.storeTestimonials = [];
+  // Activation tiers: licences predating tiers default to Base (never
+  // broken, never silently upgraded); the tier is stamped once here.
+  for (const l of store.programLicenses) {
+    if (!LICENSE_TIERS.includes(l.tier)) { l.tier = 'base'; seededNow = true; }
+    if (!Array.isArray(l.devices)) l.devices = [];
+  }
   // Auto-issued local keys: licences predating the decision are stamped
   // here once — no customer or owner step (validity mirrors the licence).
   for (const l of store.programLicenses) {
@@ -581,6 +703,8 @@ export function startProgramTrial(store, { programId, tenantId, userEmail = '', 
     tenantId,
     userEmail,
     status: 'trial',
+    tier: 'base', // full feature access during trial; tier applies at annual activation
+    devices: [],
     source: 'storefront-trial',
     startedAt: new Date(now).toISOString(),
     endsAt: new Date(now + TRIAL_DAYS * 86400000).toISOString(),
@@ -643,7 +767,14 @@ export function listTenantLicenses(store, tenantId) {
     .filter((l) => l.tenantId === tenantId)
     .map((l) => ({
       ...l,
+      tier: normalizeTier(l.tier),
       deviceFingerprint: undefined,
+      devices: (Array.isArray(l.devices) ? l.devices : []).map((d) => ({
+        label: d.label || null,
+        fingerprintHint: fingerprintHint(d.fingerprint),
+        boundAt: d.boundAt || null,
+        lastSeenAt: d.lastSeenAt || null,
+      })),
       deviceFingerprintHint: fingerprintHint(l.deviceFingerprint),
       lastActivatedAt: l.lastActivatedAt || null,
       activationCount: Number(l.activationCount || 0),
@@ -667,6 +798,8 @@ export function listTenantLicenses(store, tenantId) {
           downloadPath: programDownloadPath(l.programId),
           downloadAllowed: ent.access === 'full' && installerAvailable(byId.get(l.programId)),
           licenseValid: ent.access === 'full',
+          tier: normalizeTier(l.tier),
+          deviceLimit: tierDeviceLimit(l.tier),
         };
       })(),
       localActivation: localActivationFor(l, now),
@@ -679,15 +812,40 @@ function findOwnedLicense(store, licenseId, tenantId) {
   return store.programLicenses.find((l) => l.id === licenseId && l.tenantId === tenantId) || null;
 }
 
+/** Record one device on the licence (Premium keeps every device; Base one). */
+export function recordLicenseDevice(license, { fingerprint = null, label = null, now = Date.now() } = {}) {
+  if (!Array.isArray(license.devices)) license.devices = [];
+  const cleanLabel = label ? String(label).trim().slice(0, 80) : null;
+  let entry = fingerprint
+    ? license.devices.find((d) => d.fingerprint === fingerprint)
+    : license.devices.find((d) => !d.fingerprint && d.label === cleanLabel);
+  if (!entry) {
+    entry = { fingerprint: fingerprint || null, label: cleanLabel, boundAt: new Date(now).toISOString(), lastSeenAt: new Date(now).toISOString() };
+    license.devices.push(entry);
+  } else {
+    entry.lastSeenAt = new Date(now).toISOString();
+    if (cleanLabel) entry.label = cleanLabel;
+  }
+  return entry;
+}
+
 export function linkLicenseDevice(store, { licenseId, tenantId, deviceLabel } = {}) {
   ensureStorefrontStore(store);
   const label = String(deviceLabel || '').trim();
   if (!label) throw new StorefrontError('device_label_required', 'deviceLabel is required');
   const license = findOwnedLicense(store, licenseId, tenantId);
   if (!license) throw new StorefrontError('license_not_found', `Unknown license: ${licenseId}`);
+  if (normalizeTier(license.tier) === 'premium') {
+    // Premium: unlimited devices — linking another device just adds it.
+    recordLicenseDevice(license, { label });
+    if (!license.deviceLabel) { license.deviceLabel = label; license.deviceBoundAt = new Date().toISOString(); }
+    if (license.transferCount === undefined) license.transferCount = 0;
+    return license;
+  }
   if (license.deviceLabel) throw new StorefrontError('device_already_bound', 'License already bound — use transfer');
   license.deviceLabel = label;
   license.deviceBoundAt = new Date().toISOString();
+  recordLicenseDevice(license, { label });
   if (license.transferCount === undefined) license.transferCount = 0;
   return license;
 }
@@ -698,6 +856,13 @@ export function transferLicenseDevice(store, { licenseId, tenantId, deviceLabel 
   if (!label) throw new StorefrontError('device_label_required', 'deviceLabel is required');
   const license = findOwnedLicense(store, licenseId, tenantId);
   if (!license) throw new StorefrontError('license_not_found', `Unknown license: ${licenseId}`);
+  if (normalizeTier(license.tier) === 'premium') {
+    // Premium never transfers — a new device is simply added, no budget.
+    recordLicenseDevice(license, { label });
+    license.deviceLabel = label;
+    license.deviceBoundAt = new Date().toISOString();
+    return license;
+  }
   if (!license.deviceLabel) throw new StorefrontError('device_not_bound', 'License has no bound device — link first');
   license.transferCount = Number(license.transferCount || 0);
   if (license.transferCount >= LICENSE_TRANSFER_LIMIT) {
@@ -709,6 +874,7 @@ export function transferLicenseDevice(store, { licenseId, tenantId, deviceLabel 
   license.deviceBoundAt = new Date().toISOString();
   license.transferCount += 1;
   license.lastTransferredAt = license.deviceBoundAt;
+  license.devices = [{ fingerprint: license.deviceFingerprint || null, label, boundAt: license.deviceBoundAt, lastSeenAt: license.deviceBoundAt }];
   return license;
 }
 
@@ -775,7 +941,10 @@ export function updateStoreProgram(store, programId, patch = {}) {
  * active license, otherwise creates a fresh active record.
  * Returns { license, mode: 'created' | 'converted' | 'extended' }.
  */
-export function issueManualLicense(store, { programId, tenantId, userEmail = '', months = 12, deviceLabel = null } = {}) {
+export function issueManualLicense(store, { programId, tenantId, userEmail = '', months = 12, deviceLabel = null, tier = null } = {}) {
+  // Founder/manual activation may set the tier explicitly; omitted = keep
+  // the licence's current tier (Base for a fresh licence).
+  const tierProvided = tier !== null && tier !== undefined && String(tier).trim() !== '';
   ensureStorefrontStore(store);
   const program = store.storePrograms.find((p) => p.id === programId && p.status !== 'archived');
   if (!program) throw new StorefrontError('program_not_found', `Unknown program: ${programId}`);
@@ -788,6 +957,7 @@ export function issueManualLicense(store, { programId, tenantId, userEmail = '',
   if (liveActive) {
     liveActive.endsAt = new Date(Date.parse(liveActive.endsAt) + spanMs).toISOString();
     liveActive.source = 'owner-issued-cash';
+    if (tierProvided) liveActive.tier = normalizeTier(tier);
     ensureLocalActivationKey(liveActive, { now });
     syncProgramEntitlement(store, liveActive, { now });
     return { license: liveActive, mode: 'extended' };
@@ -796,6 +966,7 @@ export function issueManualLicense(store, { programId, tenantId, userEmail = '',
   if (liveTrial) {
     liveTrial.status = 'active';
     liveTrial.source = 'owner-issued-cash';
+    liveTrial.tier = tierProvided ? normalizeTier(tier) : 'base';
     liveTrial.startedAt = new Date(now).toISOString();
     liveTrial.endsAt = new Date(now + spanMs).toISOString();
     if (deviceLabel && !liveTrial.deviceLabel) {
@@ -812,6 +983,8 @@ export function issueManualLicense(store, { programId, tenantId, userEmail = '',
     tenantId,
     userEmail,
     status: 'active',
+    tier: tierProvided ? normalizeTier(tier) : 'base',
+    devices: [],
     source: 'owner-issued-cash',
     startedAt: new Date(now).toISOString(),
     endsAt: new Date(now + spanMs).toISOString(),
@@ -856,6 +1029,8 @@ export function summarizeOwnerLicensing(store) {
     orgName: orgOf(l.tenantId),
     userEmail: l.userEmail || '',
     status: l.status,
+    tier: normalizeTier(l.tier),
+    deviceCount: Array.isArray(l.devices) ? l.devices.length : (l.deviceLabel ? 1 : 0),
     effectiveStatus: effectiveLicenseStatus(l, now),
     daysRemaining: licenseDaysRemaining(l, now),
     startedAt: l.startedAt,
@@ -894,6 +1069,7 @@ export function summarizeOwnerLicensing(store) {
     orgName: tx.orgNameAr || tx.orgNameEn || orgOf(tx.tenantId),
     invoiceNo: tx.invoiceNo || null,
     planCode: tx.planCode || null,
+    tier: tx.tier ? normalizeTier(tx.tier) : null,
     kind: tx.kind || null,
     programName: tx.programId ? programsById.get(tx.programId)?.name || tx.programId : null,
     gateway: tx.gateway || null,
@@ -965,7 +1141,17 @@ export function activateProgramLicense(store, { programId, tenantId, userEmail =
   const cleanLabel = deviceLabel ? String(deviceLabel).trim().slice(0, 80) : '';
   const bound = license.deviceFingerprint || null;
   let mode;
-  if (!bound) {
+  if (normalizeTier(license.tier) === 'premium' && license.status === 'active') {
+    // Premium: unlimited devices — every fingerprint is recorded and
+    // activates; nothing counts as a transfer, nothing is refused for
+    // being a second/third/… device.
+    const known = (Array.isArray(license.devices) ? license.devices : []).some((d) => d.fingerprint === fingerprint);
+    recordLicenseDevice(license, { fingerprint, label: cleanLabel || null, now });
+    license.deviceFingerprint = fingerprint;
+    if (cleanLabel) license.deviceLabel = cleanLabel;
+    if (!license.deviceBoundAt) license.deviceBoundAt = new Date(now).toISOString();
+    mode = known ? 'refreshed' : 'bound';
+  } else if (!bound) {
     license.deviceFingerprint = fingerprint;
     if (cleanLabel) license.deviceLabel = cleanLabel;
     if (!license.deviceBoundAt) license.deviceBoundAt = new Date(now).toISOString();
@@ -987,6 +1173,10 @@ export function activateProgramLicense(store, { programId, tenantId, userEmail =
     mode = 'transferred';
   }
 
+  if (normalizeTier(license.tier) !== 'premium' || license.status !== 'active') {
+    // Base/trial: exactly one device on record (the bound fingerprint).
+    license.devices = [{ fingerprint, label: cleanLabel || license.deviceLabel || null, boundAt: license.deviceBoundAt || new Date(now).toISOString(), lastSeenAt: new Date(now).toISOString() }];
+  }
   license.lastActivatedAt = new Date(now).toISOString();
   license.activationCount = Number(license.activationCount || 0) + 1;
 
@@ -1010,6 +1200,8 @@ export function activateProgramLicense(store, { programId, tenantId, userEmail =
     expiresAt: issued.expiresAt,
     graceDays: issued.graceDays ?? OFFLINE_GRACE_DAYS,
     effectiveStatus: eff,
+    tier: normalizeTier(license.tier),
+    deviceLimit: tierDeviceLimit(license.tier),
     localActivation: ensureLocalActivationKey(license, { now }),
   };
 }
@@ -1070,6 +1262,8 @@ export function verifyLocalActivationKey(store, { programId, localKey, deviceFin
     tenantId: license.tenantId,
     status: ent.state,
     effectiveStatus: effectiveLicenseStatus(license, now),
+    tier: normalizeTier(license.tier),
+    deviceLimit: tierDeviceLimit(license.tier),
     endsAt: license.endsAt || null,
     graceDays: PROGRAM_DOWNLOAD_GRACE_DAYS,
     graceDaysRemaining: ent.graceDaysRemaining,
@@ -1114,14 +1308,15 @@ export function installerManifestFor(store, programId) {
 export const PROGRAM_PURCHASE_MONTHS = [12, 24];
 export const TWO_YEAR_DISCOUNT = 0.85;
 
-/** Purchasable durations mirror the storefront sheet: 1 year, or 2 years −15%. */
-export function programPurchasePrice(program, months = 12) {
+/** Purchasable durations mirror the storefront sheet: 1 year, or 2 years −15%.
+ *  The annual price is the chosen tier's final annual price. */
+export function programPurchasePrice(program, months = 12, tier = 'base') {
   const m = Number(months);
   if (!PROGRAM_PURCHASE_MONTHS.includes(m)) {
     throw new StorefrontError('invalid_duration', `months must be one of ${PROGRAM_PURCHASE_MONTHS.join(', ')}`);
   }
-  const base = Number(program?.priceDzd || 0);
-  return m === 24 ? Math.round(base * 2 * TWO_YEAR_DISCOUNT) : Math.round(base);
+  const annual = tierAnnualPriceDzd(program, tier);
+  return m === 24 ? Math.round(annual * 2 * TWO_YEAR_DISCOUNT) : annual;
 }
 
 /**
@@ -1144,15 +1339,19 @@ export function activateProgramPurchase(store, tx) {
   const liveActive = mine.find((l) => l.status === 'active' && Date.parse(l.endsAt) > now);
   const trial = mine.find((l) => l.status === 'trial');
 
+  const purchasedTier = normalizeTier(tx.tier);
   let license;
   let mode;
   if (liveActive) {
     license = liveActive;
     license.endsAt = new Date(Date.parse(license.endsAt) + spanMs).toISOString();
+    // A renewal never strips a live Premium mid-period: the higher tier wins.
+    license.tier = normalizeTier(license.tier) === 'premium' || purchasedTier === 'premium' ? 'premium' : 'base';
     mode = 'extended';
   } else if (trial) {
     license = trial;
     license.status = 'active';
+    license.tier = purchasedTier;
     license.startedAt = new Date(now).toISOString();
     license.endsAt = new Date(now + spanMs).toISOString();
     mode = 'converted';
@@ -1163,6 +1362,8 @@ export function activateProgramPurchase(store, tx) {
       tenantId: tx.tenantId,
       userEmail: tx.customerEmail || '',
       status: 'active',
+      tier: purchasedTier,
+      devices: [],
       source: 'chargily',
       startedAt: new Date(now).toISOString(),
       endsAt: new Date(now + spanMs).toISOString(),
@@ -1185,7 +1386,7 @@ export function activateProgramPurchase(store, tx) {
   license.purchaseCount = Number(license.purchaseCount || 0) + 1;
   ensureLocalActivationKey(license, { now });
   syncProgramEntitlement(store, license, { now });
-  return { license, mode, months };
+  return { license, mode, months, tier: normalizeTier(license.tier) };
 }
 
 /** Paid program-purchase invoices for the customer account (9B panel, real in 9E). */
@@ -1199,6 +1400,7 @@ export function listTenantProgramInvoices(store, tenantId) {
       invoiceNo: tx.invoiceNo || null,
       programId: tx.programId || null,
       programName: programsById.get(tx.programId)?.name || tx.programId || null,
+      tier: tx.tier ? normalizeTier(tx.tier) : 'base',
       months: Number(tx.purchaseMonths || 12),
       amountDzd: Number(tx.amountDzd || 0),
       gateway: tx.gateway || null,

@@ -148,6 +148,7 @@ app.post('/api/storefront/owner/licenses/issue', (req, res) => {
       userEmail: String(req.body?.userEmail || ''),
       months: req.body?.months,
       deviceLabel: req.body?.deviceLabel || null,
+      tier: req.body?.tier ?? null,
     });
   } catch (err) {
     if (err instanceof StorefrontError && err.code === 'program_not_found') return res.status(404).json({ error: 'البرنامج غير موجود (404)' });
@@ -162,7 +163,7 @@ app.post('/api/storefront/owner/licenses/issue', (req, res) => {
     summaryAr: `إصدار يدوي (${issued.mode}): ${issued.license.programId} للمؤسسة ${tenantId} حتى ${issued.license.endsAt.slice(0, 10)}`,
     summaryFr: `Émission manuelle (${issued.mode}) : ${issued.license.programId} pour ${tenantId} jusqu’au ${issued.license.endsAt.slice(0, 10)}`,
     summaryEn: `Manual issuance (${issued.mode}): ${issued.license.programId} for ${tenantId} until ${issued.license.endsAt.slice(0, 10)}`,
-    details: { programId: issued.license.programId, tenantId, licenseId: issued.license.id, mode: issued.mode, endsAt: issued.license.endsAt, localKeyHint: localKeyHint(issued.license) },
+    details: { programId: issued.license.programId, tenantId, licenseId: issued.license.id, mode: issued.mode, tier: issued.license.tier, endsAt: issued.license.endsAt, localKeyHint: localKeyHint(issued.license) },
     ip: getClientIp(req),
   });
   writeStore(store);

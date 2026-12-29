@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { readStore, writeStore } from '../core/db.mjs';
 import { recordAudit } from '../core/audit.mjs';
 import { createChargilyCheckout, GatewayNotConfiguredError } from '../services/billing.mjs';
-import { ensureStorefrontStore, listStorefrontPrograms, getStorefrontProgram, startProgramTrial, listTenantLicenses, linkLicenseDevice, transferLicenseDevice, activateProgramLicense, installerManifestFor, programPurchasePrice, listTenantProgramInvoices, updateStorefrontSettings, getPublicStorefrontSettings, addStoreTestimonial, removeStoreTestimonial, LICENSE_TRANSFER_LIMIT, StorefrontError, STORE_CATEGORIES, TRIAL_DAYS, authorizeProgramDownload, publicProgram, localActivationFor, verifyLocalActivationKey } from '../services/storefront.mjs';
+import { ensureStorefrontStore, listStorefrontPrograms, getStorefrontProgram, startProgramTrial, listTenantLicenses, linkLicenseDevice, transferLicenseDevice, activateProgramLicense, installerManifestFor, programPurchasePrice, listTenantProgramInvoices, updateStorefrontSettings, getPublicStorefrontSettings, addStoreTestimonial, removeStoreTestimonial, LICENSE_TRANSFER_LIMIT, StorefrontError, STORE_CATEGORIES, TRIAL_DAYS, authorizeProgramDownload, publicProgram, localActivationFor, verifyLocalActivationKey, normalizeTier, TIER_NAMES } from '../services/storefront.mjs';
 import { streamProgramInstaller } from '../services/programDownloads.mjs';
 import { createDownloadToken, verifyDownloadToken, createPurposeToken, verifyPurposeToken, createSignedToken, extractAuthContext, hashPassword, deriveServerKey } from '../core/auth.mjs';
 import { issuePersonalInstaller, rebuildInstallerBytes, claimPersonalInstaller, personalInstallerFileName, personalInstallerMode, ensurePersonalInstallerStore, PersonalInstallerError } from '../services/personalInstaller.mjs';
@@ -332,6 +332,8 @@ app.post('/api/storefront/licenses/activate', (req, res) => {
     activation: {
       token: result.token,
       mode: result.mode,
+      tier: result.tier,
+      deviceLimit: result.deviceLimit,
       effectiveStatus: result.effectiveStatus,
       issuedAt: result.issuedAt,
       expiresAt: result.expiresAt,
@@ -425,13 +427,14 @@ app.post('/api/storefront/programs/:id/purchase', async (req, res) => {
     if (!program) return res.status(404).json({ error: 'البرنامج غير موجود (404)' });
     const months = req.body?.months === 24 || req.body?.months === '24' ? 24 : req.body?.months === undefined || req.body?.months === 12 || req.body?.months === '12' ? 12 : 0;
     if (!months) return res.status(400).json({ error: 'مدة الشراء يجب أن تكون 12 أو 24 شهرًا (400)' });
-    const amountDzd = programPurchasePrice(program, months);
+    const tier = normalizeTier(req.body?.tier);
+    const amountDzd = programPurchasePrice(program, months, tier);
     const invoiceNo = `INV-PRG-${Math.floor(100000 + Math.random() * 899999)}`;
     const email = String(req.body?.customerEmail || authCtx.user?.email || '').trim();
     const baseUrl = getBaseUrl(req);
     const result = await createChargilyCheckout({
       amountDzd,
-      planName: `${program.name} — ${months} months`,
+      planName: `${program.name} ${TIER_NAMES[tier].nameEn} — ${months} months`,
       customerEmail: email,
       tenantId: authCtx.tenant.id,
       baseUrl,
@@ -446,6 +449,7 @@ app.post('/api/storefront/programs/:id/purchase', async (req, res) => {
       invoiceNo,
       kind: 'program_purchase',
       programId: program.id,
+      tier,
       purchaseMonths: months,
       planCode: null,
       gateway: 'chargily',
@@ -469,17 +473,17 @@ app.post('/api/storefront/programs/:id/purchase', async (req, res) => {
       action: 'storefront.purchase_started',
       entity: 'program_license',
       entityId: tx.id,
-      summaryAr: `بدء شراء ${program.name} (${months} شهرًا — ${amountDzd} دج، فاتورة ${invoiceNo}، ${result.mode})`,
+      summaryAr: `بدء شراء ${program.name} — النسخة ${TIER_NAMES[tier].nameAr} (${months} شهرًا — ${amountDzd} دج، فاتورة ${invoiceNo}، ${result.mode})`,
       summaryFr: `Achat ${program.name} commencé (${months} mois — ${amountDzd} DA, facture ${invoiceNo}, ${result.mode})`,
       summaryEn: `Purchase started: ${program.name} (${months} months — ${amountDzd} DZD, invoice ${invoiceNo}, ${result.mode})`,
-      details: { programId: program.id, tenantId: authCtx.tenant.id, months, amountDzd, invoiceNo, mode: result.mode, status: result.status },
+      details: { programId: program.id, tenantId: authCtx.tenant.id, tier, months, amountDzd, invoiceNo, mode: result.mode, status: result.status },
       ip: getClientIp(req),
     });
     if (result.status === 'paid') {
       activatePaidTransaction(store, tx, { actorUser: authCtx.user, ip: getClientIp(req) });
     }
     writeStore(store);
-    res.json({ ok: true, transaction: tx, checkoutUrl: result.checkoutUrl, status: result.status, mode: result.mode, amountDzd, months, invoiceNo });
+    res.json({ ok: true, transaction: tx, checkoutUrl: result.checkoutUrl, status: result.status, mode: result.mode, amountDzd, months, tier, invoiceNo });
   } catch (err) {
     // Wave 8W doctrine: unconfigured gateway in production -> explicit 503.
     // 2026-12-29: carry a stable code so the storefront account falls back

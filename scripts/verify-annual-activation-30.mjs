@@ -24,7 +24,7 @@ function assert(cond, label) {
 
 console.log('\n1. Static — storefront account buy path');
 const sfView = read('src/components/storefront/StorefrontView.tsx');
-assert(sfView.includes('buyAnnual') && sfView.includes('purchaseProgram(l.programId, 12)'), 'Account annual button runs the real purchase API (12 months)');
+assert(sfView.includes('buyAnnual') && sfView.includes('purchaseProgram(l.programId, 12, tier)'), 'Account annual button runs the real purchase API (12 months)');
 assert(sfView.includes('فعّل النسخة السنوية'), 'Arabic annual-activation button label present');
 assert(sfView.includes('تفعيل يدوي عبر واتساب') && sfView.includes('manualActivationLink'), 'Manual WhatsApp activation path present in account');
 assert(sfView.includes('chargily_not_configured'), 'UI falls back to manual path on Chargily-unconfigured 503');

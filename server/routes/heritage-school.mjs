@@ -6,6 +6,7 @@ import { recordAudit } from '../core/audit.mjs';
 import { ensureMarketProStore, randomMarketId, genMarketCode } from '../domain/bookstoreMarketSuite.mjs';
 import { ensureSchoolAndAiStore, escapeCsvExportCell, validateAndStageCsvImport, computeInvoiceSha256, normalizeLabelKey, parseAlgerianSupplierInvoiceText, randomSchoolAiId, genSchoolAiCode } from '../domain/schoolAndAiInvoiceSuite.mjs';
 import { applySchoolTuition } from '../sync/offlineSync.mjs';
+import { premiumFeatureGate } from '../services/storefront.mjs';
 
 export function registerHeritageSchoolRoutes(app, ctx) {
   const { getClientIp, authorizeRequest, assertSameTenantOrHq, buildHydratedResponse } = ctx;
@@ -95,6 +96,8 @@ app.post('/api/school-saas/import/preview', (req, res) => {
   const store = readStore();
   const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
   if (!authCtx) return;
+  const tierGate = premiumFeatureGate(store, authCtx.tenant.id, 'data_import_export', { isFounder: Boolean(authCtx.user?.isFounder) });
+  if (tierGate) return res.status(403).json(tierGate);
   const tenantId = authCtx.tenant.id;
   ensureSchoolAndAiStore(store);
   ensureMarketProStore(store);
@@ -159,6 +162,8 @@ app.post('/api/school-saas/import/commit/:id', (req, res) => {
   const store = readStore();
   const authCtx = authorizeRequest(req, res, store, { permission: 'inventory.write', requireWriteActive: true });
   if (!authCtx) return;
+  const tierGate = premiumFeatureGate(store, authCtx.tenant.id, 'data_import_export', { isFounder: Boolean(authCtx.user?.isFounder) });
+  if (tierGate) return res.status(403).json(tierGate);
   const tenantId = authCtx.tenant.id;
   ensureSchoolAndAiStore(store);
   ensureMarketProStore(store);
@@ -279,6 +284,8 @@ app.get('/api/school-saas/export/csv', (req, res) => {
   const store = readStore();
   const authCtx = authorizeRequest(req, res, store, { permission: 'reports.export' });
   if (!authCtx) return;
+  const tierGate = premiumFeatureGate(store, authCtx.tenant.id, 'data_import_export', { isFounder: Boolean(authCtx.user?.isFounder) });
+  if (tierGate) return res.status(403).json(tierGate);
   const tenantId = authCtx.tenant.id;
   ensureSchoolAndAiStore(store);
   ensureMarketProStore(store);
